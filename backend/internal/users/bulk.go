@@ -14,8 +14,14 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Keep batches within the bind-parameter limits of both databases.
-const userBatchSize = 500
+// Expiry updates bind up to four values per user. Keep the database batches
+// below each dialect's parameter limit independently of node RPC limits.
+func bulkUserBatchSize(db *gorm.DB) int {
+	if db.Dialector.Name() == "postgres" {
+		return 10000
+	}
+	return 500
+}
 
 func (s *Service) BulkResetTraffic(ids []uint64) error {
 	return s.updateSelectedBatches(ids, resetColumns, resetTrafficBatch)
@@ -56,7 +62,7 @@ func (s *Service) updateSelectedBatches(ids []uint64, columns []string, update u
 	slices.Sort(ids)
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
-		for batch := range slices.Chunk(slices.Compact(ids), userBatchSize) {
+		for batch := range slices.Chunk(slices.Compact(ids), bulkUserBatchSize(tx)) {
 			users, err := loadUserBatch(tx, byIDs(batch), columns)
 			if err != nil {
 				return err
@@ -74,10 +80,11 @@ func (s *Service) updateSelectedBatches(ids []uint64, columns []string, update u
 func (s *Service) updateMatchingBatches(match func(*gorm.DB) *gorm.DB, columns []string, update userBatchUpdate) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
+		batchSize := bulkUserBatchSize(tx)
 		var after uint64
 		for {
 			users, err := loadUserBatch(tx, func(q *gorm.DB) *gorm.DB {
-				return match(q).Where("id > ?", after).Limit(userBatchSize)
+				return match(q).Where("id > ?", after).Limit(batchSize)
 			}, columns)
 			if err != nil || len(users) == 0 {
 				return err
@@ -85,7 +92,7 @@ func (s *Service) updateMatchingBatches(match func(*gorm.DB) *gorm.DB, columns [
 			if err := update(tx, users, now); err != nil {
 				return err
 			}
-			if len(users) < userBatchSize {
+			if len(users) < batchSize {
 				return nil
 			}
 			after = users[len(users)-1].ID
@@ -148,26 +155,17 @@ func (s *Service) BulkAllExtendExpirationDate(days int) error {
 func extendExpirationBatch(days int) userBatchUpdate {
 	return func(tx *gorm.DB, users []database.User, now time.Time) error {
 		ids := make([]uint64, 0, len(users))
-		args := make([]interface{}, 0, 2*len(users))
-		var expression strings.Builder
-		expression.WriteString("CASE id")
 		var reactivated []uint64
 		var nodeUpdates []jobs.UserSync
 		for _, user := range users {
-			// Bind the exact Go timestamp on both dialects. SQLite's date
-			// arithmetic would lose subsecond expiry precision.
-			expiration := user.ExpireAt.AddDate(0, 0, days)
-			expression.WriteString(" WHEN ? THEN ?")
-			args = append(args, user.ID, expiration)
 			ids = append(ids, user.ID)
-			if user.Status == "EXPIRED" && expiration.After(now) {
+			if user.Status == "EXPIRED" && user.ExpireAt.AddDate(0, 0, days).After(now) {
 				reactivated = append(reactivated, user.ID)
 				nodeUpdates = append(nodeUpdates, jobs.UserSync{ID: user.ID, VlessUUID: user.VlessUUID})
 			}
 		}
-		expression.WriteString(" ELSE expire_at END")
 		if err := database.WithUserChange(tx, ids).Model(&database.User{}).Where("id IN ?", ids).Updates(map[string]interface{}{
-			"expire_at":  gorm.Expr(expression.String(), args...),
+			"expire_at":  expirationUpdate(tx, users, days),
 			"status":     gorm.Expr("CASE WHEN id IN ? THEN 'ACTIVE' ELSE status END", reactivated),
 			"revision":   gorm.Expr("COALESCE(revision, 0) + 1"),
 			"updated_at": now,
@@ -176,6 +174,24 @@ func extendExpirationBatch(days int) userBatchUpdate {
 		}
 		return jobs.EnqueueUserBatch(tx, nodeUpdates)
 	}
+}
+
+func expirationUpdate(tx *gorm.DB, users []database.User, days int) clause.Expr {
+	if tx.Dialector.Name() == "postgres" {
+		// Gowave uses UTC dates. Adding exact 24-hour intervals also works
+		// when the database session's timezone has daylight-saving changes.
+		return gorm.Expr("COALESCE(expire_at, '0001-01-01 00:00:00+00') + ?::integer * INTERVAL '24 hours'", days)
+	}
+	// SQLite date arithmetic would lose subsecond expiry precision.
+	var expression strings.Builder
+	expression.WriteString("CASE id")
+	args := make([]interface{}, 0, 2*len(users))
+	for _, user := range users {
+		expression.WriteString(" WHEN ? THEN ?")
+		args = append(args, user.ID, user.ExpireAt.AddDate(0, 0, days))
+	}
+	expression.WriteString(" ELSE expire_at END")
+	return gorm.Expr(expression.String(), args...)
 }
 
 func (s *Service) BulkUpdate(ids []uint64, fields map[string]interface{}) error {
@@ -258,7 +274,7 @@ func updateFieldsBatch(tx *gorm.DB, users []database.User, now time.Time, fields
 			for i, id := range ids {
 				members[i] = database.InternalSquadMember{UserID: id, InternalSquadUUID: squad}
 			}
-			if err := tx.CreateInBatches(members, userBatchSize/2).Error; err != nil {
+			if err := tx.CreateInBatches(members, min(1000, bulkUserBatchSize(tx)/2)).Error; err != nil {
 				return err
 			}
 		}

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
 	"gowave/internal/database"
@@ -118,6 +119,36 @@ func TestDisjointUserBatchesKeepExclusiveNodeOperationsBlocked(t *testing.T) {
 	blocked()
 	finish(start)
 	claim("old")
+}
+
+func TestEnqueueKeepsNodePayloadsWithinRPCBatchLimit(t *testing.T) {
+	db := testdb.Open(t)
+	node := database.Node{UUID: "batch-target", Name: "batch-target", Address: "example.com"}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	users := make([]UserSync, MaxUserSyncBatch+1)
+	for i := range users {
+		users[i].ID = uint64(i + 1)
+	}
+	if err := EnqueueUserBatch(db, users); err != nil {
+		t.Fatal(err)
+	}
+	var jobs []database.Job
+	if err := db.Order("user_id_from").Find(&jobs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("jobs = %d, want 2", len(jobs))
+	}
+	for i, want := range []int{MaxUserSyncBatch, 1} {
+		var payload []UserSync
+		job := jobs[i]
+		if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil || len(payload) != want || job.UserIDFrom == nil || job.UserIDThrough == nil ||
+			*job.UserIDFrom != payload[0].ID || *job.UserIDThrough != payload[want-1].ID {
+			t.Fatalf("unexpected job %d range or size (%d users): %v", i, len(payload), err)
+		}
+	}
 }
 func TestPerNodeSerialization(t *testing.T) {
 	db, err := database.Init("sqlite", ":memory:")

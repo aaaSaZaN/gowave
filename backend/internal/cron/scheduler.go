@@ -328,19 +328,21 @@ func (s *Scheduler) thresholdNotifications(tx *gorm.DB, _ time.Time) error {
 		if len(rows) == 0 {
 			break
 		}
-		var update strings.Builder
-		update.WriteString("CASE id")
-		values := make([]interface{}, 0, len(rows)*2)
+		pair := "(?, ?)"
+		if tx.Dialector.Name() == "postgres" {
+			pair = "(?::bigint, ?::integer)"
+		}
+		values := make([]interface{}, 0, len(rows)*2+1)
 		batchIDs := make([]uint64, 0, len(rows))
 		for _, row := range rows {
-			update.WriteString(" WHEN ? THEN ?")
 			values = append(values, row.ID, row.Threshold)
 			batchIDs = append(batchIDs, row.ID)
 		}
-		update.WriteString(" ELSE last_triggered_threshold END")
-		if err := database.WithUserChange(tx, batchIDs).Model(&database.User{}).Where("id IN ?", batchIDs).Updates(map[string]interface{}{
-			"last_triggered_threshold": gorm.Expr(update.String(), values...), "updated_at": now,
-		}).Error; err != nil {
+		values = append(values, now)
+		update := `WITH pending(id, threshold) AS (VALUES ` + strings.Repeat(pair+",", len(rows)-1) + pair + `)
+			UPDATE users SET last_triggered_threshold = pending.threshold, updated_at = ?
+			FROM pending WHERE users.id = pending.id`
+		if err := database.WithUserChange(tx, batchIDs).Exec(update, values...).Error; err != nil {
 			return err
 		}
 		ids = append(ids, batchIDs...)

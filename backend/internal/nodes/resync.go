@@ -106,7 +106,7 @@ func (s *Service) ApplyUserBatchJob(ctx context.Context, job *database.Job) erro
 	if err := json.Unmarshal([]byte(job.Payload), &entries); err != nil {
 		return jobs.Permanent(err)
 	}
-	if len(entries) == 0 || len(entries) > resyncBatchUsers {
+	if len(entries) == 0 || len(entries) > jobs.MaxUserSyncBatch {
 		return jobs.Permanent(errors.New("invalid user batch size"))
 	}
 	var node database.Node

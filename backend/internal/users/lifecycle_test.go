@@ -82,7 +82,8 @@ func TestBulkResetTrafficQueuesOnlyReactivatedUsers(t *testing.T) {
 				}
 			}
 			now := time.Now().UTC()
-			users := make([]database.User, userBatchSize+3)
+			batchSize := bulkUserBatchSize(db)
+			users := make([]database.User, batchSize+3)
 			for i := range users {
 				name := fmt.Sprintf("reset-%016d", i)
 				users[i] = database.User{
@@ -91,9 +92,9 @@ func TestBulkResetTrafficQueuesOnlyReactivatedUsers(t *testing.T) {
 				}
 			}
 			users[1].Status = "DISABLED"
-			users[userBatchSize].Status = "LIMITED"
-			users[userBatchSize+1].Status = "LIMITED"
-			users[userBatchSize+1].ExpireAt = now.Add(-time.Hour)
+			users[batchSize].Status = "LIMITED"
+			users[batchSize+1].Status = "LIMITED"
+			users[batchSize+1].ExpireAt = now.Add(-time.Hour)
 			if err := db.CreateInBatches(&users, 100).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -125,9 +126,9 @@ func TestBulkResetTrafficQueuesOnlyReactivatedUsers(t *testing.T) {
 			for i, u := range updated {
 				wantStatus := users[i].Status
 				switch i {
-				case userBatchSize:
+				case batchSize:
 					wantStatus = "ACTIVE"
-				case userBatchSize + 1:
+				case batchSize + 1:
 					wantStatus = "EXPIRED"
 				}
 				if mode == "selected" && i == len(users)-1 {
@@ -150,7 +151,7 @@ func TestBulkResetTrafficQueuesOnlyReactivatedUsers(t *testing.T) {
 				t.Fatalf("expected one job for the reactivated user on the offline node, got %+v", queued)
 			}
 			var entries []jobs.UserSync
-			if err := json.Unmarshal([]byte(queued[0].Payload), &entries); err != nil || len(entries) != 1 || entries[0].ID != users[userBatchSize].ID {
+			if err := json.Unmarshal([]byte(queued[0].Payload), &entries); err != nil || len(entries) != 1 || entries[0].ID != users[batchSize].ID {
 				t.Fatalf("unexpected user batch %s: %v", queued[0].Payload, err)
 			}
 		})
@@ -240,6 +241,36 @@ func TestBulkExtendAndEditQueueOnlyAccessChanges(t *testing.T) {
 	var entries []jobs.UserSync
 	if err := json.Unmarshal([]byte(queued[0].Payload), &entries); err != nil || len(entries) != 1 || entries[0].ID != users[1].ID {
 		t.Fatalf("unexpected user batch %s: %v", queued[0].Payload, err)
+	}
+}
+
+func TestPostgresBulkExtensionUsesUTCDays(t *testing.T) {
+	db := setupTestDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("requires PostgreSQL session timezone")
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	if err := db.Exec("SET TIME ZONE 'America/New_York'").Error; err != nil {
+		t.Fatal(err)
+	}
+	expiration := time.Date(2026, 3, 8, 6, 30, 0, 123456000, time.UTC)
+	user := database.User{Username: "spring", ShortUUID: "spring", ExpireAt: expiration}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := NewService(db).BulkAllExtendExpirationDate(1); err != nil {
+		t.Fatal(err)
+	}
+	var saved database.User
+	if err := db.First(&saved, user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if want := expiration.AddDate(0, 0, 1); !saved.ExpireAt.Equal(want) {
+		t.Fatalf("expire_at = %s, want %s", saved.ExpireAt, want)
 	}
 }
 

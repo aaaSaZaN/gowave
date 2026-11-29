@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gowave/internal/database"
 	"gowave/internal/logx"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -73,7 +74,10 @@ type UserSync struct {
 	Deleted      bool   `json:"deleted"`
 }
 
-const UserSyncBulk = "user-sync-bulk"
+const (
+	UserSyncBulk     = "user-sync-bulk"
+	MaxUserSyncBatch = 1000
+)
 
 // EnqueueUserBatch records one job per target for a bounded set of access changes.
 func EnqueueUserBatch(tx *gorm.DB, users []UserSync) error {
@@ -84,6 +88,16 @@ func EnqueueUserBatch(tx *gorm.DB, users []UserSync) error {
 	if err := tx.Model(&database.Node{}).Where("is_disabled = ?", false).Pluck("uuid", &targets).Error; err != nil || len(targets) == 0 {
 		return err
 	}
+	now := time.Now().UTC()
+	for batch := range slices.Chunk(users, MaxUserSyncBatch) {
+		if err := enqueueUserSyncBatch(tx, targets, batch, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func enqueueUserSyncBatch(tx *gorm.DB, targets []string, users []UserSync, now time.Time) error {
 	data, err := json.Marshal(users)
 	if err != nil {
 		return err
@@ -95,7 +109,6 @@ func EnqueueUserBatch(tx *gorm.DB, users []UserSync) error {
 		through = max(through, user.ID)
 	}
 	entity := fmt.Sprintf("%d-%d", from, through)
-	now := time.Now().UTC()
 	revision := uint64(now.UnixNano())
 	batch := make([]database.Job, len(targets))
 	for i, target := range targets {
