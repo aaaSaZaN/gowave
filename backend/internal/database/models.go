@@ -674,9 +674,10 @@ type UserMeta struct {
 func (UserMeta) TableName() string { return "user_meta" }
 
 type NodeMeta struct {
-	NodeID   uint64 `gorm:"primaryKey;column:node_id" json:"nodeId"`
-	Metadata string `gorm:"type:text" json:"metadata"`
-	Node     Node   `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
+	NodeID      uint64  `gorm:"primaryKey;column:node_id" json:"nodeId"`
+	Metadata    string  `gorm:"type:text" json:"metadata"`
+	LiveMetrics *string `gorm:"type:text" json:"-"`
+	Node        Node    `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
 }
 
 func (NodeMeta) TableName() string { return "node_meta" }

@@ -62,6 +62,7 @@ type Service struct {
 	client      *Client
 	metricsMu   sync.RWMutex
 	nodeMetrics map[string]*NodeHotMetrics
+	monitoring  bool
 	pollMu      sync.Mutex
 	polling     map[string]bool
 	checking    map[string]bool
@@ -94,11 +95,15 @@ func (s *Service) initMetricsFromDB() {
 		s.metricsMu.Lock()
 		defer s.metricsMu.Unlock()
 		for _, m := range metas {
-			if m.Metadata == "" {
+			data := m.Metadata
+			if m.LiveMetrics != nil {
+				data = *m.LiveMetrics
+			}
+			if data == "" {
 				continue
 			}
 			var hot NodeHotMetrics
-			if err := json.Unmarshal([]byte(m.Metadata), &hot); err == nil {
+			if err := json.Unmarshal([]byte(data), &hot); err == nil {
 				var node database.Node
 				if err := s.db.Select("uuid").Where("id = ?", m.NodeID).First(&node).Error; err == nil && node.UUID != "" {
 					s.nodeMetrics[node.UUID] = &hot
@@ -228,12 +233,20 @@ type CreateNodeDTO struct {
 }
 
 func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
+	return s.checkNodeHealth(context.Background(), node)
+}
+
+func (s *Service) checkNodeHealth(ctx context.Context, node *database.Node) (bool, string) {
+	db := s.db.WithContext(ctx)
 	client := s.Client()
 	if client == nil {
 		return false, "node client not configured"
 	}
 	wasConnected := node.IsConnected
-	hr, err := client.CheckHealth(node)
+	hr, err := client.checkHealth(ctx, node)
+	if ctx.Err() != nil {
+		return false, ctx.Err().Error()
+	}
 	alive := hr.IsAlive
 	msg := hr.StatusMsg
 	now := time.Now().UTC()
@@ -250,11 +263,11 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		updates["last_status_message"] = &msg
 	}
 	var stored database.Node
-	if err := s.db.Select("is_connected").Where("uuid = ?", node.UUID).First(&stored).Error; err == nil {
+	if err := db.Select("is_connected").Where("uuid = ?", node.UUID).First(&stored).Error; err == nil {
 		wasConnected = stored.IsConnected
 	}
 	// Only a state flip notifies, so repeated failed checks stay quiet.
-	changed := s.db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ? AND is_connected = ?", node.UUID, false, wasConnected).Updates(updates)
+	changed := db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ? AND is_connected = ?", node.UUID, false, wasConnected).Updates(updates)
 	if changed.Error != nil {
 		return false, "node disabled or unavailable"
 	}
@@ -270,13 +283,13 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		} else {
 			logx.Infof("nodes", "Node %s (%s:%d) is connected again", node.Name, node.Address, getNodePort(node))
 		}
-		if err := s.emitNodeByUUID(s.db, node.UUID, event); err != nil {
+		if err := s.emitNodeByUUID(db, node.UUID, event); err != nil {
 			logx.Errorf("nodes", "%s notification: %v", event, err)
 		}
 	}
 	if changed.RowsAffected != 1 {
 		// Another check flipped the state first, or the node is disabled.
-		retry := s.db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ?", node.UUID, false).Updates(updates)
+		retry := db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ?", node.UUID, false).Updates(updates)
 		if retry.Error != nil || retry.RowsAffected != 1 {
 			return false, "node disabled or unavailable"
 		}
@@ -328,9 +341,13 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		}
 	})
 
-	if versionsResp != nil && node.ID > 0 && toSave != nil {
+	if db.Dialector.Name() == "postgres" {
+		if toSave != nil || !alive {
+			s.publishLiveMetrics(ctx, node)
+		}
+	} else if versionsResp != nil && node.ID > 0 && toSave != nil {
 		if data, err := json.Marshal(toSave); err == nil {
-			s.db.Clauses(clause.OnConflict{
+			db.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "node_id"}},
 				DoUpdates: clause.AssignmentColumns([]string{"metadata"}),
 			}).Create(&database.NodeMeta{
@@ -343,7 +360,7 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 	if !alive {
 		if !node.IsDisabled && err == nil {
 			revision := uint64(time.Now().Unix() / 60)
-			if err := jobs.Enqueue(s.db, "node-start", node.UUID, node.UUID, revision, map[string]string{"uuid": node.UUID}); err != nil {
+			if err := jobs.Enqueue(db, "node-start", node.UUID, node.UUID, revision, map[string]string{"uuid": node.UUID}); err != nil {
 				logx.Errorf("nodes", "enqueue start for %s: %v", node.UUID, err)
 			}
 		}
@@ -551,6 +568,10 @@ func (s *Service) RestartNodesByProfile(profileUUID string) {
 }
 
 func (s *Service) PollNodeStats(node *database.Node) {
+	s.pollNodeStats(context.Background(), node)
+}
+
+func (s *Service) pollNodeStats(ctx context.Context, node *database.Node) {
 	s.pollMu.Lock()
 	if s.polling[node.UUID] {
 		s.pollMu.Unlock()
@@ -572,12 +593,12 @@ func (s *Service) PollNodeStats(node *database.Node) {
 	if metrics.Versions == nil && s.beginHealthCheck(node.UUID) {
 		go func(n database.Node) {
 			defer s.endHealthCheck(n.UUID)
-			s.CheckNodeHealth(&n)
+			s.checkNodeHealth(ctx, &n)
 		}(*node)
 	}
 
 	// 1. Fetch system stats
-	sysStats, err := client.GetSystemStats(node)
+	sysStats, err := client.getSystemStats(ctx, node)
 	if err == nil && sysStats != nil {
 		metrics.System = sysStats
 		if sysStats.XrayInfo != nil {
@@ -590,7 +611,7 @@ func (s *Service) PollNodeStats(node *database.Node) {
 
 	// 2. Fetch users stats (traffic delta) and account it.
 	now := time.Now().UTC()
-	usersTraffic, err := client.GetUsersStats(node, true)
+	usersTraffic, err := client.getUsersStats(ctx, node, true)
 	activeCount := 0
 	if err == nil {
 		activeCount = s.recordUserUsage(node, usersTraffic, now)
@@ -600,7 +621,7 @@ func (s *Service) PollNodeStats(node *database.Node) {
 	// 3. Node usage ports RecordNodeUsageQueueProcessor: outbound totals feed
 	// the hourly history and the node's traffic; nothing is recorded when
 	// they are zero. Inbound/outbound counters go to Prometheus.
-	if combinedStats, err := client.GetCombinedStats(node, true); err == nil && combinedStats != nil {
+	if combinedStats, err := client.getCombinedStats(ctx, node, true); err == nil && combinedStats != nil {
 		var nodeDownlink, nodeUplink int64
 		for _, ob := range combinedStats.Outbounds {
 			nodeDownlink += ob.Downlink
@@ -653,6 +674,7 @@ func (s *Service) PollNodeStats(node *database.Node) {
 		m.OnlineUsers = onlineUsers
 		m.LastSeen = time.Now()
 	})
+	s.publishLiveMetrics(ctx, node)
 }
 
 const (
@@ -667,22 +689,35 @@ const (
 // schedules. A node that does not answer only delays its own next check: it
 // holds back neither the other nodes nor the stats polls.
 func (s *Service) StartHealthCheckLoop(ctx context.Context) {
+	s.metricsMu.Lock()
+	s.monitoring = true
+	s.metricsMu.Unlock()
+	defer func() {
+		s.metricsMu.Lock()
+		s.monitoring = false
+		s.metricsMu.Unlock()
+	}()
 	if !s.usage.DisableUserRecords {
 		writer := newUsageHistoryWriter(s.db)
 		s.usageHistory.Store(writer)
 		go writer.run(ctx)
+		defer func() { <-writer.done }()
 	}
-	go s.runHealthChecks(ctx)
+	var loops sync.WaitGroup
+	loops.Go(func() { s.runHealthChecks(ctx) })
 	s.runStatsPolls(ctx)
+	loops.Wait()
 }
 
 func (s *Service) runHealthChecks(ctx context.Context) {
 	ticker := time.NewTicker(healthCheckInterval)
 	defer ticker.Stop()
 	slots := make(chan struct{}, healthCheckWorkers)
+	var checks sync.WaitGroup
+	defer checks.Wait()
 	for {
 		var nodes []database.Node
-		if err := s.db.Where("is_disabled = ?", false).Find(&nodes).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where("is_disabled = ?", false).Find(&nodes).Error; err != nil {
 			logx.Errorf("nodes", "health check: %v", err)
 		}
 		for i := range nodes {
@@ -690,7 +725,7 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 			if !s.beginHealthCheck(node.UUID) {
 				continue
 			}
-			go func() {
+			checks.Go(func() {
 				defer s.endHealthCheck(node.UUID)
 				select {
 				case slots <- struct{}{}:
@@ -698,8 +733,8 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 					return
 				}
 				defer func() { <-slots }()
-				s.CheckNodeHealth(&node)
-			}()
+				s.checkNodeHealth(ctx, &node)
+			})
 		}
 		select {
 		case <-ctx.Done():
@@ -719,6 +754,8 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var polls sync.WaitGroup
+	defer polls.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -726,14 +763,14 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 		case <-ticker.C:
 		}
 		var nodes []database.Node
-		if err := s.db.Where("is_disabled = ? AND is_connected = ?", false, true).Find(&nodes).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where("is_disabled = ? AND is_connected = ?", false, true).Find(&nodes).Error; err != nil {
 			logx.Errorf("nodes", "stats poll: %v", err)
 			continue
 		}
 		for i := range nodes {
 			node := nodes[i]
 			delay := interval * time.Duration(i) / time.Duration(len(nodes))
-			go func() {
+			polls.Go(func() {
 				timer := time.NewTimer(delay)
 				defer timer.Stop()
 				select {
@@ -741,8 +778,8 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 					return
 				case <-timer.C:
 				}
-				s.PollNodeStats(&node)
-			}()
+				s.pollNodeStats(ctx, &node)
+			})
 		}
 	}
 }

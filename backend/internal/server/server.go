@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -795,27 +796,43 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		r.Head("/*", spa.ServeHTTP)
 	}
 
+	backgroundStopped := make(chan struct{})
 	waitForWriters := func(timeout time.Duration) {
 		deadline := time.Now().Add(timeout)
 		subHandler.WaitRequestWriters(timeout)
-		nodeService.WaitUsageHistory(time.Until(deadline))
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		select {
+		case <-backgroundStopped:
+		case <-timer.C:
+		}
+	}
+	backgroundWork := func(ctx context.Context) {
+		var tasks sync.WaitGroup
+		tasks.Go(func() { notifier.CheckTelegram(ctx) })
+		if err := notify.Emit(db.WithContext(ctx), notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {
+			logx.Errorf("notify", "panel_started notification: %v", err)
+		}
+		logx.Infof("scheduler", "Scheduler started: %s", strings.Join(scheduler.TaskNames(), ", "))
+		tasks.Go(func() { scheduler.Start(ctx) })
+		tasks.Go(func() { nodeService.StartHealthCheckLoop(ctx) })
+		tasks.Go(nodeService.SyncAllUsersToConnectedNodes)
+		tasks.Wait()
 	}
 	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: waitForWriters, start: func(ctx context.Context) {
 		subHandler.StartRequestWriters(ctx)
-		go notifier.CheckTelegram(ctx)
-		if err := notify.Emit(db, notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {
-			logx.Errorf("notify", "panel_started notification: %v", err)
-		}
-		go scheduler.Start(ctx)
+		go runReplicaCacheListener(ctx, db, subHandler, authenticator)
+		go func() {
+			defer close(backgroundStopped)
+			runBackgroundLeader(ctx, db, backgroundWork)
+		}()
 		jobWorkers := cfg.JobWorkers
 		if jobWorkers == 0 {
 			jobWorkers = config.DefaultJobWorkers
 		}
 		go workQueue.Start(ctx, jobWorkers)
-		go nodeService.StartHealthCheckLoop(ctx)
-		logx.Infof("scheduler", "Scheduler started: %s", strings.Join(scheduler.TaskNames(), ", "))
+		go nodeService.RunLiveMetricsRefresh(ctx)
 		logx.Infof("jobs", "%d job workers started", jobWorkers)
-		go nodeService.SyncAllUsersToConnectedNodes()
 		go metricsExporter.Run(ctx)
 		if cfg.MetricsEnabled && cfg.MetricsPort != "" {
 			go prometheus.Serve(ctx, net.JoinHostPort(cfg.AppHost, cfg.MetricsPort), prometheus.Handler(db, cfg.MetricsUser, cfg.MetricsPass))

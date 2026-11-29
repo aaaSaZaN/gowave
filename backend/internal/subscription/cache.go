@@ -14,9 +14,24 @@ import (
 
 // The public subscription path reads the same settings, templates, external
 // squads and host graph on every request. They are cached in memory and
-// dropped after local writes. The TTL bounds visibility of changes from
-// another process (CLI import or a second instance).
+// dropped after writes. The TTL also bounds staleness if a database
+// notification is unavailable.
 var CacheTTL = 5 * time.Second
+
+// InvalidateConfig drops cached settings, templates, and host mappings.
+func (h *Handler) InvalidateConfig() { h.cache.generation.Add(1) }
+
+// InvalidateUsers evicts the affected users. A nil list evicts all users.
+func (h *Handler) InvalidateUsers(ids []uint64) {
+	if h.userCache == nil {
+		return
+	}
+	if ids == nil {
+		h.userCache.Purge()
+	} else {
+		h.userCache.invalidateUsers(ids)
+	}
+}
 
 // cachedTables are every table the cached values are read from, plus the
 // parents whose deletes cascade into them.
@@ -46,7 +61,7 @@ func (h *Handler) registerCacheInvalidation() {
 			return
 		}
 		if touchesCachedTables(tx.Statement) {
-			database.AfterCommit(tx, h.cache, func() { h.cache.generation.Add(1) })
+			database.AfterCommit(tx, h.cache, h.InvalidateConfig)
 		}
 		if h.userCache == nil || !touchesUserTables(tx.Statement) {
 			return

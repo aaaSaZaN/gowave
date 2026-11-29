@@ -54,6 +54,9 @@ func (s *Scheduler) SetSyncer(syncer UserSyncer) { s.syncer = syncer }
 func (s *Scheduler) SetConfig(cfg *config.Config) { s.cfg = cfg }
 
 func (s *Scheduler) Start(ctx context.Context) {
+	runner := *s
+	runner.db = s.db.WithContext(ctx)
+	s = &runner
 	if err := s.Tick(time.Now().UTC()); err != nil {
 		logx.Errorf("scheduler", "%v", err)
 	}

@@ -142,17 +142,6 @@ func (w *usageHistoryWriter) persist(ctx context.Context, rows []database.NodesU
 	return nil
 }
 
-func (s *Service) WaitUsageHistory(timeout time.Duration) {
-	if writer := s.usageHistory.Load(); writer != nil && timeout > 0 {
-		timer := time.NewTimer(timeout)
-		defer timer.Stop()
-		select {
-		case <-writer.done:
-		case <-timer.C:
-		}
-	}
-}
-
 func writeNodeUsageHistory(db *gorm.DB, rows []database.NodesUserUsageHistory) error {
 	placeholder := "(?, ?, ?, ?, ?)"
 	if db.Dialector.Name() == "postgres" {
