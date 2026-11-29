@@ -648,13 +648,6 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		protected.Post("/api/users/bulk/update", userHandler.BulkUpdate)
 		protected.Post("/api/users/bulk/update-squads", userHandler.BulkUpdateSquads)
 
-		protected.Post("/api/users/bulk-actions", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/reset-traffic", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/delete", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/status-modification", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/profile-modification", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/template-modification", userHandler.BulkUserAction)
-
 		protected.Get("/api/users/{userId}", userHandler.GetUser)
 		protected.Patch("/api/users/{userId}", userHandler.UpdateUser)
 		protected.Delete("/api/users/{userId}", userHandler.DeleteUser)
