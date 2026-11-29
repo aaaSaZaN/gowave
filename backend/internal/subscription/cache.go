@@ -41,28 +41,42 @@ var (
 // Register once at handler construction. Schedule invalidations after the SQL
 // statement so they run on commit of the actual containing transaction.
 func (h *Handler) registerCacheInvalidation() {
-	notice := func(tx *gorm.DB) {
+	notice := func(tx *gorm.DB, change *database.UserChange) {
 		if tx.Error != nil || tx.DryRun {
-			return
-		}
-		if change := database.GetUserTrafficChange(tx); change != nil {
-			if h.userCache != nil {
-				database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
-			}
 			return
 		}
 		if touchesCachedTables(tx.Statement) {
 			database.AfterCommit(tx, h.cache, func() { h.cache.generation.Add(1) })
 		}
-		if h.userCache != nil && touchesUserTables(tx.Statement) {
+		if h.userCache == nil || !touchesUserTables(tx.Statement) {
+			return
+		}
+		if change == nil {
+			change = database.GetUserChange(tx)
+		}
+		if change != nil {
+			database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
+		} else {
 			database.AfterCommit(tx, h.userCache, h.userCache.Purge)
 		}
 	}
+	write := func(tx *gorm.DB) { notice(tx, nil) }
+	create := func(tx *gorm.DB) {
+		// The database assigns the ID during a normal user insert. Upserts
+		// can write a different existing row through a unique constraint.
+		if user, ok := tx.Statement.Dest.(*database.User); ok && user != nil && user.ID != 0 {
+			if _, upsert := tx.Statement.Clauses["ON CONFLICT"]; !upsert {
+				notice(tx, &database.UserChange{IDs: []uint64{user.ID}})
+				return
+			}
+		}
+		write(tx)
+	}
 	callbacks := h.db.Callback()
-	_ = callbacks.Create().After("gorm:create").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_create", notice)
-	_ = callbacks.Update().After("gorm:update").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_update", notice)
-	_ = callbacks.Delete().After("gorm:delete").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_delete", notice)
-	_ = callbacks.Raw().After("gorm:raw").Register("subscription:cache_raw", notice)
+	_ = callbacks.Create().After("gorm:create").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_create", create)
+	_ = callbacks.Update().After("gorm:update").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_update", write)
+	_ = callbacks.Delete().After("gorm:delete").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_delete", write)
+	_ = callbacks.Raw().After("gorm:raw").Register("subscription:cache_raw", write)
 }
 
 func touchesCachedTables(statement *gorm.Statement) bool {

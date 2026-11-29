@@ -1,11 +1,16 @@
 package nodes
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"gowave/internal/database"
+	"gowave/internal/jobs"
 	"gowave/internal/testdb"
 
 	"github.com/google/uuid"
@@ -87,6 +92,64 @@ func TestResyncPayloadsMatchPerUserSync(t *testing.T) {
 	}
 	if len(remove.Users) != 1 || remove.Users[0].UserID != itoa(orphan.ID) || remove.Users[0].HashUUID != orphan.VlessUUID {
 		t.Fatalf("remove users = %+v", remove.Users)
+	}
+}
+
+func TestApplyUserBatchRevokesExpiredAndDeletedUsers(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		responseCode int
+		fallbackJobs int64
+	}{
+		{"bulk", http.StatusNoContent, 0},
+		{"legacy", http.StatusNotFound, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := testdb.Open(t)
+			user := database.User{ShortUUID: "expired", Username: "expired", Status: "EXPIRED", VlessUUID: uuid.NewString()}
+			if err := db.Create(&user).Error; err != nil {
+				t.Fatal(err)
+			}
+			node := database.Node{UUID: uuid.NewString(), Name: "batch", Address: "192.0.2.10", IsConnected: true}
+			if err := db.Create(&node).Error; err != nil {
+				t.Fatal(err)
+			}
+			deleted := jobs.UserSync{ID: user.ID + 1, VlessUUID: uuid.NewString()}
+			payload, err := json.Marshal([]jobs.UserSync{{ID: user.ID, VlessUUID: uuid.NewString()}, deleted})
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			client := &Client{httpClient: &http.Client{Transport: nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.URL.Path != "/node/handler/remove-users" {
+					t.Fatalf("unexpected node call %s", r.URL.Path)
+				}
+				var removals RemoveUsersRequestPayload
+				if err := json.NewDecoder(r.Body).Decode(&removals); err != nil {
+					return nil, err
+				}
+				want := []BulkUserRef{{UserID: itoa(user.ID), HashUUID: user.VlessUUID}, {UserID: itoa(deleted.ID), HashUUID: deleted.VlessUUID}}
+				if !slices.Equal(removals.Users, want) {
+					t.Fatalf("removals = %+v, want %+v", removals.Users, want)
+				}
+				return &http.Response{StatusCode: test.responseCode, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})}}
+			svc := NewService(db, client)
+			if err := svc.ApplyUserBatchJob(t.Context(), &database.Job{Target: node.UUID, Payload: string(payload), Revision: 7}); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 {
+				t.Fatalf("made %d RPCs, want 1", calls)
+			}
+			var count int64
+			if err := db.Model(&database.Job{}).Where("kind = ? AND target = ?", "user-sync", node.UUID).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if count != test.fallbackJobs {
+				t.Fatalf("fallback jobs = %d, want %d", count, test.fallbackJobs)
+			}
+		})
 	}
 }
 

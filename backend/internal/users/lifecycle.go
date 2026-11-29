@@ -36,6 +36,11 @@ func (s *Service) mutateNotify(query func(*gorm.DB) *gorm.DB, required bool, mut
 		if required && len(changed) == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		ids := make([]uint64, len(changed))
+		for i, user := range changed {
+			ids[i] = user.ID
+		}
+		tx = database.WithUserChange(tx, ids)
 		for i := range changed {
 			user := &changed[i]
 			previous := user.VlessUUID
@@ -145,10 +150,6 @@ func resetUserTraffic(tx *gorm.DB, user *database.User) (bool, error) {
 func (s *Service) ResetTraffic(id uint64) error {
 	return s.mutateNotify(byIDs([]uint64{id}), true, resetUserTraffic, eventPolicy{operation: "user.traffic_reset", status: true})
 }
-func (s *Service) BulkResetTraffic(ids []uint64) error {
-	return s.mutate(byIDs(ids), false, resetUserTraffic)
-}
-func (s *Service) BulkAllResetTraffic() error { return s.mutate(allUsers, false, resetUserTraffic) }
 func (s *Service) SetStatus(id uint64, status string) error {
 	if !validStatus(status) {
 		return fmt.Errorf("invalid user status")
@@ -187,13 +188,13 @@ func validStatus(status string) bool {
 	return status == "ACTIVE" || status == "LIMITED" || status == "EXPIRED" || status == "DISABLED"
 }
 
-func extendMutation(days int, single bool) userMutation {
+func extendMutation(days int) userMutation {
 	return func(tx *gorm.DB, u *database.User) (bool, error) {
 		base := u.ExpireAt
 		now := time.Now().UTC()
 		// A single extension starts from now when the user has already lapsed;
 		// bulk extension adds to the stored date like upstream's SQL update.
-		if single && base.Before(now) {
+		if base.Before(now) {
 			base = now
 		}
 		u.ExpireAt = base.AddDate(0, 0, days)
@@ -213,65 +214,11 @@ func (s *Service) Extend(id uint64, days int) (*database.User, error) {
 	if err := validDays(days); err != nil {
 		return nil, err
 	}
-	if err := s.mutateNotify(byIDs([]uint64{id}), true, extendMutation(days, true), eventPolicy{operation: "user.modified"}); err != nil {
+	if err := s.mutateNotify(byIDs([]uint64{id}), true, extendMutation(days), eventPolicy{operation: "user.modified"}); err != nil {
 		return nil, err
 	}
 	return s.GetByID(id)
 }
-func (s *Service) BulkExtendExpirationDate(ids []uint64, days int) error {
-	if err := validDays(days); err != nil {
-		return err
-	}
-	return s.mutate(byIDs(ids), false, extendMutation(days, false))
-}
-func (s *Service) BulkAllExtendExpirationDate(days int) error {
-	if err := validDays(days); err != nil {
-		return err
-	}
-	return s.mutate(allUsers, false, extendMutation(days, false))
-}
-
-func (s *Service) updateMany(query func(*gorm.DB) *gorm.DB, raw map[string]interface{}) error {
-	fields, squads, hasSquads := normalizeUserFields(raw)
-	if status, ok := fields["status"]; ok {
-		if value, ok := status.(string); !ok || !validStatus(value) {
-			return fmt.Errorf("invalid user status")
-		}
-	}
-	return s.mutate(query, false, func(tx *gorm.DB, u *database.User) (bool, error) {
-		if len(fields) > 0 {
-			if err := tx.Model(&database.User{}).Where("id = ?", u.ID).Updates(fields).Error; err != nil {
-				return false, err
-			}
-		}
-		if hasSquads {
-			if err := tx.Where("user_id = ?", u.ID).Delete(&database.InternalSquadMember{}).Error; err != nil {
-				return false, err
-			}
-			seen := map[string]bool{}
-			for _, id := range squads {
-				if seen[id] {
-					continue
-				}
-				seen[id] = true
-				if err := tx.Create(&database.InternalSquadMember{UserID: u.ID, InternalSquadUUID: id}).Error; err != nil {
-					return false, err
-				}
-			}
-		}
-		return false, tx.Where("id = ?", u.ID).First(u).Error
-	})
-}
-func (s *Service) BulkUpdate(ids []uint64, fields map[string]interface{}) error {
-	return s.updateMany(byIDs(ids), fields)
-}
-func (s *Service) BulkAllUpdate(fields map[string]interface{}) error {
-	return s.updateMany(allUsers, fields)
-}
-func (s *Service) BulkUpdateSquads(ids []uint64, squads []string) error {
-	return s.updateMany(byIDs(ids), map[string]interface{}{"activeInternalSquads": squads})
-}
-
 func revokeMutation(passwordsOnly bool, shortUUID string) userMutation {
 	return func(tx *gorm.DB, u *database.User) (bool, error) {
 		u.VlessUUID = uuid.NewString()

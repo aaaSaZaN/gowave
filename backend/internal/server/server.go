@@ -535,6 +535,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	workQueue := jobs.New(db)
 	notifier.Register(workQueue)
 	workQueue.Register("user-sync", nodeService.ApplyUserJob)
+	workQueue.Register(jobs.UserSyncBulk, nodeService.ApplyUserBatchJob)
 	workQueue.Register("user-resync", nodeService.ApplyUserResyncJob)
 	workQueue.Register("node-start", nodeService.ApplyNodeJob)
 	workQueue.Register("node-stop", nodeService.ApplyNodeJob)
@@ -796,8 +797,8 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		r.Head("/*", spa.ServeHTTP)
 	}
 
-	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: subHandler.WaitHistoryWriter, start: func(ctx context.Context) {
-		go subHandler.RunHistoryWriter(ctx)
+	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: subHandler.WaitRequestWriters, start: func(ctx context.Context) {
+		subHandler.StartRequestWriters(ctx)
 		go notifier.CheckTelegram(ctx)
 		if err := notify.Emit(db, notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {
 			logx.Errorf("notify", "panel_started notification: %v", err)

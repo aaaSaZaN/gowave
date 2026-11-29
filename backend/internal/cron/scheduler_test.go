@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,33 @@ func TestRollingResetReplaysEveryMissedDay(t *testing.T) {
 	}
 }
 
+func TestRollingResetIncludesLaterCreationDaysOnShortMonth(t *testing.T) {
+	db := testDB(t)
+	future := time.Now().Add(365 * 24 * time.Hour)
+	jan31 := addUser(t, db, "jan31", "ACTIVE", "MONTH_ROLLING", future, 0, 900)
+	feb28 := addUser(t, db, "feb28", "ACTIVE", "MONTH_ROLLING", future, 0, 900)
+	for id, createdAt := range map[uint64]time.Time{
+		jan31: time.Date(2026, time.January, 31, 9, 0, 0, 0, time.UTC),
+		feb28: time.Date(2026, time.February, 28, 0, 0, 0, 0, time.UTC),
+	} {
+		if err := db.Model(&database.User{}).Where("id = ?", id).Update("created_at", createdAt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := New(db)
+	for _, day := range []int{27, 28} {
+		if err := s.Tick(time.Date(2026, time.February, day, 12, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := used(t, db, jan31); got != 0 {
+		t.Fatalf("January 31 user kept %d bytes after February reset", got)
+	}
+	if got := used(t, db, feb28); got != 900 {
+		t.Fatalf("user created this month kept %d bytes, want 900", got)
+	}
+}
+
 func TestReviewUsersExpiresLimitsAndNotifies(t *testing.T) {
 	db := testDB(t)
 	notifier, err := notify.New(&config.Config{Notifications: config.NotificationsConfig{WebhookEnabled: true, WebhookURLs: []string{"https://h.example.com"}, WebhookSecretHeader: strings.Repeat("s", 32)}})
@@ -159,5 +187,64 @@ func TestReviewUsersExpiresLimitsAndNotifies(t *testing.T) {
 	}
 	if count["user.expired"] != 2 || count["user.limited"] != 1 || count["user.bandwidth_usage_threshold_reached"] != 1 {
 		t.Fatalf("unexpected events %v", count)
+	}
+}
+
+func TestThresholdNotificationsRunOnTheirOwnInterval(t *testing.T) {
+	db := testDB(t)
+	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	id := addUser(t, db, "threshold_schedule", "ACTIVE", "NO_RESET", now.Add(24*time.Hour), 100, 50)
+	s := New(db)
+	s.SetConfig(&config.Config{Notifications: config.NotificationsConfig{BandwidthUsageThresholds: []int{80, 50, 50}}})
+	assertThreshold := func(at time.Time, want int) {
+		t.Helper()
+		if err := s.Tick(at); err != nil {
+			t.Fatal(err)
+		}
+		var user database.User
+		if err := db.First(&user, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		if user.LastTriggeredThreshold != want {
+			t.Fatalf("threshold at %s = %d, want %d", at, user.LastTriggeredThreshold, want)
+		}
+	}
+	assertThreshold(now, 50)
+	if err := db.Model(&database.UserTraffic{}).Where("id = ?", id).Update("used_traffic_bytes", 80).Error; err != nil {
+		t.Fatal(err)
+	}
+	assertThreshold(now.Add(15*time.Second), 50)
+	assertThreshold(now.Add(5*time.Minute), 80)
+}
+
+func TestThresholdNotificationsContinuePastFirstBatch(t *testing.T) {
+	db := testDB(t)
+	now := time.Now().UTC().Truncate(5 * time.Minute)
+	users := make([]database.User, 5001)
+	for i := range users {
+		name := fmt.Sprintf("threshold_%05d", i)
+		users[i] = database.User{Username: name, ShortUUID: name, Status: "ACTIVE", ExpireAt: now.Add(time.Hour), TrafficLimitBytes: 100}
+	}
+	if err := db.CreateInBatches(users, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	traffic := make([]database.UserTraffic, len(users))
+	for i, user := range users {
+		traffic[i] = database.UserTraffic{ID: user.ID, UsedTrafficBytes: 80}
+	}
+	if err := db.CreateInBatches(traffic, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := New(db)
+	s.SetConfig(&config.Config{Notifications: config.NotificationsConfig{BandwidthUsageThresholds: []int{80}}})
+	if err := s.Tick(now); err != nil {
+		t.Fatal(err)
+	}
+	var crossed int64
+	if err := db.Model(&database.User{}).Where("last_triggered_threshold = ?", 80).Count(&crossed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if crossed != int64(len(users)) {
+		t.Fatalf("updated %d users, want %d", crossed, len(users))
 	}
 }

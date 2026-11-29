@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,6 +82,8 @@ type calendarTask struct {
 	maxCatchUp int
 	// frequent tasks log their runs at debug level only.
 	frequent bool
+	// runOnFirst fires immediately when a task has no previous cursor.
+	runOnFirst bool
 }
 
 func daily(hour, minute int) (func(time.Time) time.Time, func(time.Time) time.Time) {
@@ -132,7 +135,7 @@ func (s *Scheduler) tasks() []calendarTask {
 		tasks = append(tasks, calendarTask{name: name, latest: latest, step: step, fn: fn, maxCatchUp: maxCatchUp, frequent: frequent})
 	}
 	add("reset/DAY", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 5) }, 1, s.resetStrategy("DAY"))
-	add("reset/MONTH_ROLLING", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 10) }, 31, s.resetRolling)
+	add("reset/MONTH_ROLLING", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 10) }, 31, s.resetStrategy("MONTH_ROLLING"))
 	add("reset/WEEK", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return weekly(time.Monday, 0, 15) }, 1, s.resetStrategy("WEEK"))
 	add("reset/MONTH", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return monthly(1, 0, 20) }, 1, s.resetStrategy("MONTH"))
 	add("reset/nodes", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(1, 0) }, 31, s.resetNodes)
@@ -147,15 +150,16 @@ func (s *Scheduler) tasks() []calendarTask {
 	if s.cfg.Notifications.NotConnectedAfterHours != nil {
 		add("notify/not-connected", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(10 * time.Minute) }, 144, s.notConnectedNotifications)
 	}
+	if len(s.cfg.Notifications.BandwidthUsageThresholds) > 0 {
+		add("notify/threshold", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(5 * time.Minute) }, 1, s.thresholdNotifications)
+		tasks[len(tasks)-1].runOnFirst = true
+	}
 	return tasks
 }
 
 // TaskNames lists the calendar tasks this configuration schedules.
 func (s *Scheduler) TaskNames() []string {
 	names := []string{"review/users", "review/nodes"}
-	if s.cfg.Notifications.BandwidthUsageThresholds != nil {
-		names = append(names, "notify/threshold")
-	}
 	for _, task := range s.tasks() {
 		names = append(names, task.name)
 	}
@@ -168,11 +172,6 @@ func (s *Scheduler) Tick(now time.Time) error {
 	var errs []error
 	if err := s.reviewUsers(now); err != nil {
 		errs = append(errs, err)
-	}
-	if s.cfg.Notifications.BandwidthUsageThresholds != nil {
-		if err := s.thresholdNotifications(); err != nil {
-			errs = append(errs, err)
-		}
 	}
 	if err := s.reviewNodes(); err != nil {
 		errs = append(errs, err)
@@ -194,7 +193,15 @@ func (s *Scheduler) runCalendar(task calendarTask, now time.Time) error {
 	var cursor database.ScheduledExecution
 	err := s.db.Where("id = ?", id).First(&cursor).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&database.ScheduledExecution{ID: id, ExecutedAt: latest}).Error
+		baseline := latest
+		if task.runOnFirst {
+			baseline = task.latest(latest.Add(-time.Nanosecond))
+		}
+		if err := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&database.ScheduledExecution{ID: id, ExecutedAt: baseline}).Error; err != nil || !task.runOnFirst {
+			return err
+		}
+		// A concurrent instance may have already executed this instant.
+		return s.runCalendarTask(task, id, latest)
 	}
 	if err != nil {
 		return err
@@ -212,101 +219,137 @@ func (s *Scheduler) runCalendar(task calendarTask, now time.Time) error {
 		}
 	}
 	for _, instant := range instants {
-		instant := instant
-		started := time.Now()
-		ran := false
-		err := s.db.Transaction(func(tx *gorm.DB) error {
-			// The conditional update is the lock: a concurrent instance that
-			// already advanced the cursor makes this a no-op.
-			result := tx.Model(&database.ScheduledExecution{}).Where("id = ? AND executed_at < ?", id, instant).Update("executed_at", instant)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected == 0 {
-				return nil
-			}
-			ran = true
-			return task.fn(tx, instant)
-		})
-		if err != nil {
+		if err := s.runCalendarTask(task, id, instant); err != nil {
 			return err
-		}
-		if ran {
-			log := logx.Infof
-			if task.frequent {
-				log = logx.Debugf
-			}
-			log("scheduler", "Task %s for %s done in %s", task.name, instant.Format("2006-01-02 15:04 UTC"), time.Since(started).Round(time.Millisecond))
 		}
 	}
 	return nil
+}
+
+func (s *Scheduler) runCalendarTask(task calendarTask, id string, instant time.Time) error {
+	started := time.Now()
+	ran := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// The conditional update is the lock: a concurrent instance that
+		// already advanced the cursor makes this a no-op.
+		result := tx.Model(&database.ScheduledExecution{}).Where("id = ? AND executed_at < ?", id, instant).Update("executed_at", instant)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		ran = true
+		return task.fn(tx, instant)
+	})
+	if err == nil && ran {
+		log := logx.Infof
+		if task.frequent {
+			log = logx.Debugf
+		}
+		log("scheduler", "Task %s for %s done in %s", task.name, instant.Format("2006-01-02 15:04 UTC"), time.Since(started).Round(time.Millisecond))
+	}
+	return err
 }
 
 // reviewUsers applies upstream's FIND_EXPIRED_USERS and
 // FIND_EXCEEDED_TRAFFIC_USAGE_USERS; above 10,000 users events are skipped.
 func (s *Scheduler) reviewUsers(now time.Time) error {
 	svc := users.NewService(s.db)
+	expirable := func(q *gorm.DB) *gorm.DB {
+		return q.Where("users.status IN ? AND users.expire_at < ?", []string{"ACTIVE", "LIMITED"}, now)
+	}
 	var expired []uint64
-	if err := s.db.Model(&database.User{}).Where("status IN ? AND expire_at < ?", []string{"ACTIVE", "LIMITED"}, now).Pluck("id", &expired).Error; err != nil {
+	if err := expirable(s.db.Model(&database.User{})).Pluck("id", &expired).Error; err != nil {
 		return err
 	}
 	if len(expired) > 0 {
 		logx.Infof("scheduler", "%d user(s) expired", len(expired))
-		if err := svc.SetStatusFor(expired, "EXPIRED", len(expired) < 10000); err != nil {
+		if err := svc.SetStatusFor(expired, "EXPIRED", len(expired) < 10000, expirable); err != nil {
 			return err
 		}
 	}
+	overLimit := func(q *gorm.DB) *gorm.DB {
+		return q.Where(`users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0 AND EXISTS (
+			SELECT 1 FROM user_traffic WHERE user_traffic.id = users.id AND user_traffic.used_traffic_bytes >= users.traffic_limit_bytes
+		)`)
+	}
 	var limited []uint64
-	if err := s.db.Table("users").Joins("JOIN user_traffic ON users.id = user_traffic.id").
-		Where("users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0 AND user_traffic.used_traffic_bytes >= users.traffic_limit_bytes").
-		Pluck("users.id", &limited).Error; err != nil {
+	if err := overLimit(s.db.Model(&database.User{})).Pluck("id", &limited).Error; err != nil {
 		return err
 	}
 	if len(limited) > 0 {
 		logx.Infof("scheduler", "%d user(s) reached their traffic limit", len(limited))
-		return svc.SetStatusFor(limited, "LIMITED", len(limited) < 10000)
+		return svc.SetStatusFor(limited, "LIMITED", len(limited) < 10000, overLimit)
 	}
 	return nil
 }
 
 // thresholdNotifications raises last_triggered_threshold to the highest
 // crossed percentage and notifies once per crossing.
-func (s *Scheduler) thresholdNotifications() error {
+func (s *Scheduler) thresholdNotifications(tx *gorm.DB, _ time.Time) error {
 	type candidate struct {
-		ID   uint64
-		Used uint64
-		Lim  uint64
-		Last int
+		ID        uint64
+		Threshold int
 	}
-	var rows []candidate
-	if err := s.db.Table("users").Joins("JOIN user_traffic ON user_traffic.id = users.id").
-		Select("users.id, user_traffic.used_traffic_bytes AS used, users.traffic_limit_bytes AS lim, users.last_triggered_threshold AS last").
-		Where("users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0").Order("users.created_at").Scan(&rows).Error; err != nil {
-		return err
-	}
-	var ids []uint64
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		for _, row := range rows {
-			best := 0
-			for _, pct := range s.cfg.Notifications.BandwidthUsageThresholds {
-				if pct > row.Last && float64(row.Used) >= float64(row.Lim)*float64(pct)/100 && pct > best {
-					best = pct
-				}
-			}
-			if best == 0 {
-				continue
-			}
-			if err := tx.Model(&database.User{}).Where("id = ?", row.ID).Updates(map[string]interface{}{"last_triggered_threshold": best, "updated_at": time.Now().UTC()}).Error; err != nil {
-				return err
-			}
-			ids = append(ids, row.ID)
+	percentages := slices.Clone(s.cfg.Notifications.BandwidthUsageThresholds)
+	slices.Sort(percentages)
+	var highest strings.Builder
+	highest.WriteString("CASE")
+	var thresholdArgs []interface{}
+	for _, percentage := range slices.Backward(slices.Compact(percentages)) {
+		if percentage <= 0 {
+			continue
 		}
-		return nil
-	})
-	if err != nil || len(ids) == 0 {
-		return err
+		highest.WriteString(` WHEN COALESCE(users.last_triggered_threshold, 0) < ? AND
+			CAST(ut.used_traffic_bytes AS DOUBLE PRECISION) >= CAST(users.traffic_limit_bytes AS DOUBLE PRECISION) * ? / 100.0
+			THEN CAST(? AS BIGINT)`)
+		thresholdArgs = append(thresholdArgs, percentage, float64(percentage), percentage)
 	}
-	return users.EmitForUsers(s.db, ids, "user.bandwidth_usage_threshold_reached", nil, len(ids) >= 500)
+	if len(thresholdArgs) == 0 {
+		return nil
+	}
+	highest.WriteString(" ELSE 0 END")
+	threshold := highest.String()
+
+	const batchSize = 5000
+	now := time.Now().UTC()
+	var after uint64
+	var ids []uint64
+	for {
+		var rows []candidate
+		query := tx.Table("users").Select("users.id, "+threshold+" AS threshold", thresholdArgs...).
+			Joins("JOIN user_traffic ut ON ut.id = users.id").
+			Where("users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0 AND users.id > ?", after).
+			Where("("+threshold+") > 0", thresholdArgs...).Order("users.id").Limit(batchSize)
+		if tx.Dialector.Name() == "postgres" {
+			query = query.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "users"}})
+		}
+		if err := query.Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			break
+		}
+		var update strings.Builder
+		update.WriteString("CASE id")
+		values := make([]interface{}, 0, len(rows)*2)
+		batchIDs := make([]uint64, 0, len(rows))
+		for _, row := range rows {
+			update.WriteString(" WHEN ? THEN ?")
+			values = append(values, row.ID, row.Threshold)
+			batchIDs = append(batchIDs, row.ID)
+		}
+		update.WriteString(" ELSE last_triggered_threshold END")
+		if err := database.WithUserChange(tx, batchIDs).Model(&database.User{}).Where("id IN ?", batchIDs).Updates(map[string]interface{}{
+			"last_triggered_threshold": gorm.Expr(update.String(), values...), "updated_at": now,
+		}).Error; err != nil {
+			return err
+		}
+		ids = append(ids, batchIDs...)
+		if len(rows) < batchSize {
+			break
+		}
+		after = batchIDs[len(batchIDs)-1]
+	}
+	return users.EmitForUsers(tx, ids, "user.bandwidth_usage_threshold_reached", nil, len(ids) >= 500)
 }
 
 func (s *Scheduler) expirationNotifications(tx *gorm.DB, instant time.Time) error {
@@ -346,40 +389,9 @@ func (s *Scheduler) notConnectedNotifications(tx *gorm.DB, instant time.Time) er
 }
 
 func (s *Scheduler) resetStrategy(strategy string) func(*gorm.DB, time.Time) error {
-	return func(tx *gorm.DB, _ time.Time) error {
-		var ids []uint64
-		if err := tx.Model(&database.User{}).Where("traffic_limit_strategy = ?", strategy).Pluck("id", &ids).Error; err != nil {
-			return err
-		}
-		if len(ids) > 0 {
-			logx.Infof("scheduler", "Resetting traffic of %d users with the %s strategy", len(ids), strategy)
-		}
-		return users.NewService(tx).BulkResetTraffic(ids)
+	return func(tx *gorm.DB, instant time.Time) error {
+		return users.NewService(tx).ResetTrafficByStrategy(strategy, instant)
 	}
-}
-
-// resetRolling resets MONTH_ROLLING users whose creation day is the instant's
-// day; on short months the last day also covers later creation days.
-func (s *Scheduler) resetRolling(tx *gorm.DB, instant time.Time) error {
-	var records []database.User
-	if err := tx.Select("id", "created_at").Where("traffic_limit_strategy = 'MONTH_ROLLING'").Find(&records).Error; err != nil {
-		return err
-	}
-	lastDay := time.Date(instant.Year(), instant.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	var ids []uint64
-	for _, u := range records {
-		day := u.CreatedAt.UTC().Day()
-		if day > lastDay {
-			day = lastDay
-		}
-		if day == instant.Day() && u.CreatedAt.UTC().Format("2006-01") < instant.Format("2006-01") {
-			ids = append(ids, u.ID)
-		}
-	}
-	if len(ids) > 0 {
-		logx.Infof("scheduler", "Resetting traffic of %d users with the MONTH_ROLLING strategy", len(ids))
-	}
-	return users.NewService(tx).BulkResetTraffic(ids)
 }
 
 func (s *Scheduler) resetNodes(tx *gorm.DB, instant time.Time) error {

@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -47,6 +48,69 @@ func subscriptionDB(t *testing.T) (*gorm.DB, *database.User) {
 		}
 	}
 	return db, u
+}
+
+func TestUserWritesKeepUnrelatedSubscriptionsCached(t *testing.T) {
+	db, changed := subscriptionDB(t)
+	svc := users.NewService(db)
+	newUser := func(name string) *database.User {
+		t.Helper()
+		u, err := svc.Create(users.CreateUserDTO{Username: name, ExpireAt: time.Now().UTC().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	other := newUser("other-subscriber")
+	h := NewHandler(db, "sub.example", 100, time.Hour)
+	for _, user := range []*database.User{changed, other} {
+		if _, _, err := h.findUserWithSquads(user.ShortUUID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertOtherCached := func() {
+		t.Helper()
+		if _, ok := h.userCache.Get(other.ShortUUID); !ok {
+			t.Fatal("unrelated subscription was evicted")
+		}
+	}
+	newUser("fresh-subscriber")
+	assertOtherCached()
+	if _, ok := h.userCache.Get(changed.ShortUUID); !ok {
+		t.Fatal("creating a user evicted an existing subscription")
+	}
+	if _, err := svc.Update(changed.ID, map[string]interface{}{"status": "DISABLED"}); err != nil {
+		t.Fatal(err)
+	}
+	assertOtherCached()
+	if user, _, err := h.findUserWithSquads(changed.ShortUUID); err != nil || user.Status != "DISABLED" {
+		t.Fatalf("subscription did not observe status change: %+v, %v", user, err)
+	}
+	if err := svc.BulkUpdateSquads([]uint64{changed.ID}, []string{}); err != nil {
+		t.Fatal(err)
+	}
+	assertOtherCached()
+	if _, squads, err := h.findUserWithSquads(changed.ShortUUID); err != nil || len(squads) != 0 {
+		t.Fatalf("subscription did not observe removed membership: %v, %v", squads, err)
+	}
+	rotated, err := svc.Revoke(changed.ID, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOtherCached()
+	if _, _, err := h.findUserWithSquads(changed.ShortUUID); err == nil {
+		t.Fatal("old subscription ID still resolved after revocation")
+	}
+	if _, _, err := h.findUserWithSquads(rotated.ShortUUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(changed.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertOtherCached()
+	if _, _, err := h.findUserWithSquads(rotated.ShortUUID); err == nil {
+		t.Fatal("deleted user still resolved")
+	}
 }
 
 func subscriptionRouter(db *gorm.DB, domain ...string) http.Handler {
@@ -297,6 +361,41 @@ func TestHwidLimitIsAtomic(t *testing.T) {
 	w := get(router, "/api/sub/"+user.ShortUUID, curl)
 	if w.Header().Get("X-Hwid-Not-Supported") != "true" || w.Header().Get("X-Hwid-Limit") != "true" {
 		t.Fatalf("missing HWID: %v", w.Header())
+	}
+}
+
+func TestHwidWriterFlushesMetadataWithoutRestoringDeletedDevices(t *testing.T) {
+	db, user := subscriptionDB(t)
+	h := NewHandler(db, "sub.example", 100, time.Hour)
+	oldTime := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	old := database.HwidDevice{HWID: "existing", UserID: user.ID, Platform: ptr("ios"), CreatedAt: oldTime, UpdatedAt: oldTime}
+	if err := db.Create(&old).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.StartRequestWriters(ctx)
+	h.recordHwid(user, &hwidHeaders{HWID: "new", Platform: ptr("android")}, "192.0.2.10", false)
+	h.recordHwid(user, &hwidHeaders{HWID: "new", UserAgent: ptr("Happ/1.0")}, "", false)
+	h.recordHwid(user, &hwidHeaders{HWID: old.HWID, UserAgent: ptr("Happ/2.0")}, "", true)
+	h.recordHwid(user, &hwidHeaders{HWID: "already-deleted", Platform: ptr("ios")}, "", true)
+	cancel()
+	h.WaitRequestWriters(5 * time.Second)
+
+	var devices []database.HwidDevice
+	if err := db.Where("user_id = ?", user.ID).Order("hwid").Find(&devices).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 2 || devices[0].HWID != old.HWID || devices[1].HWID != "new" {
+		t.Fatalf("unexpected registered devices: %+v", devices)
+	}
+	if got := devices[0]; got.Platform == nil || *got.Platform != "ios" || got.UserAgent == nil ||
+		*got.UserAgent != "Happ/2.0" || !got.UpdatedAt.After(oldTime) || !got.CreatedAt.Equal(old.CreatedAt) {
+		t.Fatalf("existing device was not updated correctly: %+v", got)
+	}
+	if got := devices[1]; got.Platform == nil || *got.Platform != "android" || got.UserAgent == nil ||
+		*got.UserAgent != "Happ/1.0" || got.RequestIP == nil || *got.RequestIP != "192.0.2.10" {
+		t.Fatalf("updates for the same HWID did not merge: %+v", got)
 	}
 }
 
@@ -551,7 +650,7 @@ func testUserCacheInvalidationDuringLoad(t *testing.T, external bool) {
 		t.Fatal("first request did not read user")
 	}
 	disable := func(tx *gorm.DB) error {
-		return tx.Model(&database.User{}).Where("id = ?", user.ID).Update("status", "DISABLED").Error
+		return database.WithUserChange(tx, []uint64{user.ID}).Model(&database.User{}).Where("id = ?", user.ID).Update("status", "DISABLED").Error
 	}
 	if external {
 		sqlDB, err := db.DB()

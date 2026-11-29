@@ -52,10 +52,13 @@ func Enqueue(tx *gorm.DB, kind, entity, target string, revision uint64, payload 
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%s/%s/%s/%d", kind, entity, target, revision)))
-	now := time.Now().UTC()
-	record := database.Job{ID: hex.EncodeToString(digest[:]), Kind: kind, EntityID: entity, Target: target, Revision: revision, Payload: string(data), State: "pending", AvailableAt: now, CreatedAt: now, UpdatedAt: now}
+	record := pendingJob(kind, entity, target, revision, string(data), time.Now().UTC())
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record).Error
+}
+
+func pendingJob(kind, entity, target string, revision uint64, payload string, now time.Time) database.Job {
+	return database.Job{ID: ID(kind, entity, target, revision), Kind: kind, EntityID: entity, Target: target, Revision: revision,
+		Payload: payload, State: "pending", AvailableAt: now, CreatedAt: now, UpdatedAt: now}
 }
 
 func ID(kind, entity, target string, revision uint64) string {
@@ -68,6 +71,32 @@ type UserSync struct {
 	VlessUUID    string `json:"vlessUuid"`
 	PreviousUUID string `json:"previousUuid"`
 	Deleted      bool   `json:"deleted"`
+}
+
+const UserSyncBulk = "user-sync-bulk"
+
+// EnqueueUserBatch records one job per target for a bounded set of access changes.
+func EnqueueUserBatch(tx *gorm.DB, users []UserSync) error {
+	if len(users) == 0 {
+		return nil
+	}
+	var targets []string
+	if err := tx.Model(&database.Node{}).Where("is_disabled = ?", false).Pluck("uuid", &targets).Error; err != nil || len(targets) == 0 {
+		return err
+	}
+	data, err := json.Marshal(users)
+	if err != nil {
+		return err
+	}
+	payload := string(data)
+	entity := fmt.Sprintf("%d-%d", users[0].ID, users[len(users)-1].ID)
+	now := time.Now().UTC()
+	revision := uint64(now.UnixNano())
+	batch := make([]database.Job, len(targets))
+	for i, target := range targets {
+		batch[i] = pendingJob(UserSyncBulk, entity, target, revision, payload, now)
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(batch, 64).Error
 }
 
 func EnqueueUser(tx *gorm.DB, user *database.User, previous *string, deleted bool) error {

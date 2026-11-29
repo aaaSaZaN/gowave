@@ -120,7 +120,7 @@ func (h *Handler) RawProtected(w http.ResponseWriter, r *http.Request) {
 			headers.Set("x-hwid-limit", "true")
 		}
 	} else {
-		h.upsertHwidQuietly(user, hwid, ip)
+		h.recordHwid(user, hwid, ip, false)
 	}
 
 	resolve := func(hosts []*subtpl.Host, fallback *subtpl.FallbackOptions) []*subtpl.Resolved {

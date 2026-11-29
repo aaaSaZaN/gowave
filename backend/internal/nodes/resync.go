@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -26,7 +27,7 @@ func (s *Service) SyncAllUsersToNode(node *database.Node) {
 		return
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&database.Job{}).Where("target = ? AND kind = ? AND state = ?", node.UUID, "user-sync", "failed").Updates(map[string]interface{}{"state": "pending", "attempts": 0, "available_at": time.Now().UTC()}).Error; err != nil {
+		if err := tx.Model(&database.Job{}).Where("target = ? AND kind IN ? AND state = ?", node.UUID, []string{"user-sync", jobs.UserSyncBulk}, "failed").Updates(map[string]interface{}{"state": "pending", "attempts": 0, "available_at": time.Now().UTC()}).Error; err != nil {
 			return err
 		}
 		// A resync that has not started yet will already send current data.
@@ -98,6 +99,105 @@ func (s *Service) ApplyUserResyncJob(ctx context.Context, job *database.Job) err
 	}
 }
 
+// ApplyUserBatchJob resolves current access and keeps the queued UUID for users
+// deleted since enqueue so their credentials can still be removed on the node.
+func (s *Service) ApplyUserBatchJob(ctx context.Context, job *database.Job) error {
+	var entries []jobs.UserSync
+	if err := json.Unmarshal([]byte(job.Payload), &entries); err != nil {
+		return jobs.Permanent(err)
+	}
+	if len(entries) == 0 || len(entries) > resyncBatchUsers {
+		return jobs.Permanent(errors.New("invalid user batch size"))
+	}
+	var node database.Node
+	if err := s.db.WithContext(ctx).Where("uuid = ?", job.Target).First(&node).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	if node.IsDisabled {
+		return nil
+	}
+	if !node.IsConnected {
+		return errors.New("node offline")
+	}
+	client := s.Client()
+	if client == nil {
+		return errors.New("node client unavailable")
+	}
+
+	ids := make([]uint64, 0, len(entries))
+	for _, entry := range entries {
+		ids = append(ids, entry.ID)
+	}
+	var users []database.User
+	if err := s.db.WithContext(ctx).Select("id", "status", "vless_uuid", "trojan_password", "ss_password").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return err
+	}
+	current := make(map[uint64]database.User, len(users))
+	for _, user := range users {
+		current[user.ID] = user
+	}
+	active := make([]database.User, 0, len(users))
+	var revoked []BulkUserRef
+	previous := make(map[string]string)
+	for _, entry := range entries {
+		user, found := current[entry.ID]
+		id := strconv.FormatUint(entry.ID, 10)
+		if found && user.Status == "ACTIVE" {
+			active = append(active, user)
+			if entry.PreviousUUID != "" {
+				previous[id] = entry.PreviousUUID
+			}
+			continue
+		}
+		hash := entry.VlessUUID
+		if found {
+			hash = user.VlessUUID
+		}
+		if entry.PreviousUUID != "" {
+			hash = entry.PreviousUUID
+		}
+		revoked = append(revoked, BulkUserRef{UserID: id, HashUUID: hash})
+	}
+	tags := s.GetNodeActiveInboundTags(&node)
+	add, remove, err := s.resyncPayloads(active, tags)
+	if err != nil {
+		return err
+	}
+	for i, entry := range remove.Users {
+		if hash := previous[entry.UserID]; hash != "" {
+			remove.Users[i].HashUUID = hash
+		}
+	}
+	// Legacy add-user drops old connections before replacing credentials or
+	// memberships. The bulk protocol uses remove-users followed by add-users.
+	for _, user := range add.Users {
+		if hash := previous[user.UserData.UserID]; hash != "" {
+			revoked = append(revoked, BulkUserRef{UserID: user.UserData.UserID, HashUUID: hash})
+		}
+	}
+	remove.Users = append(revoked, remove.Users...)
+	if len(remove.Users) > 0 {
+		err = client.RemoveUsers(ctx, &node, remove)
+	}
+	if err == nil && len(add.Users) > 0 {
+		err = client.AddUsers(ctx, &node, add)
+	}
+	if errors.Is(err, ErrBulkUnsupported) {
+		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			for _, entry := range entries {
+				if err := jobs.Enqueue(tx, "user-sync", strconv.FormatUint(entry.ID, 10), node.UUID, job.Revision, entry); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	return err
+}
+
 type resyncInbound struct {
 	UserID uint64 `gorm:"column:user_id"`
 	InboundInfo
@@ -109,7 +209,7 @@ func (s *Service) resyncPayloads(batch []database.User, tags []string) (AddUsers
 	add := AddUsersRequestPayload{AffectedInboundTags: tags, Users: []BulkUser{}}
 	remove := RemoveUsersRequestPayload{Users: []BulkUserRef{}}
 	var rows []resyncInbound
-	if len(tags) > 0 {
+	if len(tags) > 0 && len(batch) > 0 {
 		ids := make([]uint64, len(batch))
 		for i, user := range batch {
 			ids[i] = user.ID

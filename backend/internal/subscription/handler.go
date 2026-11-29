@@ -22,6 +22,7 @@ type Handler struct {
 	subPublicDomain string
 	disableHistory  bool
 	history         *historyWriter
+	hwid            *hwidWriter
 	cache           *subCache
 	userCache       *UserLRUCache
 }
@@ -31,6 +32,7 @@ func NewHandler(db *gorm.DB, subPublicDomain string, userCacheSize int, userCach
 		db:              db,
 		subPublicDomain: subPublicDomain,
 		history:         newHistoryWriter(db),
+		hwid:            &hwidWriter{db: db},
 		cache:           &subCache{now: time.Now},
 		userCache:       newUserLRUCache(userCacheSize, userCacheTTL),
 	}
@@ -89,13 +91,18 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 	return cloneUser(data.User), cloneSquads(data.InternalSquads), nil
 }
 
-// RunHistoryWriter records subscription requests in the background until ctx
-// ends. Without it, requests write their history inline.
-func (h *Handler) RunHistoryWriter(ctx context.Context) { h.history.Run(ctx) }
+// StartRequestWriters moves best-effort subscription records to background writers.
+func (h *Handler) StartRequestWriters(ctx context.Context) {
+	h.hwid.start(ctx)
+	go h.history.Run(ctx)
+}
 
-// WaitHistoryWriter waits for queued history rows after RunHistoryWriter's
-// context was cancelled.
-func (h *Handler) WaitHistoryWriter(timeout time.Duration) { h.history.Wait(timeout) }
+// WaitRequestWriters shares the shutdown deadline between both writers.
+func (h *Handler) WaitRequestWriters(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	h.history.Wait(timeout)
+	h.hwid.wait(time.Until(deadline))
+}
 
 // SetDisableHistory follows SERVICE_DISABLE_SRH_RECORDS.
 func (h *Handler) SetDisableHistory(disabled bool) {
