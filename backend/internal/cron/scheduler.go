@@ -507,10 +507,12 @@ func (s *Scheduler) billingNotifications(tx *gorm.DB, instant time.Time) error {
 	return nil
 }
 
-// cleanUsage truncates per-user usage history (SERVICE_CLEAN_USAGE_HISTORY).
-func (s *Scheduler) cleanUsage(tx *gorm.DB, _ time.Time) error {
-	if tx.Dialector.Name() == "postgres" {
-		return tx.Exec("TRUNCATE nodes_user_usage_history").Error
+// cleanUsage keeps whole UTC days of per-user usage history.
+func (s *Scheduler) cleanUsage(tx *gorm.DB, instant time.Time) error {
+	days := s.cfg.Service.UsageHistoryRetentionDays
+	if days == 0 {
+		days = config.DefaultUsageHistoryRetentionDays
 	}
-	return tx.Exec("DELETE FROM nodes_user_usage_history").Error
+	cutoff := instant.UTC().Truncate(24*time.Hour).AddDate(0, 0, -days)
+	return tx.Where("created_at < ?", cutoff).Delete(&database.NodesUserUsageHistory{}).Error
 }

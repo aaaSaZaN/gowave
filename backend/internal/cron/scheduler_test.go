@@ -48,6 +48,44 @@ func TestScheduledJobRetentionPreservesActiveAndRecentJobs(t *testing.T) {
 	}
 }
 
+func TestUsageCleanupKeepsRecentHistory(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		days int
+		want int
+	}{{"default", 0, 3}, {"custom", 7, 2}} {
+		t.Run(test.name, func(t *testing.T) {
+			db := testDB(t)
+			monday := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)
+			userID := addUser(t, db, "retained-usage", "ACTIVE", "NO_RESET", monday.AddDate(0, 1, 0), 0, 0)
+			node := database.Node{UUID: "usage-node", Name: "usage-node", Address: "example.com"}
+			if err := db.Create(&node).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, age := range []int{0, 7, 14, 15} {
+				row := database.NodesUserUsageHistory{NodeID: node.ID, UserID: userID, CreatedAt: monday.AddDate(0, 0, -age), TotalBytes: 100}
+				if err := db.Create(&row).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := New(db)
+			s.SetConfig(&config.Config{Service: config.ServiceConfig{CleanUsageHistory: true, UsageHistoryRetentionDays: test.days}})
+			for _, tick := range []time.Time{monday.Add(-time.Minute), monday.Add(31 * time.Minute)} {
+				if err := s.Tick(tick); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var remaining []database.NodesUserUsageHistory
+			if err := db.Order("created_at DESC").Find(&remaining).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(remaining) != test.want || !remaining[0].CreatedAt.Equal(monday) {
+				t.Fatalf("unexpected retained usage: %+v", remaining)
+			}
+		})
+	}
+}
+
 func addUser(t *testing.T, db *gorm.DB, name, status, strategy string, expire time.Time, limit, used uint64) uint64 {
 	t.Helper()
 	user := database.User{ShortUUID: uuid.NewString()[:16], Username: name, Status: status, TrafficLimitStrategy: strategy,

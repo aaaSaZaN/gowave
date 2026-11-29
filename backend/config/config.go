@@ -51,10 +51,12 @@ type Config struct {
 	UserUsageIgnoreBelowBytes int64
 	// DBMaxConnections is DB_MAX_CONNECTIONS, the PostgreSQL pool size; 0
 	// keeps database.DefaultMaxConnections.
-	DBMaxConnections int
-	JobWorkers       int
-	MetricsUser      string
-	MetricsPass      string
+	DBMaxConnections      int
+	JobWorkers            int
+	NodeStatsPollInterval time.Duration
+	UsageWriters          int
+	MetricsUser           string
+	MetricsPass           string
 
 	// SubUserCacheSize is SUB_USER_CACHE_SIZE: max users cached in RAM (default 10000, 0 to disable).
 	SubUserCacheSize int
@@ -64,7 +66,12 @@ type Config struct {
 	errors []string
 }
 
-const DefaultJobWorkers = 12
+const (
+	DefaultJobWorkers                = 12
+	DefaultUsageHistoryRetentionDays = 14
+	DefaultNodeStatsPollInterval     = 15 * time.Second
+	DefaultUsageWriters              = 4
+)
 
 // NotificationsConfig mirrors the upstream webhook, Telegram and threshold
 // variables. A nil slice means the feature is disabled.
@@ -90,10 +97,11 @@ type NotificationsConfig struct {
 }
 
 type ServiceConfig struct {
-	CleanUsageHistory       bool
-	DisableUserUsageRecords bool
-	DisableSrhRecords       bool
-	ExportToStream          bool
+	CleanUsageHistory         bool
+	UsageHistoryRetentionDays int
+	DisableUserUsageRecords   bool
+	DisableSrhRecords         bool
+	ExportToStream            bool
 }
 
 // hasGowaveMarkers checks if a directory contains characteristic Gowave files.
@@ -344,10 +352,19 @@ func (c *Config) loadOptional() {
 	n.ExpirationNotifications = c.envList("EXPIRATION_NOTIFICATIONS_ENABLED", "EXPIRATION_NOTIFICATIONS")
 
 	c.Service = ServiceConfig{
-		CleanUsageHistory:       envBool("SERVICE_CLEAN_USAGE_HISTORY"),
-		DisableUserUsageRecords: envBool("SERVICE_DISABLE_USER_USAGE_RECORDS"),
-		DisableSrhRecords:       envBool("SERVICE_DISABLE_SRH_RECORDS"),
-		ExportToStream:          envBool("EXPORT_TO_STREAM_ENABLED"),
+		CleanUsageHistory:         envBool("SERVICE_CLEAN_USAGE_HISTORY"),
+		UsageHistoryRetentionDays: DefaultUsageHistoryRetentionDays,
+		DisableUserUsageRecords:   envBool("SERVICE_DISABLE_USER_USAGE_RECORDS"),
+		DisableSrhRecords:         envBool("SERVICE_DISABLE_SRH_RECORDS"),
+		ExportToStream:            envBool("EXPORT_TO_STREAM_ENABLED"),
+	}
+	if raw := os.Getenv("SERVICE_USAGE_HISTORY_RETENTION_DAYS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 36500 {
+			c.errors = append(c.errors, "SERVICE_USAGE_HISTORY_RETENTION_DAYS must be between 1 and 36500")
+		} else {
+			c.Service.UsageHistoryRetentionDays = value
+		}
 	}
 
 	c.ShortUUIDLength = 16
@@ -374,6 +391,24 @@ func (c *Config) loadOptional() {
 			c.errors = append(c.errors, "JOB_WORKERS must be between 1 and 256")
 		} else {
 			c.JobWorkers = value
+		}
+	}
+	c.NodeStatsPollInterval = DefaultNodeStatsPollInterval
+	if raw := os.Getenv("NODE_STATS_POLL_INTERVAL"); raw != "" {
+		value, err := time.ParseDuration(raw)
+		if err != nil || value < time.Second || value > 30*time.Second {
+			c.errors = append(c.errors, "NODE_STATS_POLL_INTERVAL must be a duration between 1s and 30s")
+		} else {
+			c.NodeStatsPollInterval = value
+		}
+	}
+	c.UsageWriters = DefaultUsageWriters
+	if raw := os.Getenv("USAGE_WRITERS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 128 {
+			c.errors = append(c.errors, "USAGE_WRITERS must be between 1 and 128")
+		} else {
+			c.UsageWriters = value
 		}
 	}
 	if raw := os.Getenv("USER_USAGE_IGNORE_BELOW_BYTES"); raw != "" {

@@ -99,8 +99,8 @@ func TestMigrationsFreshAndExisting(t *testing.T) {
 			}
 			var count int64
 			db.Table("gowave_migrations").Count(&count)
-			if count != 12 {
-				t.Fatalf("expected 12 migrations, got %d", count)
+			if count != 13 {
+				t.Fatalf("expected 13 migrations, got %d", count)
 			}
 		})
 	}

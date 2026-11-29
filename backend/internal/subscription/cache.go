@@ -55,7 +55,9 @@ func (h *Handler) registerCacheInvalidation() {
 			change = database.GetUserChange(tx)
 		}
 		if change != nil {
-			database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
+			if len(change.IDs) != 0 {
+				database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
+			}
 		} else {
 			database.AfterCommit(tx, h.userCache, h.userCache.Purge)
 		}

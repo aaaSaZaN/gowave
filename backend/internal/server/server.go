@@ -531,7 +531,10 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		nodeClient, _ = nodes.NewNodeClient([]byte(km.CACert), []byte(km.ClientCert), []byte(km.ClientKey), []byte(km.PrivKey), []byte(km.PubKey))
 	}
 	nodeService := nodes.NewService(db, nodeClient)
-	nodeService.SetUsageOptions(nodes.UsageOptions{IgnoreBelowBytes: cfg.UserUsageIgnoreBelowBytes, DisableUserRecords: cfg.Service.DisableUserUsageRecords})
+	nodeService.SetUsageOptions(nodes.UsageOptions{
+		IgnoreBelowBytes: cfg.UserUsageIgnoreBelowBytes, DisableUserRecords: cfg.Service.DisableUserUsageRecords,
+		PollInterval: cfg.NodeStatsPollInterval, Writers: cfg.UsageWriters,
+	})
 	workQueue := jobs.New(db)
 	notifier.Register(workQueue)
 	workQueue.Register("user-sync", nodeService.ApplyUserJob)
@@ -798,7 +801,12 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		r.Head("/*", spa.ServeHTTP)
 	}
 
-	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: subHandler.WaitRequestWriters, start: func(ctx context.Context) {
+	waitForWriters := func(timeout time.Duration) {
+		deadline := time.Now().Add(timeout)
+		subHandler.WaitRequestWriters(timeout)
+		nodeService.WaitUsageHistory(time.Until(deadline))
+	}
+	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: waitForWriters, start: func(ctx context.Context) {
 		subHandler.StartRequestWriters(ctx)
 		go notifier.CheckTelegram(ctx)
 		if err := notify.Emit(db, notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {

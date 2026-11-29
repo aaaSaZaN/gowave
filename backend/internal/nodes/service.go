@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"gowave/config"
 	"gowave/internal/configrender"
 	"gowave/internal/database"
 	"gowave/internal/jobs"
@@ -72,6 +74,7 @@ type Service struct {
 	pendingUsage map[string]map[uint64]int64
 	usageOnce    sync.Once
 	usageSlots   chan struct{}
+	usageHistory atomic.Pointer[usageHistoryWriter]
 }
 
 func NewService(db *gorm.DB, client *Client) *Service {
@@ -654,7 +657,6 @@ func (s *Service) PollNodeStats(node *database.Node) {
 
 const (
 	healthCheckInterval = 15 * time.Second
-	statsPollInterval   = 5 * time.Second
 	// healthCheckWorkers bounds concurrent health checks. Each check holds an
 	// HTTP request and a few database statements, so the limit keeps a large
 	// fleet from taking the whole connection pool at once.
@@ -665,6 +667,11 @@ const (
 // schedules. A node that does not answer only delays its own next check: it
 // holds back neither the other nodes nor the stats polls.
 func (s *Service) StartHealthCheckLoop(ctx context.Context) {
+	if !s.usage.DisableUserRecords {
+		writer := newUsageHistoryWriter(s.db)
+		s.usageHistory.Store(writer)
+		go writer.run(ctx)
+	}
 	go s.runHealthChecks(ctx)
 	s.runStatsPolls(ctx)
 }
@@ -706,7 +713,11 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 // starting every node at the same instant, which turned into a burst of
 // concurrent usage transactions every few seconds.
 func (s *Service) runStatsPolls(ctx context.Context) {
-	ticker := time.NewTicker(statsPollInterval)
+	interval := s.usage.PollInterval
+	if interval <= 0 {
+		interval = config.DefaultNodeStatsPollInterval
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -721,7 +732,7 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 		}
 		for i := range nodes {
 			node := nodes[i]
-			delay := statsPollInterval * time.Duration(i) / time.Duration(len(nodes))
+			delay := interval * time.Duration(i) / time.Duration(len(nodes))
 			go func() {
 				timer := time.NewTimer(delay)
 				defer timer.Stop()
