@@ -89,12 +89,19 @@ func EnqueueUserBatch(tx *gorm.DB, users []UserSync) error {
 		return err
 	}
 	payload := string(data)
-	entity := fmt.Sprintf("%d-%d", users[0].ID, users[len(users)-1].ID)
+	from, through := users[0].ID, users[0].ID
+	for _, user := range users[1:] {
+		from = min(from, user.ID)
+		through = max(through, user.ID)
+	}
+	entity := fmt.Sprintf("%d-%d", from, through)
 	now := time.Now().UTC()
 	revision := uint64(now.UnixNano())
 	batch := make([]database.Job, len(targets))
 	for i, target := range targets {
 		batch[i] = pendingJob(UserSyncBulk, entity, target, revision, payload, now)
+		batch[i].UserIDFrom = &from
+		batch[i].UserIDThrough = &through
 	}
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(batch, 64).Error
 }
@@ -129,6 +136,20 @@ const (
 	failedRetention    = 7 * 24 * time.Hour
 )
 
+func claimable(tx *gorm.DB, now time.Time) *gorm.DB {
+	// Only two bulk jobs with known, disjoint ranges can run together. A
+	// node restart, full resync, per-user job or old bulk job is exclusive.
+	return tx.Model(&database.Job{}).
+		Where("state IN ('pending', 'running') AND available_at <= ? AND (state = 'pending' OR (state = 'running' AND lease_until <= ?))", now, now).
+		Where(`NOT EXISTS (SELECT 1 FROM jobs busy
+			WHERE busy.target = jobs.target AND busy.id <> jobs.id AND busy.state = 'running' AND busy.lease_until > ?
+			AND CASE WHEN busy.kind = ? AND jobs.kind = ?
+				AND busy.user_id_from IS NOT NULL AND busy.user_id_through IS NOT NULL
+				AND jobs.user_id_from IS NOT NULL AND jobs.user_id_through IS NOT NULL
+			THEN busy.user_id_from <= jobs.user_id_through AND jobs.user_id_from <= busy.user_id_through
+			ELSE TRUE END)`, now, UserSyncBulk, UserSyncBulk)
+}
+
 // Cleanup removes terminal jobs based on their last state change. Pending and
 // running jobs are retained regardless of age.
 func Cleanup(tx *gorm.DB, now time.Time) error {
@@ -143,9 +164,7 @@ func (q *Queue) claim() (*database.Job, error) {
 	err := q.db.Transaction(func(tx *gorm.DB) error {
 		// The state IN clause matches idx_jobs_ready, so the claim reads jobs
 		// in queue order and stops at the first one it can take.
-		query := tx.Model(&database.Job{}).Where("state IN ('pending', 'running') AND available_at <= ? AND (state = 'pending' OR (state = 'running' AND lease_until <= ?))", now, now).
-			Where("NOT EXISTS (SELECT 1 FROM jobs busy WHERE busy.target = jobs.target AND busy.id <> jobs.id AND busy.state = 'running' AND busy.lease_until > ?)", now).
-			Order("created_at ASC, id ASC")
+		query := claimable(tx, now).Order("created_at ASC, id ASC")
 		if tx.Dialector.Name() == "postgres" {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -156,11 +175,11 @@ func (q *Queue) claim() (*database.Job, error) {
 			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", job.Target).Error; err != nil {
 				return err
 			}
-			var busy int64
-			if err := tx.Model(&database.Job{}).Where("target = ? AND id <> ? AND state = 'running' AND lease_until > ?", job.Target, job.ID, now).Count(&busy).Error; err != nil {
+			var available int64
+			if err := claimable(tx, now).Where("jobs.id = ?", job.ID).Count(&available).Error; err != nil {
 				return err
 			}
-			if busy > 0 {
+			if available == 0 {
 				return gorm.ErrRecordNotFound
 			}
 		}
@@ -263,12 +282,9 @@ func shortID(id string) string {
 	return id
 }
 
-// Workers is the number of goroutines that run jobs.
-const Workers = 8
-
-func (q *Queue) Start(ctx context.Context) {
+func (q *Queue) Start(ctx context.Context, workers int) {
 	var wg sync.WaitGroup
-	for i := 0; i < Workers; i++ {
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

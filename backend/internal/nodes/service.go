@@ -64,6 +64,8 @@ type Service struct {
 	polling     map[string]bool
 	checking    map[string]bool
 	usage       UsageOptions
+	startMu     sync.Mutex
+	startGroups map[string]*profileStartGroup
 	// pendingUsage keeps per-node raw bytes whose write failed after the node
 	// had already reset its counters; the next poll of that node retries them.
 	pendingMu    sync.Mutex
@@ -359,6 +361,10 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 }
 
 func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
+	return s.startNode(context.Background(), node, force, false)
+}
+
+func (s *Service) startNode(ctx context.Context, node *database.Node, force, shareProfile bool) (bool, error) {
 	client := s.Client()
 	if client == nil {
 		return false, errors.New("node client not configured")
@@ -377,7 +383,6 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 		}
 	}()
 
-	configMap := map[string]interface{}{}
 	profileUUID := ""
 	if node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
 		profileUUID = *node.ActiveConfigProfileUUID
@@ -390,48 +395,19 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 			Pluck("profile_uuid", &profileUUID)
 	}
 
-	if profileUUID != "" {
-		var cp database.ConfigProfile
-		if err := s.db.Where("uuid = ?", profileUUID).First(&cp).Error; err == nil {
-			expanded, err := configrender.Expand(s.db, cp.Config)
-			if err != nil {
-				return false, err
-			}
-			configMap = expanded
-		}
-	}
-
 	activeTags := s.GetNodeActiveInboundTags(node)
-	if len(activeTags) > 0 {
-		activeTagMap := make(map[string]bool, len(activeTags))
-		for _, t := range activeTags {
-			activeTagMap[t] = true
-		}
-		if rawInbounds, ok := configMap["inbounds"].([]interface{}); ok {
-			filtered := make([]interface{}, 0, len(rawInbounds))
-			for _, item := range rawInbounds {
-				if ib, ok := item.(map[string]interface{}); ok {
-					tag, _ := ib["tag"].(string)
-					protocol, _ := ib["protocol"].(string)
-					if activeTagMap[tag] || isSystemOrUnsecureProtocol(protocol) {
-						filtered = append(filtered, ib)
-					}
-				} else {
-					filtered = append(filtered, item)
-				}
-			}
-			configMap["inbounds"] = filtered
-		}
+	prepared, err := s.prepareStartProfile(ctx, profileUUID, activeTags, shareProfile)
+	if err != nil {
+		return false, err
+	}
+	configMap, hashes, err := prepared.forNode(activeTags)
+	if err != nil {
+		return false, err
 	}
 
 	tags := []string{}
 	if len(node.Tags) > 0 {
 		tags = []string(node.Tags)
-	}
-
-	hashes, err := s.populateConfigUsers(configMap, profileUUID)
-	if err != nil {
-		return false, err
 	}
 
 	payload := map[string]interface{}{
@@ -490,7 +466,7 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 	}
 
 	startupSuccessful = true
-	ok, err := client.StartXray(node, payload)
+	ok, err := client.startXray(ctx, node, payload)
 	if err != nil {
 		logx.Errorf("nodes", "Node %s (%s:%d) failed to start Xray: %v", node.Name, node.Address, getNodePort(node), err)
 		// Gowave Node validates a config before stopping the running Xray,
@@ -559,14 +535,15 @@ func (s *Service) RestartNodesByProfile(profileUUID string) {
 		logx.Errorf("nodes", "RestartNodesByProfile query error: %v", err)
 		return
 	}
-	for i := range nodesList {
-		node := nodesList[i]
-		if node.ActiveConfigProfileUUID == nil || *node.ActiveConfigProfileUUID == "" {
-			node.ActiveConfigProfileUUID = &profileUUID
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		for _, node := range nodesList {
+			if err := jobs.EnqueueNode(tx, node.UUID, "node-start"); err != nil {
+				return err
+			}
 		}
-		if err := jobs.EnqueueNode(s.db, node.UUID, "node-start"); err != nil {
-			logx.Errorf("nodes", "enqueue restart: %v", err)
-		}
+		return nil
+	}); err != nil {
+		logx.Errorf("nodes", "enqueue profile restart: %v", err)
 	}
 }
 
@@ -1316,7 +1293,7 @@ func (s *Service) ApplyNodeJob(ctx context.Context, job *database.Job) error {
 	if node.IsDisabled {
 		return nil
 	}
-	ok, err := s.StartNode(node, true)
+	ok, err := s.startNode(ctx, node, true, true)
 	var rejected *ConfigRejectedError
 	if errors.As(err, &rejected) && rejected.Invalid {
 		// Retrying cannot fix a config Xray rejects; saving a fixed profile

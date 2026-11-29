@@ -52,6 +52,7 @@ type Config struct {
 	// DBMaxConnections is DB_MAX_CONNECTIONS, the PostgreSQL pool size; 0
 	// keeps database.DefaultMaxConnections.
 	DBMaxConnections int
+	JobWorkers       int
 	MetricsUser      string
 	MetricsPass      string
 
@@ -62,6 +63,8 @@ type Config struct {
 
 	errors []string
 }
+
+const DefaultJobWorkers = 12
 
 // NotificationsConfig mirrors the upstream webhook, Telegram and threshold
 // variables. A nil slice means the feature is disabled.
@@ -362,6 +365,15 @@ func (c *Config) loadOptional() {
 			c.errors = append(c.errors, "DB_MAX_CONNECTIONS must be between 1 and 500")
 		} else {
 			c.DBMaxConnections = value
+		}
+	}
+	c.JobWorkers = DefaultJobWorkers
+	if raw := os.Getenv("JOB_WORKERS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 256 {
+			c.errors = append(c.errors, "JOB_WORKERS must be between 1 and 256")
+		} else {
+			c.JobWorkers = value
 		}
 	}
 	if raw := os.Getenv("USER_USAGE_IGNORE_BELOW_BYTES"); raw != "" {

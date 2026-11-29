@@ -1,35 +1,46 @@
 package nodes
 
 import (
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"gowave/internal/database"
+	"errors"
+	"maps"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
+
+	"gorm.io/gorm"
+	"gowave/internal/configrender"
+	"gowave/internal/database"
 )
 
-// inboundUsersHash matches @remnawave/hashed-set 0.0.4. Set membership is
+// inboundHash matches @remnawave/hashed-set 0.0.4. Set membership is
 // order-independent and JavaScript charCodeAt operates on UTF-16 code units.
-func inboundUsersHash(ids []string) string {
-	seen := map[string]bool{}
-	var high, low uint32
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		h, l := uint32(5381), uint32(5387)
-		for _, c := range utf16.Encode([]rune(id)) {
-			h = h*33 + uint32(c)
-			l = l*65 + uint32(c)*37
-		}
-		high ^= h
-		low ^= l
+type inboundHash struct {
+	seen      map[string]struct{}
+	high, low uint32
+}
+
+func (hash *inboundHash) add(id string) {
+	if _, ok := hash.seen[id]; ok {
+		return
 	}
+	hash.seen[id] = struct{}{}
+	h, l := uint32(5381), uint32(5387)
+	for _, c := range utf16.Encode([]rune(id)) {
+		h = h*33 + uint32(c)
+		l = l*65 + uint32(c)*37
+	}
+	hash.high ^= h
+	hash.low ^= l
+}
+
+func (hash *inboundHash) sum() string {
 	format := func(value uint32) string {
 		raw := strconv.FormatInt(int64(int32(value)), 16)
 		if len(raw) < 8 {
@@ -37,61 +48,226 @@ func inboundUsersHash(ids []string) string {
 		}
 		return raw
 	}
-	return format(high) + format(low)
+	return format(hash.high) + format(hash.low)
 }
-func (s *Service) populateConfigUsers(config map[string]interface{}, profileID string) (map[string]interface{}, error) {
-	inbounds, _ := config["inbounds"].([]interface{})
+
+type inboundClient struct {
+	ID       string  `json:"id"`
+	Email    string  `json:"email"`
+	Password *string `json:"password,omitempty"`
+	Method   string  `json:"method,omitempty"`
+	Auth     *string `json:"auth,omitempty"`
+}
+
+const startConfigUserBatch = 1000
+
+// A profile snapshot belongs only to jobs that already hold their node leases
+// when preparation starts. Later jobs must read a fresh snapshot because a
+// user-sync job may have applied newer access changes to their nodes.
+const profileStartWindow = 20 * time.Millisecond
+
+type profileStartGroup struct {
+	ready    chan struct{}
+	tags     map[string]bool
+	allTags  bool
+	prepared *startProfile
+	err      error
+}
+
+type startProfile struct {
+	config map[string]interface{}
+	users  map[int]preparedInbound
+}
+
+type preparedInbound struct {
+	clients []inboundClient
+	hash    string
+}
+
+func (s *Service) prepareStartProfile(ctx context.Context, profile string, tags []string, share bool) (*startProfile, error) {
+	if !share || profile == "" {
+		return readStartProfile(ctx, s.db, profile, len(tags) == 0, tagSet(tags))
+	}
+	group, leader := s.joinStartGroup(profile, tags)
+	if leader {
+		go s.prepareStartGroup(context.WithoutCancel(ctx), profile, group)
+	}
+	select {
+	case <-group.ready:
+		return group.prepared, group.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Service) joinStartGroup(profile string, tags []string) (*profileStartGroup, bool) {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	group := s.startGroups[profile]
+	leader := group == nil
+	if leader {
+		group = &profileStartGroup{ready: make(chan struct{}), tags: make(map[string]bool)}
+		if s.startGroups == nil {
+			s.startGroups = make(map[string]*profileStartGroup)
+		}
+		s.startGroups[profile] = group
+	}
+	group.allTags = group.allTags || len(tags) == 0
+	for _, tag := range tags {
+		group.tags[tag] = true
+	}
+	return group, leader
+}
+
+func (s *Service) prepareStartGroup(ctx context.Context, profile string, group *profileStartGroup) {
+	time.Sleep(profileStartWindow)
+	s.startMu.Lock()
+	delete(s.startGroups, profile)
+	s.startMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	group.prepared, group.err = readStartProfile(ctx, s.db, profile, group.allTags, group.tags)
+	close(group.ready)
+}
+
+func tagSet(tags []string) map[string]bool {
+	active := make(map[string]bool, len(tags))
+	for _, tag := range tags {
+		active[tag] = true
+	}
+	return active
+}
+
+func readStartProfile(ctx context.Context, db *gorm.DB, profile string, allTags bool, tags map[string]bool) (*startProfile, error) {
+	prepared := &startProfile{config: map[string]interface{}{}, users: make(map[int]preparedInbound)}
+	if profile == "" {
+		return prepared, nil
+	}
+	opts := &sql.TxOptions{ReadOnly: true}
+	if db.Dialector.Name() == "postgres" {
+		opts.Isolation = sql.LevelRepeatableRead
+	}
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cp database.ConfigProfile
+		if err := tx.Where("uuid = ?", profile).First(&cp).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		config, err := configrender.Expand(tx, cp.Config)
+		if err != nil {
+			return err
+		}
+		prepared.config = config
+		inbounds, _ := config["inbounds"].([]interface{})
+		for index, raw := range inbounds {
+			inbound, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			tag, _ := inbound["tag"].(string)
+			protocol, _ := inbound["protocol"].(string)
+			if isSystemOrUnsecureProtocol(protocol) || (!allTags && !tags[tag]) {
+				continue
+			}
+			users, err := readInboundClients(tx, profile, tag, protocol, inbound)
+			if err != nil {
+				return err
+			}
+			prepared.users[index] = users
+		}
+		return nil
+	}, opts)
+	return prepared, err
+}
+
+func (p *startProfile) forNode(tags []string) (map[string]interface{}, map[string]interface{}, error) {
+	config := maps.Clone(p.config)
+	rawInbounds, hasInbounds := p.config["inbounds"].([]interface{})
 	hashes := []map[string]interface{}{}
-	// Hash the empty, expanded configuration separately from changing users.
-	empty, _ := json.Marshal(config)
-	digest := sha256.Sum256(empty)
-	for _, raw := range inbounds {
-		inbound, ok := raw.(map[string]interface{})
-		if !ok {
+	var filtered []interface{}
+	var indexes []int
+	if hasInbounds {
+		activeTags := tagSet(tags)
+		filtered = make([]interface{}, 0, len(rawInbounds))
+		indexes = make([]int, 0, len(rawInbounds))
+		for i, raw := range rawInbounds {
+			inbound, structured := raw.(map[string]interface{})
+			tag, _ := inbound["tag"].(string)
+			protocol, _ := inbound["protocol"].(string)
+			if len(tags) == 0 || !structured || activeTags[tag] || isSystemOrUnsecureProtocol(protocol) {
+				filtered = append(filtered, raw)
+				indexes = append(indexes, i)
+			}
+		}
+		config["inbounds"] = filtered
+	}
+	empty, err := json.Marshal(config)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, index := range indexes {
+		users, hasUsers := p.users[index]
+		if !hasUsers {
 			continue
 		}
-		protocol, _ := inbound["protocol"].(string)
-		if isSystemOrUnsecureProtocol(protocol) {
-			continue
+		inbound := maps.Clone(filtered[i].(map[string]interface{}))
+		settings, _ := inbound["settings"].(map[string]interface{})
+		settings = maps.Clone(settings)
+		if settings == nil {
+			settings = make(map[string]interface{})
 		}
+		settings["clients"] = users.clients
+		inbound["settings"] = settings
+		filtered[i] = inbound
 		tag, _ := inbound["tag"].(string)
-		var records []database.User
-		query := s.db.Model(&database.User{}).Where("status='ACTIVE' AND id IN (SELECT m.user_id FROM internal_squad_members m JOIN internal_squad_inbounds si ON si.internal_squad_uuid=m.internal_squad_uuid JOIN config_profile_inbounds ib ON ib.uuid=si.inbound_uuid WHERE ib.tag=? AND ib.profile_uuid=?)", tag, profileID).Select("id,vless_uuid,trojan_password,ss_password")
-		if err := query.Find(&records).Error; err != nil {
-			return nil, err
-		}
-		settings, ok := inbound["settings"].(map[string]interface{})
-		if !ok {
-			settings = map[string]interface{}{}
-			inbound["settings"] = settings
-		}
-		clients := make([]interface{}, 0, len(records))
-		ids := make([]string, 0, len(records))
-		method, _ := settings["method"].(string)
-		if method == "" {
-			method = "chacha20-ietf-poly1305"
-		}
-		for _, user := range records {
-			client := map[string]interface{}{"id": user.VlessUUID, "email": fmt.Sprint(user.ID)}
-			ids = append(ids, user.VlessUUID)
+		hashes = append(hashes, map[string]interface{}{"usersCount": len(users.clients), "hash": users.hash, "tag": tag})
+	}
+	digest := sha256.Sum256(empty)
+	return config, map[string]interface{}{"emptyConfig": hex.EncodeToString(digest[:]), "inbounds": hashes}, nil
+}
+
+func readInboundClients(db *gorm.DB, profile, tag, protocol string, inbound map[string]interface{}) (preparedInbound, error) {
+	settings, _ := inbound["settings"].(map[string]interface{})
+	method, _ := settings["method"].(string)
+	if method == "" {
+		method = "chacha20-ietf-poly1305"
+	}
+	clients := []inboundClient{}
+	hash := inboundHash{seen: make(map[string]struct{})}
+	var records []database.User
+	query := db.Model(&database.User{}).Where(`status = 'ACTIVE' AND EXISTS (
+		SELECT 1 FROM internal_squad_members m
+		JOIN internal_squad_inbounds si ON si.internal_squad_uuid = m.internal_squad_uuid
+		JOIN config_profile_inbounds ib ON ib.uuid = si.inbound_uuid
+		WHERE m.user_id = users.id AND ib.tag = ? AND ib.profile_uuid = ?
+	)`, tag, profile).Select("id", "vless_uuid", "trojan_password", "ss_password")
+	err := query.FindInBatches(&records, startConfigUserBatch, func(_ *gorm.DB, _ int) error {
+		for i := range records {
+			user := &records[i]
+			client := inboundClient{ID: user.VlessUUID, Email: strconv.FormatUint(user.ID, 10)}
+			hash.add(user.VlessUUID)
 			switch protocol {
 			case "trojan":
-				client["password"] = user.TrojanPassword
+				password := user.TrojanPassword
+				client.Password = &password
 			case "shadowsocks":
 				password := user.SsPassword
 				if strings.HasPrefix(method, "2022-") {
 					password = base64.StdEncoding.EncodeToString([]byte(password))
 				} else {
-					client["method"] = method
+					client.Method = method
 				}
-				client["password"] = password
+				client.Password = &password
 			case "hysteria":
-				client["auth"] = user.VlessUUID
+				auth := user.VlessUUID
+				client.Auth = &auth
 			}
 			clients = append(clients, client)
 		}
-		settings["clients"] = clients
-		hashes = append(hashes, map[string]interface{}{"usersCount": len(ids), "hash": inboundUsersHash(ids), "tag": tag})
-	}
-	return map[string]interface{}{"emptyConfig": hex.EncodeToString(digest[:]), "inbounds": hashes}, nil
+		return nil
+	}).Error
+	return preparedInbound{clients: clients, hash: hash.sum()}, err
 }

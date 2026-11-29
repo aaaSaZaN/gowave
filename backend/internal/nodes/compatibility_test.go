@@ -11,7 +11,11 @@ func TestOriginalNodeHashedSetCompatibility(t *testing.T) {
 		ids  []string
 		hash string
 	}{{nil, "0000000000000000"}, {[]string{"11111111-1111-1111-1111-111111111111"}, "-157b19e7-1e8505d1"}, {[]string{"a", "b", "a"}, "0000000100000025"}, {[]string{"emoji😀", "тест"}, "16282429-2e8ec093"}} {
-		if actual := inboundUsersHash(fixture.ids); actual != fixture.hash {
+		hash := inboundHash{seen: make(map[string]struct{}, len(fixture.ids))}
+		for _, id := range fixture.ids {
+			hash.add(id)
+		}
+		if actual := hash.sum(); actual != fixture.hash {
 			t.Fatalf("%v: %s != %s", fixture.ids, actual, fixture.hash)
 		}
 	}

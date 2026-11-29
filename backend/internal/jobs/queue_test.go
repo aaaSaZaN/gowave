@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"gowave/internal/database"
+	"gowave/internal/testdb"
 	"testing"
 	"time"
 )
@@ -60,6 +61,63 @@ func TestQueueRollbackRetryAndLease(t *testing.T) {
 	if job.State != "completed" || job.Attempts != 2 {
 		t.Fatalf("not completed %+v", job)
 	}
+}
+
+func TestDisjointUserBatchesKeepExclusiveNodeOperationsBlocked(t *testing.T) {
+	db := testdb.Open(t)
+	const node = "same-node"
+	if err := db.Create(&database.Node{UUID: node, Name: node, Address: "example.com"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, users := range [][]UserSync{
+		{{ID: 20}, {ID: 10}, {ID: 15}},
+		{{ID: 20}, {ID: 25}},
+		{{ID: 90}, {ID: 80}},
+	} {
+		if err := EnqueueUserBatch(db, users); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := EnqueueNode(db, node, "node-start"); err != nil {
+		t.Fatal(err)
+	}
+	// A persisted bulk job created before the migration has no range.
+	if err := Enqueue(db, UserSyncBulk, "old", node, 1, []UserSync{{ID: 40}}); err != nil {
+		t.Fatal(err)
+	}
+	queue := New(db)
+	claim := func(entity string) *database.Job {
+		t.Helper()
+		job, err := queue.claim()
+		if err != nil || job.EntityID != entity {
+			t.Fatalf("claim for %q got %+v, %v", entity, job, err)
+		}
+		return job
+	}
+	finish := func(job *database.Job) {
+		t.Helper()
+		if err := db.Model(job).Update("state", "completed").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked := func() {
+		t.Helper()
+		if _, err := queue.claim(); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("conflicting job was available: %v", err)
+		}
+	}
+	first := claim("10-20")
+	disjoint := claim("80-90")
+	blocked()
+	finish(first)
+	overlap := claim("20-25")
+	blocked()
+	finish(disjoint)
+	finish(overlap)
+	start := claim(node)
+	blocked()
+	finish(start)
+	claim("old")
 }
 func TestPerNodeSerialization(t *testing.T) {
 	db, err := database.Init("sqlite", ":memory:")

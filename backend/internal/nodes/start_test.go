@@ -1,7 +1,9 @@
 package nodes
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -16,6 +18,83 @@ import (
 type nodeRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f nodeRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestStartConfigIncludesUsersAcrossQueryPages(t *testing.T) {
+	db := testdb.Open(t)
+	profile := database.ConfigProfile{UUID: "start-profile", Name: "start profile", Config: `{"inbounds":[{"tag":"ss","protocol":"shadowsocks","settings":{"method":"2022-blake3-aes-128-gcm"}},{"tag":"other","protocol":"vless"},{"tag":"api","protocol":"dokodemo-door"}]}`}
+	inbound := database.ConfigProfileInbound{UUID: "start-inbound", ProfileUUID: profile.UUID, Tag: "ss", Type: "shadowsocks"}
+	squad := database.InternalSquad{UUID: "start-squad", Name: "start squad"}
+	for _, record := range []interface{}{&profile, &inbound, &squad, &database.InternalSquadInbound{InternalSquadUUID: squad.UUID, InboundUUID: inbound.UUID}} {
+		if err := db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	users := make([]database.User, startConfigUserBatch+2)
+	for i := range users {
+		name := fmt.Sprintf("start-%08d", i)
+		users[i] = database.User{Username: name, ShortUUID: name, Status: "ACTIVE", VlessUUID: name, SsPassword: "secret"}
+	}
+	users[1].Status = "DISABLED"
+	if err := db.CreateInBatches(users, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	members := make([]database.InternalSquadMember, len(users))
+	for i, user := range users {
+		members[i] = database.InternalSquadMember{InternalSquadUUID: squad.UUID, UserID: user.ID}
+	}
+	if err := db.CreateInBatches(members, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(db, nil)
+	group, leader := s.joinStartGroup(profile.UUID, []string{"ss"})
+	other, secondLeader := s.joinStartGroup(profile.UUID, []string{"other"})
+	if !leader || secondLeader || group != other {
+		t.Fatal("concurrent starts of the profile did not share preparation")
+	}
+	s.prepareStartGroup(t.Context(), profile.UUID, group)
+	if group.err != nil {
+		t.Fatal(group.err)
+	}
+	prepared := group.prepared
+	config, hashes, err := prepared.forNode([]string{"ss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config["inbounds"].([]interface{})[0].(map[string]interface{})["settings"].(map[string]interface{})
+	data, err := json.Marshal(settings["clients"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clients []map[string]string
+	if err := json.Unmarshal(data, &clients); err != nil {
+		t.Fatal(err)
+	}
+	if len(clients) != len(users)-1 || hashes["inbounds"].([]map[string]interface{})[0]["usersCount"] != len(clients) {
+		t.Fatalf("serialized %d clients, want %d", len(clients), len(users)-1)
+	}
+	if clients[1]["id"] != users[2].VlessUUID || clients[len(clients)-1]["id"] != users[len(users)-1].VlessUUID || clients[0]["password"] != "c2VjcmV0" {
+		t.Fatal("client order, active status filter or Shadowsocks credential changed")
+	}
+	otherConfig, otherHashes, err := prepared.forNode([]string{"other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherInbounds := otherConfig["inbounds"].([]interface{})
+	if len(otherInbounds) != 2 || otherInbounds[0].(map[string]interface{})["tag"] != "other" || otherInbounds[1].(map[string]interface{})["tag"] != "api" ||
+		otherHashes["emptyConfig"] == hashes["emptyConfig"] {
+		t.Fatalf("node did not get its own inbounds and hash: %+v", otherConfig)
+	}
+	if err := db.Model(&database.User{}).Where("id = ?", users[0].ID).Update("status", "EXPIRED").Error; err != nil {
+		t.Fatal(err)
+	}
+	later, err := s.prepareStartProfile(t.Context(), profile.UUID, []string{"ss"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if later == prepared || len(later.users[0].clients) != len(clients)-1 {
+		t.Fatal("a later node lease reused the old user snapshot")
+	}
+}
 
 func TestStartNodeClearsConnectingOnPreparationFailure(t *testing.T) {
 	for _, scenario := range []string{"config expansion", "user population", "integration lookup", "integration decoding", "plugin generation", "plugin rejection"} {

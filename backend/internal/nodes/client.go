@@ -19,10 +19,18 @@ import (
 	"gowave/internal/database"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/klauspost/compress/zstd"
+)
+
+const (
+	startXrayPath           = "/node/xray/start"
+	startXrayHeaderTimeout  = 75 * time.Second
+	startXrayRequestTimeout = 85 * time.Second
 )
 
 type Client struct {
 	httpClient         *http.Client
+	startHTTPClient    *http.Client
 	geocheckHTTPClient *http.Client
 	rsaPrivKey         *rsa.PrivateKey
 }
@@ -92,6 +100,8 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 		TLSClientConfig:       tlsConfig,
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
+	startTransport := transport.Clone()
+	startTransport.ResponseHeaderTimeout = startXrayHeaderTimeout
 	geocheckTransport := transport.Clone()
 	// A cold node can spend 30s fetching GeoCheck and 45s running it.
 	geocheckTransport.ResponseHeaderTimeout = 80 * time.Second
@@ -114,6 +124,10 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   30 * time.Second,
+		},
+		startHTTPClient: &http.Client{
+			Transport: startTransport,
+			Timeout:   startXrayRequestTimeout,
 		},
 		geocheckHTTPClient: &http.Client{
 			Transport: geocheckTransport,
@@ -140,9 +154,6 @@ func (c *Client) generateToken() (string, error) {
 }
 
 func (c *Client) doRequest(ctx context.Context, method, url string, body interface{}) (*http.Response, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	var bodyReader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -151,13 +162,22 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body interfa
 		}
 		bodyReader = bytes.NewReader(data)
 	}
+	return c.sendRequest(ctx, method, url, bodyReader, "")
+}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
+func (c *Client) sendRequest(ctx context.Context, method, url string, body io.Reader, encoding string) (*http.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if encoding != "" {
+		req.Header.Set("Content-Encoding", encoding)
+	}
 	// Request the real gowave-node release version instead of its compatibility version.
 	req.Header.Set("X-Better-One", "true")
 
@@ -165,8 +185,15 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body interfa
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	if req.URL.Path == GeocheckPath && c.geocheckHTTPClient != nil {
-		return c.geocheckHTTPClient.Do(req)
+	switch req.URL.Path {
+	case GeocheckPath:
+		if c.geocheckHTTPClient != nil {
+			return c.geocheckHTTPClient.Do(req)
+		}
+	case startXrayPath:
+		if c.startHTTPClient != nil {
+			return c.startHTTPClient.Do(req)
+		}
 	}
 	return c.httpClient.Do(req)
 }
@@ -289,10 +316,34 @@ func (c *Client) SyncPlugin(node *database.Node, payload map[string]interface{})
 }
 
 func (c *Client) StartXray(node *database.Node, payload map[string]interface{}) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	return c.startXray(context.Background(), node, payload)
+}
+
+func (c *Client) startXray(ctx context.Context, node *database.Node, payload map[string]interface{}) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, startXrayRequestTimeout)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/xray/start", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	url := fmt.Sprintf("https://%s:%d%s", node.Address, getNodePort(node), startXrayPath)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedFastest))
+	if err != nil {
+		return false, err
+	}
+	compressed := encoder.EncodeAll(data, nil)
+	if err := encoder.Close(); err != nil {
+		return false, err
+	}
+	resp, err := c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(compressed), "zstd")
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode == http.StatusUnsupportedMediaType {
+		// Older nodes can reject the encoding before processing the request.
+		resp.Body.Close()
+		resp, err = c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(data), "")
+	}
 	if err != nil {
 		return false, err
 	}

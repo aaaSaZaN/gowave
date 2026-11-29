@@ -804,10 +804,14 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 			logx.Errorf("notify", "panel_started notification: %v", err)
 		}
 		go scheduler.Start(ctx)
-		go workQueue.Start(ctx)
+		jobWorkers := cfg.JobWorkers
+		if jobWorkers == 0 {
+			jobWorkers = config.DefaultJobWorkers
+		}
+		go workQueue.Start(ctx, jobWorkers)
 		go nodeService.StartHealthCheckLoop(ctx)
 		logx.Infof("scheduler", "Scheduler started: %s", strings.Join(scheduler.TaskNames(), ", "))
-		logx.Infof("jobs", "%d job workers started", jobs.Workers)
+		logx.Infof("jobs", "%d job workers started", jobWorkers)
 		go nodeService.SyncAllUsersToConnectedNodes()
 		go metricsExporter.Run(ctx)
 		if cfg.MetricsEnabled && cfg.MetricsPort != "" {

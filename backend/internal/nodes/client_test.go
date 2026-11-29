@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"math/big"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"gowave/internal/database"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // A program on NODE_PORT that is not this panel's node used to surface only
@@ -105,5 +108,56 @@ func TestGeocheckUsesDedicatedClientAndLargerBodyLimit(t *testing.T) {
 	}
 	if _, err := client.Call(t.Context(), node, otherPath, nil); err == nil {
 		t.Fatal("ordinary node call accepted a GeoCheck-sized response")
+	}
+}
+
+func decodeNodeRequest(r *http.Request, target interface{}) error {
+	if r.Header.Get("Content-Encoding") == "zstd" {
+		reader, err := zstd.NewReader(r.Body)
+		if err != nil {
+			return err
+		}
+		defer reader.Close()
+		return json.NewDecoder(reader).Decode(target)
+	}
+	return json.NewDecoder(r.Body).Decode(target)
+}
+
+func TestStartXrayUsesCompressedDedicatedClientAndLegacyFallback(t *testing.T) {
+	client, err := NewNodeClient(nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deadline := client.startHTTPClient.Transport.(*http.Transport).ResponseHeaderTimeout; deadline < 60*time.Second {
+		t.Fatalf("response header timeout = %s, want at least a minute", deadline)
+	}
+	if client.startHTTPClient.Timeout < 60*time.Second || client.httpClient.Timeout != 30*time.Second {
+		t.Fatalf("unexpected start and ordinary timeouts: %s, %s", client.startHTTPClient.Timeout, client.httpClient.Timeout)
+	}
+	data := strings.Repeat("client-config", 1000)
+	var encodings []string
+	client.startHTTPClient.Transport = nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		encoding := r.Header.Get("Content-Encoding")
+		encodings = append(encodings, encoding)
+		if r.URL.Path != startXrayPath || r.Method != http.MethodPost {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		var got map[string]string
+		if err := decodeNodeRequest(r, &got); err != nil || got["config"] != data {
+			t.Fatalf("invalid start payload: %v", err)
+		}
+		if encoding == "zstd" {
+			if r.ContentLength >= int64(len(data)) {
+				t.Fatalf("payload did not compress: %d bytes", r.ContentLength)
+			}
+			return &http.Response{StatusCode: http.StatusUnsupportedMediaType, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"response":{"isStarted":true}}`))}, nil
+	})
+	if ok, err := client.StartXray(&database.Node{Address: "example.com"}, map[string]interface{}{"config": data}); err != nil || !ok {
+		t.Fatalf("start after fallback: ok=%v, err=%v", ok, err)
+	}
+	if len(encodings) != 2 || encodings[0] != "zstd" || encodings[1] != "" {
+		t.Fatalf("unexpected request encodings: %v", encodings)
 	}
 }

@@ -38,7 +38,7 @@ func TestRestartAllNodesMode(t *testing.T) {
 				reply := httptest.NewRecorder()
 				if r.URL.Path == "/node/xray/start" {
 					var payload struct{ Internals struct{ ForceRestart *bool } }
-					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					if err := decodeNodeRequest(r, &payload); err != nil {
 						t.Error(err)
 					}
 					mode <- payload.Internals.ForceRestart

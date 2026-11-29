@@ -45,6 +45,24 @@ func TestDBMaxConnections(t *testing.T) {
 	}
 }
 
+func TestJobWorkers(t *testing.T) {
+	t.Setenv("APP_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("JOB_WORKERS", "")
+	if cfg := Load(); cfg.JobWorkers != 12 || cfg.Validate() != nil {
+		t.Fatalf("default job workers = %d: %v", cfg.JobWorkers, cfg.Validate())
+	}
+	t.Setenv("JOB_WORKERS", "24")
+	if cfg := Load(); cfg.JobWorkers != 24 || cfg.Validate() != nil {
+		t.Fatalf("custom job workers = %d: %v", cfg.JobWorkers, cfg.Validate())
+	}
+	for _, value := range []string{"0", "257", "many"} {
+		t.Setenv("JOB_WORKERS", value)
+		if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), "JOB_WORKERS") {
+			t.Fatalf("JOB_WORKERS=%q was not rejected: %v", value, err)
+		}
+	}
+}
+
 func TestMetricsEnabled(t *testing.T) {
 	for value, want := range map[string]bool{"": true, "true": true, "false": false, " FALSE ": false} {
 		t.Setenv("METRICS_ENABLED", value)
