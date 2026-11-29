@@ -67,6 +67,16 @@ func ID(kind, entity, target string, revision uint64) string {
 	return hex.EncodeToString(digest[:])
 }
 
+// SaveResult publishes progress or a result only while the worker owns its lease.
+func SaveResult(db *gorm.DB, job *database.Job, result interface{}) error {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return db.Model(&database.Job{}).Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, job.LeaseUntil).
+		Update("result", string(data)).Error
+}
+
 type UserSync struct {
 	ID           uint64 `json:"id"`
 	VlessUUID    string `json:"vlessUuid"`

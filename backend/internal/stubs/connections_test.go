@@ -1,0 +1,101 @@
+package stubs
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"gowave/internal/database"
+	"gowave/internal/jobs"
+	"gowave/internal/nodes"
+	"gowave/internal/testdb"
+)
+
+func TestConnectionJobResultCanBeReadByAnotherHandler(t *testing.T) {
+	db := testdb.Open(t)
+	agent := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/node/stats/get-users-ip-list" {
+			t.Errorf("unexpected node path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"response":{"users":[{"userId":"123","ips":[{"ip":"192.0.2.15","lastSeen":"2026-11-29T00:00:00Z"}]}]}}`))
+	}))
+	defer agent.Close()
+	addr, err := url.Parse(agent.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(addr.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := database.Node{UUID: "connection-node", Name: "connection-node", Address: addr.Hostname(), Port: &port, IsConnected: true}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	client, err := nodes.NewNodeClient(nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enqueue := NewHandler(db, "secret", 1, nil)
+	read := NewHandler(db, "secret", 1, nil)
+	worker := NewHandler(db, "secret", 1, nil, client)
+	queue := jobs.New(db)
+	worker.RegisterConnectionJobs(queue)
+	router := chi.NewRouter()
+	router.Post("/connections/by-user/{userId}", enqueue.ConnectionsByUser)
+	router.Get("/connections/by-user/{jobId}", read.ConnectionsByUserResult)
+	router.Post("/connections/by-node/{nodeUuid}", enqueue.ConnectionsByNode)
+	router.Get("/connections/by-node/{jobId}", read.ConnectionsByNodeResult)
+	request := func(method, path string) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	for _, test := range []struct {
+		path, id, collection string
+	}{{"/connections/by-user/", "123", "nodes"}, {"/connections/by-node/", node.UUID, "users"}} {
+		var receipt struct {
+			Response struct {
+				JobID string `json:"jobId"`
+			} `json:"response"`
+		}
+		if err := json.Unmarshal(request(http.MethodPost, test.path+test.id), &receipt); err != nil || receipt.Response.JobID == "" {
+			t.Fatalf("job receipt: %+v (%v)", receipt, err)
+		}
+		result := func() connectionJobResult {
+			t.Helper()
+			var result struct {
+				Response connectionJobResult `json:"response"`
+			}
+			if err := json.Unmarshal(request(http.MethodGet, test.path+receipt.Response.JobID), &result); err != nil {
+				t.Fatal(err)
+			}
+			return result.Response
+		}
+		if pending := result(); pending.IsCompleted || pending.IsFailed {
+			t.Fatalf("fresh job appears finished: %+v", pending)
+		}
+		if worked, err := queue.RunOne(t.Context()); !worked || err != nil {
+			t.Fatalf("queue: worked=%v, err=%v", worked, err)
+		}
+		finished := result()
+		var fields map[string]json.RawMessage
+		var matches []struct {
+			IPs []connectionIP `json:"ips"`
+		}
+		if !finished.IsCompleted || finished.IsFailed || json.Unmarshal(finished.Result, &fields) != nil ||
+			json.Unmarshal(fields[test.collection], &matches) != nil || len(matches) != 1 || len(matches[0].IPs) != 1 || matches[0].IPs[0].IP != "192.0.2.15" {
+			t.Fatalf("persisted result was not returned: %s", finished.Result)
+		}
+	}
+}

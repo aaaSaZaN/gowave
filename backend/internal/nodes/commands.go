@@ -106,9 +106,5 @@ func (s *Service) ApplyCommandJob(ctx context.Context, job *database.Job) error 
 			"success": true, "nodeUuid": node.UUID, "image": image, "rawReport": result, "message": nil,
 		}
 	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	return s.db.Model(&database.Job{}).Where("id=? AND state='running' AND lease_until=?", job.ID, job.LeaseUntil).Update("result", string(data)).Error
+	return jobs.SaveResult(s.db, job, result)
 }

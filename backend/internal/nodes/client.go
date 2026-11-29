@@ -402,7 +402,11 @@ type NodeUserSession struct {
 }
 
 func (c *Client) GetUsersIpList(node *database.Node) ([]NodeUserSession, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.GetUsersIPListContext(context.Background(), node)
+}
+
+func (c *Client) GetUsersIPListContext(ctx context.Context, node *database.Node) ([]NodeUserSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	url := fmt.Sprintf("https://%s:%d/node/stats/get-users-ip-list", node.Address, getNodePort(node))
 	resp, err := c.doRequest(ctx, "GET", url, nil)

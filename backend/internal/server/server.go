@@ -569,6 +569,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	stubHandler.SetSubPublicDomain(cfg.SubPublicDomain)
 	stubHandler.SetConfig(cfg)
 	stubHandler.SetClientSource(nodeService.Client)
+	stubHandler.RegisterConnectionJobs(workQueue)
 	sysHandler.OnRestored = func() {
 		nodeService.ResetClient()
 		go nodeService.SyncAllUsersToConnectedNodes()
