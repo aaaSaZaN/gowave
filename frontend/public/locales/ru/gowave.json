@@ -27,6 +27,17 @@
     "sessions-explorer": "Обозреватель сессий",
     "http-stats": "Статистика HTTP"
   },
+  "mobile-ui": {
+    "user-search": "Поиск по имени",
+    "filters": "Фильтры",
+    "list": "Список",
+    "full-table": "Полная таблица"
+  },
+  "header-controls": {
+    "theme": "Тема",
+    "language": "Язык",
+    "sign-out": "Выйти"
+  },
   "common": {
     "action": {
       "actions": "Действия",

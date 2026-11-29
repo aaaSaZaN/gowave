@@ -70,4 +70,25 @@
         font-weight: var(--mantine-h4-font-weight);
         line-height: var(--mantine-line-height-lg);
     }
+
+    @media (max-width: 48em) {
+        .empty {
+            gap: 8px;
+            padding: 24px 12px;
+        }
+
+        .empty-icon {
+            width: 32px;
+            height: 32px;
+        }
+
+        .empty-icon :global(svg) {
+            width: var(--gw-compact-icon);
+            height: var(--gw-compact-icon);
+        }
+
+        h2 {
+            font-size: var(--mantine-font-size-md);
+        }
+    }
 </style>

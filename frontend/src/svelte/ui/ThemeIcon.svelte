@@ -66,4 +66,21 @@
     .glow {
         box-shadow: 0 0 24px color-mix(in srgb, var(--theme-icon-tint) 25%, transparent);
     }
+
+    @media (max-width: 48em) {
+        .theme-icon {
+            max-inline-size: var(--gw-compact-badge);
+            max-block-size: var(--gw-compact-badge);
+            box-shadow: none;
+        }
+
+        .theme-icon:not(.rounded) {
+            border-radius: 6px;
+        }
+
+        .theme-icon :global(:is(svg, img)) {
+            max-inline-size: var(--gw-compact-icon);
+            max-block-size: var(--gw-compact-icon);
+        }
+    }
 </style>

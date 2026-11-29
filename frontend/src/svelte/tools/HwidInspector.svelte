@@ -595,6 +595,42 @@
         background: var(--mantine-color-cyan-filled);
         color: var(--mantine-color-white);
     }
+    @media (max-width: 48em) {
+        main,
+        .metrics {
+            gap: 8px;
+        }
+
+        .metrics {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .metrics > :global(.metric-card:last-child) {
+            grid-column: 1 / -1;
+        }
+
+        .platform-panel {
+            padding: 10px;
+        }
+
+        h2 {
+            gap: 6px;
+            margin-block-end: 8px;
+            font-size: var(--mantine-font-size-md);
+        }
+
+        .icon-box {
+            flex: none;
+            width: var(--gw-compact-badge);
+            height: var(--gw-compact-badge);
+        }
+
+        .icon-box :global(svg) {
+            width: var(--gw-compact-icon);
+            height: var(--gw-compact-icon);
+        }
+    }
+
     @media (max-width: 500px) {
         th:nth-child(2) {
             width: 49%;

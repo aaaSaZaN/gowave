@@ -122,6 +122,20 @@
         place-items: center;
     }
 
+    @media (max-width: 48em) {
+        button {
+            max-block-size: 40px;
+            padding-inline: min(var(--button-padding-x), 10px);
+            border-radius: 7px;
+            font-size: min(var(--button-fz), var(--mantine-font-size-sm));
+        }
+
+        .mantine-Button-section :global(svg) {
+            max-inline-size: var(--gw-compact-icon);
+            max-block-size: var(--gw-compact-icon);
+        }
+    }
+
     @media (prefers-reduced-motion: no-preference) {
         button {
             transition:

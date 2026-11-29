@@ -380,6 +380,37 @@
         overflow: clip;
     }
 
+    @media (max-width: 64em) {
+        .sidebar-navigation {
+            gap: 8px;
+            padding-block: 8px;
+        }
+
+        .sidebar-navigation h6 {
+            margin-block-end: 4px;
+        }
+
+        .sidebar-navigation hr {
+            margin-block-end: 8px;
+        }
+
+        .sidebar-link {
+            min-height: 40px;
+            gap: 8px;
+            padding: 4px 8px;
+        }
+
+        .sidebar-icon :global(:is(svg, img)) {
+            width: 16px;
+            height: 16px;
+        }
+
+        .sidebar-link:hover .sidebar-icon :global(:is(svg, img)) {
+            transform: none;
+            filter: none;
+        }
+    }
+
     @media (prefers-reduced-motion: reduce) {
         .section-menu,
         .sidebar-caret,

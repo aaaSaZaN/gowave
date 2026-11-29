@@ -18,11 +18,13 @@
 
     import { historyStorage } from './table-state'
 
+    const mobile = new MediaQuery('(max-width: 48em)')
     const smallScreen = new MediaQuery('(max-width: 500px)')
     let t = $derived(locale.t)
     const stats = createQuery(() => historyStats)
     const appColors = new ColorHash({ lightness: [0.65, 0.65, 0.65] })
     let hours = $derived(stats.data?.hourlyRequestStats ?? [])
+    const chartHeight = $derived(mobile.current ? 192 : 300)
     let requests = $derived(t('srh-inspector-metrics.widget.requests'))
     const axisStyle = {
         labels: { style: { color: 'var(--mantine-color-text)' } },
@@ -33,7 +35,7 @@
         chart: {
             type: 'column',
             backgroundColor: 'transparent',
-            height: 300,
+            height: chartHeight,
             style: { fontFamily: 'inherit' }
         },
         time: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
@@ -148,7 +150,7 @@
                     >
                 </h2>
                 {#if hours.length}
-                    <div class="hourly-chart">
+                    <div class="hourly-chart" style:min-height={`${chartHeight}px`}>
                         <Chart options={hourlyChart} />
                     </div>
                 {:else}
@@ -232,7 +234,36 @@
     section :global(.placeholder svg) {
         color: var(--mantine-color-gray-4);
     }
-    .hourly-chart {
-        min-height: 300px;
+    @media (max-width: 48em) {
+        main,
+        .panels {
+            gap: 8px;
+        }
+
+        section {
+            padding: 10px;
+        }
+
+        h2 {
+            gap: 6px;
+            margin-block-end: 8px;
+            font-size: var(--mantine-font-size-md);
+        }
+
+        .panel-title {
+            white-space: normal;
+        }
+
+        .app-icon,
+        .chart-icon {
+            width: var(--gw-compact-badge);
+            height: var(--gw-compact-badge);
+        }
+
+        .app-icon :global(svg),
+        .chart-icon :global(svg) {
+            width: var(--gw-compact-icon);
+            height: var(--gw-compact-icon);
+        }
     }
 </style>

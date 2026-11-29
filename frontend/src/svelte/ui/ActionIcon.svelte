@@ -85,35 +85,54 @@
         height: var(--action-size);
         flex: 0 0 auto;
         place-items: center;
+        position: relative;
+        isolation: isolate;
         padding: 0;
-        border: 1px solid var(--mantine-color-default-border);
+        border: 0;
         border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-default);
+        background: transparent;
         color: var(--action-ink);
         cursor: var(--reorder-cursor, pointer);
         vertical-align: middle;
         text-decoration: none;
     }
 
-    .action-icon.tinted {
-        border-color: color-mix(in srgb, var(--action-edge) 30%, transparent);
-        background: linear-gradient(
-            135deg,
-            color-mix(in srgb, var(--action-edge) 15%, transparent),
-            color-mix(in srgb, var(--action-shade) 10%, transparent)
+    .action-icon::before {
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        content: "";
+        border: 1px solid var(--action-custom-border, var(--mantine-color-default-border));
+        border-radius: inherit;
+        background: var(--action-custom-background, var(--mantine-color-default));
+    }
+
+    .action-icon.tinted::before {
+        border-color: var(
+            --action-custom-border,
+            color-mix(in srgb, var(--action-edge) 30%, transparent)
+        );
+        background: var(
+            --action-custom-background,
+            linear-gradient(
+                135deg,
+                color-mix(in srgb, var(--action-edge) 15%, transparent),
+                color-mix(in srgb, var(--action-shade) 10%, transparent)
+            )
         );
     }
 
-    .action-icon.subtle {
+    .action-icon.subtle::before {
         border-color: transparent;
         background: transparent;
     }
 
-    .action-icon:not(:disabled):hover {
+    .action-icon:not(:disabled):hover::before {
         background-color: color-mix(in srgb, var(--action-ink) 10%, transparent);
     }
 
-    .action-icon:not(:disabled):active {
+    .action-icon:not(:disabled):active::before {
         background-color: color-mix(in srgb, var(--action-ink) 20%, transparent);
     }
 
@@ -132,8 +151,23 @@
     }
 
     .action-icon:disabled:not([aria-busy="true"]) {
+        color: var(--mantine-color-disabled-color);
+    }
+
+    .action-icon:disabled:not([aria-busy="true"])::before {
         background: var(--mantine-color-disabled);
         border-color: transparent;
-        color: var(--mantine-color-disabled-color);
+    }
+
+    @media (max-width: 48em) {
+        .action-icon::before {
+            inset: max(0px, calc((var(--action-size) - 28px) / 2));
+            border-radius: 7px;
+        }
+
+        .action-icon :global(svg) {
+            max-inline-size: var(--gw-compact-icon);
+            max-block-size: var(--gw-compact-icon);
+        }
     }
 </style>

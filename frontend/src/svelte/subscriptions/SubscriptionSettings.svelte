@@ -146,6 +146,7 @@
             {@const current = settings.data}
             <Tabs
                 id={tabsId}
+                compact
                 label={t('constants.subscription-settings')}
                 selected={section}
                 items={sections.map(({ id, icon, label }) => ({ id, icon, label: t(label) }))}

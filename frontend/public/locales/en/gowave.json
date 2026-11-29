@@ -27,6 +27,17 @@
     "sessions-explorer": "Sessions Explorer",
     "http-stats": "HTTP Stats"
   },
+  "mobile-ui": {
+    "user-search": "Search by name",
+    "filters": "Filters",
+    "list": "List",
+    "full-table": "Full table"
+  },
+  "header-controls": {
+    "theme": "Theme",
+    "language": "Language",
+    "sign-out": "Sign out"
+  },
   "common": {
     "action": {
       "actions": "Actions",

@@ -89,8 +89,12 @@ try {
                     method: 'Runtime.evaluate',
                     params: {
                         expression: `(() => {
-                            const { result, editorInput } = document.body?.dataset || {}
+                            const { result, editorInput, viewport } = document.body?.dataset || {}
                             if (result) return result + ': ' + document.body.textContent
+                            if (viewport) {
+                                delete document.body.dataset.viewport
+                                return { viewport: JSON.parse(viewport) }
+                            }
                             if (!editorInput) return null
                             delete document.body.dataset.editorInput
                             return { editorInput: JSON.parse(editorInput) }
@@ -103,7 +107,7 @@ try {
         socket.onopen = poll
         socket.onmessage = (event) => {
             const message = JSON.parse(event.data)
-            if (message.id === 2) {
+            if (message.id === 2 || message.id === 5) {
                 if (message.error) {
                     clearTimeout(timeout)
                     reject(new Error(JSON.stringify(message.error)))
@@ -115,6 +119,17 @@ try {
             if (message.id === 3 || message.id === 4) return
             if (message.id !== 1) return
             const value = message.result?.result?.value
+            if (value?.viewport) {
+                const { width, height } = value.viewport
+                socket.send(
+                    JSON.stringify({
+                        id: 5,
+                        method: 'Emulation.setDeviceMetricsOverride',
+                        params: { width, height, deviceScaleFactor: 1, mobile: width < 768 }
+                    })
+                )
+                return
+            }
             if (value?.editorInput) {
                 const { text, x, y } = value.editorInput
                 for (const [id, type] of [

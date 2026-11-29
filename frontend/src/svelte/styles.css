@@ -9,6 +9,14 @@
     --gw-input-background: light-dark(white, var(--mantine-color-dark-6));
 }
 
+@media (max-width: 48em) {
+    :root {
+        --gw-compact-icon: 16px;
+        --gw-compact-badge: 24px;
+        --gw-mobile-caption: 0.8125rem;
+    }
+}
+
 *,
 *::before,
 *::after {

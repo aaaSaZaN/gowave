@@ -23,8 +23,9 @@
     let {
         items,
         icon,
-        searchIcon = 'TbSearch'
-    }: { items: Result[]; icon: IconName; searchIcon?: IconName } = $props()
+        searchIcon = 'TbSearch',
+        compact = false
+    }: { items: Result[]; icon: IconName; searchIcon?: IconName; compact?: boolean } = $props()
 
     let resultList = $state<HTMLDivElement>()
     let input = $state<HTMLInputElement>()
@@ -83,7 +84,14 @@
 </script>
 
 <svelte:window onkeydown={shortcut} />
-<ActionIcon icon="TbSearch" tone="gray" {label} onclick={() => void open()} />
+<ActionIcon
+    icon="TbSearch"
+    tone="gray"
+    {label}
+    size={compact ? 44 : 42}
+    subtle={compact}
+    onclick={() => void open()}
+/>
 
 {#if visible}
     <Overlay

@@ -732,10 +732,15 @@
         .form-columns :global(.device) {
             order: 4;
         }
+        .user-footer {
+            gap: var(--mantine-spacing-xs);
+            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
+        }
+
         .user-footer :global(.mantine-Button-root:last-child) {
             flex: 1 1 auto;
         }
-        .editing .user-footer > :global(.menu-trigger) {
+        .editing .user-footer > :global(.menu-trigger:has(.mantine-Button-root)) {
             flex: 1 1 auto;
         }
         .editing .user-footer > :global(.menu-trigger .mantine-Button-root) {

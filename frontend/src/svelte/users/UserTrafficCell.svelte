@@ -4,7 +4,7 @@
     import { locale } from '../i18n.svelte'
     import type { User } from './queries'
 
-    let { user }: { user: User } = $props()
+    let { user, compact = false }: { user: User; compact?: boolean } = $props()
     const t = $derived(locale.t)
     const unlimited = $derived(user.trafficLimitBytes === 0)
     const percentage = $derived(
@@ -28,35 +28,51 @@
     )
 </script>
 
-<div class="usage">
-    <div class="percent">
-        <span class="used">{percentage.toFixed(2)}% <span>{strategy}</span></span>
-        <span class="left"
-            ><span class="lifetime"
-                >Σ {prettifyBytesUtil(user.userTraffic.lifetimeUsedTrafficBytes) || '0 B'}</span
-            > {(100 - percentage).toFixed(2)}%</span
-        >
-    </div>
-    <div
-        class="progress"
-        role="progressbar"
-        aria-label={t('use-table-columns.data-usage')}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.min(100, percentage)}
-    >
+{#if compact}
+    <span class="compact" title={t('use-table-columns.data-usage')}>
+        {prettifyBytesUtil(user.userTraffic.usedTrafficBytes) || '0 B'}
+        {#if !unlimited}
+            / {prettifyBytesUtil(user.trafficLimitBytes)}
+        {/if}
+    </span>
+{:else}
+    <div class="usage">
+        <div class="percent">
+            <span class="used">{percentage.toFixed(2)}% <span>{strategy}</span></span>
+            <span class="left"
+                ><span class="lifetime"
+                    >Σ {prettifyBytesUtil(user.userTraffic.lifetimeUsedTrafficBytes) || '0 B'}</span
+                > {(100 - percentage).toFixed(2)}%</span
+            >
+        </div>
         <div
-            style:width={`${unlimited ? 100 : Math.min(100, percentage)}%`}
-            style:background={color}
-        ></div>
+            class="progress"
+            role="progressbar"
+            aria-label={t('use-table-columns.data-usage')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, percentage)}
+        >
+            <div
+                style:width={`${unlimited ? 100 : Math.min(100, percentage)}%`}
+                style:background={color}
+            ></div>
+        </div>
+        <div class="bytes">
+            <span>{prettifyBytesUtil(user.userTraffic.usedTrafficBytes) || '0 B'}</span>
+            <span>{unlimited ? '∞' : prettifyBytesUtil(user.trafficLimitBytes) || '∞'}</span>
+        </div>
     </div>
-    <div class="bytes">
-        <span>{prettifyBytesUtil(user.userTraffic.usedTrafficBytes) || '0 B'}</span>
-        <span>{unlimited ? '∞' : prettifyBytesUtil(user.trafficLimitBytes) || '∞'}</span>
-    </div>
-</div>
+{/if}
 
 <style>
+    .compact {
+        color: var(--mantine-color-dimmed);
+        font-size: var(--gw-mobile-caption, var(--mantine-font-size-xs));
+        line-height: 1.4;
+        text-align: end;
+    }
+
     .usage {
         min-width: 300px;
         font-size: var(--mantine-font-size-xs);

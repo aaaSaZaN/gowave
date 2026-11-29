@@ -3115,6 +3115,217 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         findButton('Clear results', explorer).click()
         await until(() => findButton('Start exploring'), 'Clearing results did not reset the scan')
 
+        async function viewport(width, height) {
+            document.body.dataset.viewport = JSON.stringify({ width, height })
+            await until(() => innerWidth === width, `The browser did not resize to ${width}px`)
+        }
+
+        function assertFits(element, label) {
+            const bounds = element.getBoundingClientRect()
+            if (!bounds.width || bounds.left < -1 || bounds.right > innerWidth + 1) {
+                throw new Error(`${label} extends beyond the ${innerWidth}px viewport`)
+            }
+        }
+
+        await viewport(320, 640)
+        openPanelRoute('dashboard/management/users')
+        const mobileUser = await until(
+            () => select('.mobile-user-list a'),
+            'Users did not open in the compact list'
+        )
+        const shellMenu = findButton('More actions', select('.dashboard-header'))
+        assertFits(shellMenu, 'Dashboard menu')
+        const mobileNav = findButton('Navigation', select('.dashboard-header'))
+        mobileNav.click()
+        const firstNavIcon = await until(
+            () => select('.dashboard-sidebar.nav-open .sidebar-icon :is(svg, img)'),
+            'The compact navigation did not open'
+        )
+        if (Number.parseFloat(getComputedStyle(firstNavIcon).width) > 16) {
+            throw new Error('The compact navigation used a large icon')
+        }
+        findButton('Close navigation', select('.dashboard-sidebar')).click()
+        assertFits(mobileUser, 'User row')
+        const summary = await until(
+            () =>
+                select('.mobile-user-summary dd strong')?.textContent.trim() === '2' &&
+                select('.mobile-user-summary'),
+            'The mobile users summary did not load the fixture counts'
+        )
+        assertFits(summary, 'User summary')
+        const summaryRows = () => new Set([...summary.children].map((cell) => cell.offsetTop)).size
+        await until(
+            () => summary.querySelectorAll('dd').length === 5 && summaryRows() === 2,
+            'The phone did not group all five user counters in two rows'
+        )
+
+        await viewport(580, 800)
+        await until(() => summaryRows() === 1, 'The five counters did not fit on one line')
+        const statusBadge = mobileUser.querySelector('.user-status')
+        const compactPagination = select('.users-panel .pagination')
+        if (
+            statusBadge.getBoundingClientRect().width > 100 ||
+            compactPagination.querySelector('.page-size > span')
+        ) {
+            throw new Error('The compact user layout lost its proportions at a wider viewport')
+        }
+        await viewport(320, 640)
+        if (
+            Number.parseFloat(
+                getComputedStyle(mobileUser.querySelector('.mobile-user-expiry')).fontSize
+            ) < 13
+        ) {
+            throw new Error('The mobile user list used undersized details')
+        }
+        if (select('dialog[open]') || mobileUser.getBoundingClientRect().bottom > innerHeight) {
+            throw new Error('A mobile user is not visible on entry')
+        }
+        shellMenu.click()
+        await until(
+            () => select('.action-menu:popover-open [role=menuitem]'),
+            'Dashboard menu did not open'
+        )
+        const signOut = [...document.querySelectorAll('.action-menu [role=menuitem]')].find(
+            (item) => item.textContent.trim() === 'Sign out'
+        )
+        if (!signOut) throw new Error('Dashboard menu omitted sign out')
+        assertFits(signOut, 'Sign out')
+        shellMenu.click()
+        findButton('Filters', select('.users-panel')).click()
+        await until(() => select('dialog[open] .mobile-filter-list'), 'Mobile filters did not open')
+        findButton('Close', select('dialog[open]')).click()
+        await until(() => !select('dialog[open]'), 'Mobile filters did not close')
+        mobileUser.click()
+        const editorSave = await until(
+            () => select('dialog[open] .user-footer button[type=submit]'),
+            'The mobile user editor did not open'
+        )
+        assertFits(editorSave, 'Save user')
+        const saveLabel = editorSave.querySelector('.mantine-Button-label')
+        if (saveLabel.scrollWidth > saveLabel.clientWidth + 1) {
+            throw new Error('The mobile editor clipped the save label')
+        }
+        findButton('Close', editorSave.closest('dialog')).click()
+        await until(() => !select('dialog[open]'), 'The mobile user editor did not close')
+        const mobileUserMenu = findButton('More actions', select('.users-panel'))
+        mobileUserMenu.click()
+        await until(
+            () => findButton('Full table', select('.users-panel')),
+            'Full table is unavailable'
+        )
+        findButton('Full table', select('.users-panel')).click()
+        await until(() => select('.users-panel table'), 'The full users table did not render')
+
+        await viewport(390, 844)
+        openPanelRoute('dashboard/management/nodes')
+        const mobileNode = await until(() => select('.node-item'), 'The mobile nodes did not load')
+        const mobileMetric = select('.nodes-page .metric-card')
+        if (
+            Number.parseFloat(
+                getComputedStyle(mobileMetric.querySelector('.metric-value')).fontSize
+            ) > 16 ||
+            getComputedStyle(mobileMetric.querySelector('.mobile-label')).whiteSpace !== 'normal'
+        ) {
+            throw new Error('The mobile summary did not keep numbers and labels in proportion')
+        }
+        const nodeHeader = select('.nodes-page .page-header')
+        const nodeBadge = nodeHeader.querySelector('.theme-icon')
+        const nodeCreate = findButton('Create', nodeHeader)
+        if (
+            nodeBadge.getBoundingClientRect().width > 24 ||
+            nodeBadge.querySelector('svg').getBoundingClientRect().width > 16 ||
+            nodeCreate.querySelector('svg').getBoundingClientRect().width > 16 ||
+            Number.parseFloat(getComputedStyle(nodeCreate, '::before').width) > 28 ||
+            nodeCreate.getBoundingClientRect().width < 44
+        ) {
+            throw new Error(
+                'The mobile node header did not separate compact icons from touch targets'
+            )
+        }
+        mobileNode.querySelector('.handle').click()
+        const mobileNodeCheckbox = await until(
+            () => mobileNode.querySelector('input[type=checkbox]'),
+            'The mobile node menu did not open'
+        )
+        mobileNodeCheckbox.click()
+        const selection = await until(
+            () => select('.nodes-page .selection-toolbar'),
+            'Selecting a node did not open the compact actions'
+        )
+        findButton('Bulk actions', selection).click()
+        await until(() => findButton('Bulk edit', selection), 'Bulk edit was missing on mobile')
+        if (
+            selection.getBoundingClientRect().height > 56 ||
+            mobileNode.getBoundingClientRect().top >= innerHeight
+        ) {
+            throw new Error('The mobile selection actions pushed the nodes out of view')
+        }
+        findButton('Bulk actions', selection).click()
+        findButton('Clear selection', selection).click()
+
+        openPanelRoute('dashboard/management/hosts')
+        await until(() => select('.hosts-page .scroll'), 'The mobile hosts did not load')
+        if (!select('.host-card')) {
+            findButton('More actions', select('.hosts-page')).click()
+            await until(() => findButton('View', select('.hosts-page')), 'Host view is unavailable')
+            findButton('View', select('.hosts-page')).click()
+        }
+        const mobileHost = await until(
+            () => select('.host-card'),
+            'The mobile host cards did not load'
+        )
+        assertFits(mobileHost, 'Host card')
+        mobileHost.querySelector('input[type=checkbox]').click()
+        const hostSelection = await until(
+            () => select('.mobile-host-selection .selection-toolbar'),
+            'Selecting a host did not open the compact actions'
+        )
+        assertFits(hostSelection, 'Host selection actions')
+        findButton('Clear selection', hostSelection).click()
+
+        openPanelRoute('dashboard/management/subscription-settings')
+        const sectionPicker = await until(
+            () => select('main .section-picker [role=combobox]'),
+            'Subscription sections did not render the mobile picker'
+        )
+        assertFits(sectionPicker, 'Subscription section picker')
+        sectionPicker.click()
+        const remarksOption = await until(
+            () =>
+                document
+                    .getElementById(sectionPicker.getAttribute('aria-controls'))
+                    ?.querySelectorAll('[role=option]')[1],
+            'The mobile picker did not offer subscription sections'
+        )
+        remarksOption.click()
+        await until(
+            () => select('main [role=tabpanel]:not([hidden])')?.id.endsWith('-remarks'),
+            'The mobile picker did not switch sections'
+        )
+
+        await viewport(430, 932)
+        assertFits(sectionPicker, 'Large phone section picker')
+
+        openPanelRoute('dashboard/tools/srh-inspector')
+        await until(() => {
+            const chart = select('.hourly-chart .highcharts-container')
+            return (
+                chart?.querySelector('.highcharts-root')?.getAttribute('height') === '192' &&
+                chart.getBoundingClientRect().height <= 200
+            )
+        }, 'The mobile history chart did not render at its compact height')
+        const historyNotice = select('dialog[open] .modal-copy button')
+        historyNotice?.click()
+        await until(() => !select('dialog[open]'), 'The request history notice did not close')
+
+        await viewport(768, 1024)
+        assertFits(findButton('More actions', select('.dashboard-header')), 'Tablet menu')
+        await viewport(1440, 900)
+        await until(
+            () => findButton('Sign out', select('header')),
+            'Desktop controls did not return'
+        )
+
         findButton('Sign out', select('header')).click()
         await until(
             () => location.pathname === `${scope}auth/login`,
@@ -3662,7 +3873,7 @@ export function startSvelteFixture(output) {
                     })
                 }
                 if (pathname === '/api/system/stats') {
-                    if (++homeStatsRequests > 1)
+                    if (++homeStatsRequests === 2)
                         return Response.json({ message: 'Temporary failure' }, { status: 500 })
                     return result({
                         cpu: { cores: 2 },

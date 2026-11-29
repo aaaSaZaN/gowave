@@ -4,6 +4,7 @@
     import { getConnectionStatusColorUtil, getTimeAgoUtil } from '@shared/utils/time-utils'
     import { createMutation, createQuery } from '@tanstack/svelte-query'
     import dayjs from 'dayjs'
+    import { MediaQuery } from 'svelte/reactivity'
     import { locale } from '../i18n.svelte'
     import Metadata from '../Metadata.svelte'
     import { flag } from '../nodes/analytics'
@@ -35,6 +36,7 @@
     import UserStatusBadge from './UserStatusBadge.svelte'
 
     const confirmAction = useConfirmation()
+    const narrow = new MediaQuery('(max-width: 30em)')
 
     let { id, close }: { id: number; close: () => void } = $props()
     const record = createQuery(() => userQuery(String(id)))
@@ -388,7 +390,8 @@
         {#snippet actions()}
             <ActionMenu
                 label={t('common.action.more-actions')}
-                text
+                text={!narrow.current}
+                size={44}
                 hover={false}
                 preferAbove
                 width={240}

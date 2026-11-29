@@ -45,7 +45,7 @@
         {/if}
         {#if comparison !== undefined}
             <div
-                class={metric['trendContainer']}
+                class={[metric['trendContainer'], 'metric-trend']}
                 style:--trend-color={negative
                     ? 'var(--mantine-color-red-6)'
                     : 'var(--mantine-color-teal-6)'}
@@ -125,6 +125,45 @@
             font-size: var(--mantine-font-size-xs);
             color: var(--mantine-color-dimmed);
             line-height: var(--mantine-line-height-xs);
+        }
+    }
+
+    @media (max-width: 48em) {
+        .metric-card,
+        .metric-card.compact-on-mobile {
+            align-items: flex-start;
+            gap: 6px;
+            padding: 8px;
+        }
+
+        .metric-copy {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            gap: 2px;
+        }
+
+        .metric-value,
+        .metric-value.text-value,
+        .compact-on-mobile .metric-value {
+            order: -1;
+            font-size: 1rem;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .metric-primary-title,
+        .metric-secondary-title,
+        .mobile-label {
+            overflow-wrap: anywhere;
+            white-space: normal;
+            font-size: var(--gw-mobile-caption);
+            line-height: 1.35;
+        }
+
+        .metric-trend {
+            flex-wrap: wrap;
         }
     }
 </style>

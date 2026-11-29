@@ -728,14 +728,18 @@
     .mobile-provider {
         min-height: 26px;
     }
+    .mobile-provider:empty {
+        display: none;
+    }
     .mobile .traffic {
         gap: var(--mantine-spacing-xs);
     }
     .mobile .meter {
         height: 3px;
     }
-    .mobile .uptime {
-        font-size: var(--mantine-font-size-xs);
+    .mobile .uptime,
+    .mobile .vitals {
+        font-size: var(--gw-mobile-caption);
     }
     .mobile .vitals :global(.memory-trigger) {
         max-width: 160px;

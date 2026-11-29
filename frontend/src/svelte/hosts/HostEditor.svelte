@@ -184,4 +184,13 @@
     .with-actions {
         bottom: -6px;
     }
+
+    @media (max-width: 48em) {
+        .editor-footer {
+            gap: var(--mantine-spacing-xs);
+            flex-wrap: wrap;
+            padding-inline: var(--mantine-spacing-sm);
+            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
+        }
+    }
 </style>

@@ -9,6 +9,7 @@
         sizes,
         total,
         paused = false,
+        compact = false,
         onpage,
         onsize
     }: {
@@ -17,6 +18,7 @@
         sizes: readonly number[]
         total: number
         paused?: boolean
+        compact?: boolean
         onpage: (page: number) => void
         onsize: (size: number) => void
     } = $props()
@@ -34,9 +36,11 @@
     const last = $derived(Math.min(total, (page + 1) * size))
 </script>
 
-<footer class="pagination">
+<footer class="pagination" class:compact>
     <div class="page-size">
-        <span>{t('common.field.rows-per-page')}</span>
+        {#if !compact}
+            <span>{t('common.field.rows-per-page')}</span>
+        {/if}
         <div class="choices">
             <SelectField
                 label={t('common.field.rows-per-page')}
@@ -60,7 +64,7 @@
     <div class="page-actions">
         <ActionIcon
             icon="PiCaretLeft"
-            size={28}
+            size={compact ? 44 : 28}
             iconSize={18}
             label={t('common.action.previous')}
             disabled={page === 0 || paused}
@@ -69,7 +73,7 @@
         />
         <ActionIcon
             icon="PiCaretRight"
-            size={28}
+            size={compact ? 44 : 28}
             iconSize={18}
             label={t('common.action.next')}
             disabled={last >= total || paused}
@@ -98,5 +102,45 @@
 
     .choices {
         width: 80px;
+    }
+
+    .pagination.compact {
+        justify-content: space-between;
+        gap: 4px;
+        padding: 2px 8px;
+        font-size: var(--mantine-font-size-sm);
+    }
+
+    .compact .choices {
+        width: 64px;
+    }
+
+    .compact .page-actions {
+        gap: 0;
+    }
+
+    @media (max-width: 36em) {
+        .pagination {
+            justify-content: space-between;
+            gap: 4px;
+            padding: 4px 8px;
+        }
+
+        .page-size > span {
+            display: none;
+        }
+
+        .choices {
+            width: 64px;
+        }
+
+        .page-actions {
+            gap: 0;
+        }
+
+        .page-actions :global(button) {
+            width: 44px;
+            height: 44px;
+        }
     }
 </style>

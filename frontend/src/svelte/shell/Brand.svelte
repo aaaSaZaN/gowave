@@ -6,6 +6,8 @@
     import { readAuthStatus } from '../auth/api'
     import { p } from '../router'
 
+    let { compact = false }: { compact?: boolean } = $props()
+
     const fallback = panelUrl(`favicons/gowave.svg?v=${__BUILD_ID__}`)
     const status = createQuery(() => ({
         queryKey: ['auth', 'getAuthStatus'],
@@ -16,7 +18,7 @@
     const parts = $derived(parseColoredTextUtil(branding?.title || '{cyan}Go{white}wave'))
 </script>
 
-<a class="brand" href={p(ROUTES.DASHBOARD.HOME)}>
+<a class="brand" class:compact href={p(ROUTES.DASHBOARD.HOME)}>
     <img
         src={branding?.logoUrl || fallback}
         alt=""
@@ -52,6 +54,23 @@
         text-decoration: none;
         user-select: none;
         white-space: nowrap;
+    }
+
+    .compact {
+        min-width: 0;
+        min-height: 44px;
+        flex: 1;
+        font-size: var(--mantine-font-size-sm);
+    }
+
+    .compact > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .compact img {
+        width: 28px;
+        height: 28px;
     }
 
     .brand img {

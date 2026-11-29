@@ -665,8 +665,8 @@
         margin-inline-end: 0;
     }
     :global(.action-icon.ip-info-action.tinted) {
-        border-color: transparent;
-        background: var(--mantine-color-grape-light);
+        --action-custom-border: transparent;
+        --action-custom-background: var(--mantine-color-grape-light);
     }
     th button {
         display: inline-flex;

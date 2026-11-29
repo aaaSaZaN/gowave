@@ -37,8 +37,8 @@
                       chart: { ...options.chart, height: (Number.parseFloat(height) * width) / 100 }
                   }
                 : options
-        chart ??= engine.chart(container, {})
-        chart.update(measuredOptions, true, true)
+        if (chart) chart.update(measuredOptions, true, true)
+        else chart = engine.chart(container, measuredOptions)
     })
 </script>
 

@@ -139,13 +139,6 @@
         gap: var(--mantine-spacing-md);
     }
 
-    @media (max-width: 48em) {
-        .page-actions.wrap-actions {
-            flex-basis: 100%;
-            justify-content: center;
-        }
-    }
-
     .title-text {
         min-width: 0;
     }
@@ -185,5 +178,27 @@
         font-weight: var(--mantine-h4-font-weight);
         line-height: var(--mantine-h4-line-height);
         text-overflow: ellipsis;
+    }
+    @media (max-width: 48em) {
+        .page-header {
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+        }
+
+        .page-title,
+        .page-actions {
+            gap: 4px;
+        }
+
+        h1 {
+            font-size: var(--mantine-font-size-md);
+            overflow-wrap: anywhere;
+        }
+
+        .page-actions.wrap-actions {
+            flex-basis: 100%;
+            justify-content: center;
+        }
     }
 </style>
