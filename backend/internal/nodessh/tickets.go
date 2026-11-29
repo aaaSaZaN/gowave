@@ -12,17 +12,28 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Handler struct {
-	db       *gorm.DB
-	secret   string
-	sessions chan struct{}
+	db           *gorm.DB
+	secret       string
+	authenticate func(http.Handler) http.Handler
+	sessions     chan struct{}
 }
 
-func NewHandler(db *gorm.DB, secret string) *Handler {
-	return &Handler{db, secret, make(chan struct{}, 20)}
+func NewHandler(db *gorm.DB, secret string, authentication ...func(http.Handler) http.Handler) *Handler {
+	h := &Handler{db: db, secret: secret, sessions: make(chan struct{}, 20)}
+	if len(authentication) != 0 {
+		h.authenticate = authentication[0]
+	} else {
+		// Ticket and vault callers already run behind the API middleware.
+		// Only a standalone WebSocket handler needs its own authenticator.
+		standalone := sync.OnceValue(func() func(http.Handler) http.Handler { return middleware.Auth(secret, db) })
+		h.authenticate = func(next http.Handler) http.Handler { return standalone()(next) }
+	}
+	return h
 }
 
 type ticketData struct {
@@ -74,7 +85,7 @@ func (h *Handler) Socket(w http.ResponseWriter, r *http.Request) {
 	}
 	copy := r.Clone(r.Context())
 	copy.Header.Set("Authorization", "Bearer "+strings.TrimSpace(parts[2]))
-	middleware.Auth(h.secret, h.db)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims := r.Context().Value(middleware.AdminContextKey).(*middleware.TokenClaims)
 		if claims.Role != "ADMIN" {
 			http.Error(w, "administrator required", 403)

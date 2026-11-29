@@ -2,15 +2,19 @@ package middleware_test
 
 import (
 	"encoding/json"
+	"errors"
 	"github.com/go-chi/chi/v5"
 	"gowave/internal/auth"
 	"gowave/internal/database"
 	"gowave/internal/middleware"
+	"gowave/internal/testdb"
 	"gowave/internal/tokens"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 func TestAuthorizationAndOtt(t *testing.T) {
@@ -90,4 +94,74 @@ func TestAuthorizationAndOtt(t *testing.T) {
 	if code := request("GET", "/api/users", api).Code; code != 401 {
 		t.Fatal("revoked API token admitted")
 	}
+}
+
+func TestAuthCachesReadsAndInvalidatesCommittedChanges(t *testing.T) {
+	db := testdb.Open(t)
+	const secret = "private-test-secret-at-least-32-characters"
+	admin := database.Admin{UUID: "cached-admin", Username: "cached-admin", Role: "ADMIN"}
+	api := database.ApiToken{UUID: "cached-token", Name: "cached-token", Scopes: database.StringArray{"users:read"}, ExpireAt: time.Now().Add(time.Hour)}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&api).Error; err != nil {
+		t.Fatal(err)
+	}
+	queries := make(map[string]int)
+	if err := db.Callback().Query().Before("gorm:query").Register("test:auth_reads", func(tx *gorm.DB) {
+		queries[tx.Statement.Table]++
+	}); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := middleware.NewAuthenticator(secret, db).Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	adminToken, err := auth.GenerateToken(admin.UUID, admin.Username, "ADMIN", secret, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiToken, err := auth.GenerateToken(api.UUID, "", "API", secret, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(token string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		endpoint.ServeHTTP(response, req)
+		if response.Code != want {
+			t.Fatalf("status = %d, want %d", response.Code, want)
+		}
+	}
+	for range 2 {
+		request(adminToken, http.StatusNoContent)
+		request(apiToken, http.StatusNoContent)
+	}
+	if queries["admin"] != 1 || queries["api_tokens"] != 1 {
+		t.Fatalf("repeat requests queried the database: %v", queries)
+	}
+
+	rollback := errors.New("rollback")
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&api).Error; err != nil {
+			return err
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	request(apiToken, http.StatusNoContent)
+	if queries["api_tokens"] != 1 {
+		t.Fatal("rolled-back deletion invalidated the cache")
+	}
+	if err := db.Exec("UPDATE admin SET role = ? WHERE uuid = ?", "DISABLED", admin.UUID).Error; err != nil {
+		t.Fatal(err)
+	}
+	request(adminToken, http.StatusUnauthorized)
+	request(apiToken, http.StatusNoContent)
+	if err := db.Delete(&api).Error; err != nil {
+		t.Fatal(err)
+	}
+	request(apiToken, http.StatusUnauthorized)
 }

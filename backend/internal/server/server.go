@@ -560,7 +560,8 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	subtemplatesHandler := subtemplates.NewHandler(db)
 	tokensHandler := tokens.NewHandler(db, cfg.AppSecret)
 	infrabillingHandler := infrabilling.NewHandler(db)
-	sshHandler := nodessh.NewHandler(db, cfg.AppSecret)
+	authenticator := middleware.NewAuthenticator(cfg.AppSecret, db)
+	sshHandler := nodessh.NewHandler(db, cfg.AppSecret, authenticator.Wrap)
 	stubHandler := stubs.NewHandler(db, cfg.AppSecret, cfg.JWTLifetime, subHandler, nodeClient)
 	stubHandler.SetSubPublicDomain(cfg.SubPublicDomain)
 	stubHandler.SetConfig(cfg)
@@ -601,7 +602,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	r.Get("/api/sub/{shortUuid}/{clientType}", subHandler.GetSubscription)
 
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Auth(cfg.AppSecret, db))
+		protected.Use(authenticator.Wrap)
 
 		protected.Get("/api/system/metadata", sysHandler.GetMetadata)
 		protected.Get("/api/system/updates/check", sysHandler.CheckUpdate)
