@@ -2,8 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+    activeNodeUsers,
+    isActiveNode,
+    liveNodeSystem,
     metricsSummary,
     type NodeMetricsRow,
+    realtimeSummary,
     usageDays,
     usageForDay,
     usageSummary,
@@ -84,4 +88,68 @@ test('live metrics totals count online nodes and zero filtering keeps either tra
         ['upload', 'download']
     )
     assert.equal(visibleTraffic(rows, false), rows)
+})
+
+test('realtime node summary excludes disconnected and disabled nodes even with stale system metrics', () => {
+    const sampleSystem = (rxBytesPerSec: number, txBytesPerSec: number) => ({
+        stats: {
+            interface: { rxBytesPerSec, txBytesPerSec }
+        }
+    })
+    const active = {
+        isConnected: true,
+        isDisabled: false,
+        usersOnline: 5,
+        system: sampleSystem(100_000, 20_000)
+    }
+    const rejectedButConnected = {
+        isConnected: true,
+        isDisabled: false,
+        usersOnline: 2,
+        system: sampleSystem(50_000, 10_000)
+    }
+    const errored = {
+        isConnected: false,
+        isDisabled: false,
+        usersOnline: 9,
+        system: sampleSystem(21_000_000, 200_000)
+    }
+    const disabled = {
+        isConnected: false,
+        isDisabled: true,
+        usersOnline: 4,
+        system: sampleSystem(10_000_000, 100_000)
+    }
+    const disabledWithStaleConnect = {
+        isConnected: true,
+        isDisabled: true,
+        usersOnline: 3,
+        system: sampleSystem(5_000_000, 50_000)
+    }
+
+    assert.equal(isActiveNode(active), true)
+    assert.equal(isActiveNode(errored), false)
+    assert.equal(isActiveNode(disabledWithStaleConnect), false)
+    assert.equal(liveNodeSystem(active), active.system)
+    assert.equal(liveNodeSystem(errored), null)
+    assert.equal(liveNodeSystem(disabledWithStaleConnect), null)
+    assert.equal(activeNodeUsers(active), 5)
+    assert.equal(activeNodeUsers(errored), 0)
+    assert.equal(activeNodeUsers(disabled), 0)
+
+    assert.deepEqual(
+        realtimeSummary([
+            active,
+            rejectedButConnected,
+            errored,
+            disabled,
+            disabledWithStaleConnect
+        ]),
+        {
+            rxBytesPerSec: 150_000,
+            txBytesPerSec: 30_000,
+            usersOnline: 7,
+            onlineNodes: 2
+        }
+    )
 })

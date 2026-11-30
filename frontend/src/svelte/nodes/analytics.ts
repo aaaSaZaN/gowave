@@ -60,3 +60,39 @@ export function flag(country: string): string {
     if (!/^[A-Z]{2}$/.test(country) || country === 'XX') return ''
     return String.fromCodePoint(...Array.from(country, (letter) => 127397 + letter.charCodeAt(0)))
 }
+
+type NodeStatus = { isConnected: boolean; isDisabled: boolean }
+type NodeSystemSnapshot = {
+    stats: {
+        interface: { rxBytesPerSec: number; txBytesPerSec: number } | null
+    }
+} | null
+
+export function isActiveNode(node: NodeStatus): boolean {
+    return node.isConnected && !node.isDisabled
+}
+
+export function liveNodeSystem<T>(node: NodeStatus & { system: T }): T | null {
+    return isActiveNode(node) ? node.system : null
+}
+
+export function activeNodeUsers(node: NodeStatus & { usersOnline: number }): number {
+    return isActiveNode(node) ? node.usersOnline : 0
+}
+
+export function realtimeSummary(
+    nodes: readonly (NodeStatus & { usersOnline: number; system: NodeSystemSnapshot })[]
+) {
+    let rxBytesPerSec = 0
+    let txBytesPerSec = 0
+    let usersOnline = 0
+    let onlineNodes = 0
+    for (const node of nodes) {
+        if (!isActiveNode(node)) continue
+        onlineNodes += 1
+        usersOnline += node.usersOnline
+        rxBytesPerSec += node.system?.stats.interface?.rxBytesPerSec ?? 0
+        txBytesPerSec += node.system?.stats.interface?.txBytesPerSec ?? 0
+    }
+    return { rxBytesPerSec, txBytesPerSec, usersOnline, onlineNodes }
+}

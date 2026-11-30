@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -251,4 +252,129 @@ func roundTripJSON(t *testing.T, value interface{}) map[string]interface{} {
 		t.Fatal(err)
 	}
 	return out
+}
+
+func sampleHotMetrics(rx, tx uint64) *NodeHotMetrics {
+	var sys NodeSystemStatsResponse
+	_ = json.Unmarshal([]byte(`{"system":{"info":{"memoryTotal":1000,"cpus":2},"stats":{"memoryFree":500,"memoryUsed":500,"uptime":60,"loadAvg":[0.1,0.2,0.3],"interface":{"interface":"eth0","rxBytesPerSec":0,"txBytesPerSec":0}}}}`), &sys)
+	sys.System.Stats.Interface.RxBytesPerSec = rx
+	sys.System.Stats.Interface.TxBytesPerSec = tx
+	return &NodeHotMetrics{
+		System:      &sys,
+		Versions:    &NodeVersionsResponse{Node: "v1.1.6 (Go)", Xray: "v26.7.28", NodeType: "go"},
+		XrayUptime:  120,
+		OnlineUsers: 3,
+	}
+}
+
+func TestInactiveNodeDoesNotExposeOrKeepStaleSystemMetrics(t *testing.T) {
+	db := testdb.Open(t)
+	connected := database.Node{UUID: "node-up", Name: "Up", Address: "10.0.0.1", IsConnected: true}
+	disconnected := database.Node{UUID: "node-down", Name: "Down", Address: "10.0.0.2", IsConnected: true}
+	disabled := database.Node{UUID: "node-off", Name: "Off", Address: "10.0.0.3", IsConnected: false, IsDisabled: true}
+	for _, n := range []*database.Node{&connected, &disconnected, &disabled} {
+		if err := db.Create(n).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Simulate persisted node_meta containing old system speeds for an offline/disabled node.
+	persisted, _ := json.Marshal(sampleHotMetrics(169_170_000/8, 1_540_000/8))
+	if err := db.Create(&database.NodeMeta{NodeID: disabled.ID, Metadata: string(persisted)}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	client := &Client{httpClient: &http.Client{Transport: nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/node/xray/healthcheck" && strings.HasPrefix(r.URL.Host, "10.0.0.2:") {
+			return nil, errors.New("connection refused")
+		}
+		reply := httptest.NewRecorder()
+		_, _ = reply.WriteString(`{"response":{"isAlive":true,"xrayInternalStatusCached":true}}`)
+		return reply.Result(), nil
+	})}}
+
+	service := NewService(db, client)
+	// initMetricsFromDB should have stripped live metrics from the disabled node while keeping Versions.
+	if m := service.GetNodeMetrics(disabled.UUID); m == nil || m.System != nil || m.OnlineUsers != 0 || m.XrayUptime != 0 || m.Versions == nil {
+		t.Fatalf("disabled node metrics on init = %+v, want cleared live metrics with preserved versions", m)
+	}
+
+	service.SetNodeMetrics(connected.UUID, sampleHotMetrics(200_000, 100_000))
+	service.SetNodeMetrics(disconnected.UUID, sampleHotMetrics(21_000_000, 192_000))
+
+	// Health check failure clears live metrics on the disconnected node.
+	alive, _ := service.CheckNodeHealth(&disconnected)
+	if alive {
+		t.Fatal("expected disconnected node to fail health check")
+	}
+	if m := service.GetNodeMetrics(disconnected.UUID); m == nil || m.System != nil || m.OnlineUsers != 0 || m.XrayUptime != 0 || m.Versions == nil {
+		t.Fatalf("disconnected node metrics after failed health check = %+v", m)
+	}
+
+	// Even if stale metrics exist in memory, formatNodeResponse hides live fields when !IsConnected || IsDisabled.
+	service.SetNodeMetrics(disabled.UUID, sampleHotMetrics(999, 888))
+	handler := NewHandler(service)
+	recorder := httptest.NewRecorder()
+	handler.GetNodes(recorder, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /api/nodes = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var list struct {
+		Response []map[string]interface{} `json:"response"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	byUUID := map[string]map[string]interface{}{}
+	for _, item := range list.Response {
+		byUUID[item["uuid"].(string)] = item
+	}
+	if byUUID[connected.UUID]["system"] == nil || byUUID[connected.UUID]["usersOnline"].(float64) != 3 {
+		t.Fatalf("connected node lost live metrics: %+v", byUUID[connected.UUID])
+	}
+	for _, id := range []string{disconnected.UUID, disabled.UUID} {
+		item := byUUID[id]
+		if item["system"] != nil || item["usersOnline"].(float64) != 0 || item["xrayUptime"].(float64) != 0 {
+			t.Fatalf("inactive node %s leaked live metrics: system=%v users=%v uptime=%v", id, item["system"], item["usersOnline"], item["xrayUptime"])
+		}
+		if item["versions"] == nil {
+			t.Fatalf("inactive node %s lost versions", id)
+		}
+	}
+
+	// Disabling an active node clears its in-memory live metrics too.
+	if _, err := service.SetDisabled(connected.UUID, true); err != nil {
+		t.Fatalf("SetDisabled: %v", err)
+	}
+	if m := service.GetNodeMetrics(connected.UUID); m == nil || m.System != nil || m.OnlineUsers != 0 || m.XrayUptime != 0 {
+		t.Fatalf("SetDisabled did not clear live metrics: %+v", m)
+	}
+}
+
+func TestPollNodeStatsDoesNotRestoreClearedMetricsAfterDisconnect(t *testing.T) {
+	db := testdb.Open(t)
+	node := database.Node{UUID: "racing-node", Name: "Race", Address: "10.0.0.9", IsConnected: true}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	client := &Client{httpClient: &http.Client{Transport: nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		reply := httptest.NewRecorder()
+		switch r.URL.Path {
+		case "/node/stats/get-system-stats":
+			_, _ = reply.WriteString(`{"response":{"xrayInfo":{"uptime":42},"system":{"info":{"memoryTotal":1000,"cpus":2},"stats":{"memoryFree":400,"memoryUsed":600,"uptime":100,"loadAvg":[0.1,0.1,0.1],"interface":{"interface":"eth0","rxBytesPerSec":50000,"txBytesPerSec":10000}}}}}`)
+		case "/node/stats/get-users-stats":
+			// Simulate node going offline before PollNodeStats finishes.
+			_ = db.Model(&database.Node{}).Where("uuid = ?", node.UUID).Update("is_connected", false).Error
+			_, _ = reply.WriteString(`{"response":{"users":[]}}`)
+		default:
+			_, _ = reply.WriteString(`{"response":{}}`)
+		}
+		return reply.Result(), nil
+	})}}
+
+	service := NewService(db, client)
+	service.PollNodeStats(&node)
+	if m := service.GetNodeMetrics(node.UUID); m != nil && m.System != nil {
+		t.Fatalf("PollNodeStats wrote metrics for a node that became disconnected: %+v", m)
+	}
 }

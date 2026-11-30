@@ -54,6 +54,77 @@ type UpdateNodeDTO struct {
 	TrafficTrackingStart *string `json:"trafficTrackingStart"`
 }
 
+func formatNodeSystem(n *database.Node, sys *NodeSystemStatsResponse) interface{} {
+	if sys == nil || sys.System == nil || sys.System.Stats == nil {
+		return nil
+	}
+	st := sys.System.Stats
+	info := sys.System.Info
+
+	memTotal := uint64(0)
+	if info != nil && info.MemoryTotal > 0 {
+		memTotal = info.MemoryTotal
+	} else if st.MemoryFree > 0 || st.MemoryUsed > 0 {
+		memTotal = st.MemoryFree + st.MemoryUsed
+	}
+
+	arch, cpus, cpuModel := "x64", 2, "CPU"
+	hostname, platform, release, hType, version := n.Name, "linux", "linux", "Linux", "1.0"
+	ifaces := []string{"eth0"}
+
+	if info != nil {
+		if info.Arch != "" {
+			arch = info.Arch
+		}
+		if info.CPUs > 0 {
+			cpus = info.CPUs
+		}
+		if info.CPUModel != "" {
+			cpuModel = info.CPUModel
+		}
+		if info.Hostname != "" {
+			hostname = info.Hostname
+		}
+		if info.Platform != "" {
+			platform = info.Platform
+		}
+		if info.Release != "" {
+			release = info.Release
+		}
+		if info.Type != "" {
+			hType = info.Type
+		}
+		if info.Version != "" {
+			version = info.Version
+		}
+		if len(info.NetworkInterfaces) > 0 {
+			ifaces = info.NetworkInterfaces
+		}
+	}
+
+	return map[string]interface{}{
+		"info": map[string]interface{}{
+			"arch":              arch,
+			"cpus":              cpus,
+			"cpuModel":          cpuModel,
+			"memoryTotal":       memTotal,
+			"hostname":          hostname,
+			"platform":          platform,
+			"release":           release,
+			"type":              hType,
+			"version":           version,
+			"networkInterfaces": ifaces,
+		},
+		"stats": map[string]interface{}{
+			"memoryFree": st.MemoryFree,
+			"memoryUsed": st.MemoryUsed,
+			"uptime":     uint64(st.Uptime),
+			"loadAvg":    st.LoadAvg,
+			"interface":  st.Interface,
+		},
+	}
+}
+
 func formatNodeResponse(service *Service, n *database.Node) map[string]interface{} {
 	return formatNodeWith(service.DB(), service, n)
 }
@@ -197,83 +268,13 @@ func formatNodeWithInbounds(service *Service, n *database.Node, inbounds []datab
 
 	metrics := service.GetNodeMetrics(n.UUID)
 	if metrics != nil {
-		usersOnline = metrics.OnlineUsers
-		xrayUptime = metrics.XrayUptime
 		if metrics.Versions != nil {
 			versionsObj = metrics.Versions
 		}
-		if metrics.System != nil && metrics.System.System != nil && metrics.System.System.Stats != nil {
-			st := metrics.System.System.Stats
-			info := metrics.System.System.Info
-
-			memTotal := uint64(0)
-			if info != nil && info.MemoryTotal > 0 {
-				memTotal = info.MemoryTotal
-			} else if st.MemoryFree > 0 || st.MemoryUsed > 0 {
-				memTotal = st.MemoryFree + st.MemoryUsed
-			}
-
-			arch := "x64"
-			cpus := 2
-			cpuModel := "CPU"
-			hostname := n.Name
-			platform := "linux"
-			release := "linux"
-			hType := "Linux"
-			version := "1.0"
-			ifaces := []string{"eth0"}
-
-			if info != nil {
-				if info.Arch != "" {
-					arch = info.Arch
-				}
-				if info.CPUs > 0 {
-					cpus = info.CPUs
-				}
-				if info.CPUModel != "" {
-					cpuModel = info.CPUModel
-				}
-				if info.Hostname != "" {
-					hostname = info.Hostname
-				}
-				if info.Platform != "" {
-					platform = info.Platform
-				}
-				if info.Release != "" {
-					release = info.Release
-				}
-				if info.Type != "" {
-					hType = info.Type
-				}
-				if info.Version != "" {
-					version = info.Version
-				}
-				if len(info.NetworkInterfaces) > 0 {
-					ifaces = info.NetworkInterfaces
-				}
-			}
-
-			systemObj = map[string]interface{}{
-				"info": map[string]interface{}{
-					"arch":              arch,
-					"cpus":              cpus,
-					"cpuModel":          cpuModel,
-					"memoryTotal":       memTotal,
-					"hostname":          hostname,
-					"platform":          platform,
-					"release":           release,
-					"type":              hType,
-					"version":           version,
-					"networkInterfaces": ifaces,
-				},
-				"stats": map[string]interface{}{
-					"memoryFree": st.MemoryFree,
-					"memoryUsed": st.MemoryUsed,
-					"uptime":     uint64(st.Uptime),
-					"loadAvg":    st.LoadAvg,
-					"interface":  st.Interface,
-				},
-			}
+		if n.IsConnected && !n.IsDisabled {
+			usersOnline = metrics.OnlineUsers
+			xrayUptime = metrics.XrayUptime
+			systemObj = formatNodeSystem(n, metrics.System)
 		}
 	}
 

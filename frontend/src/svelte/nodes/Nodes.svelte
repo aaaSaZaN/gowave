@@ -42,7 +42,7 @@
     import ThemeIcon from '../ui/ThemeIcon.svelte'
     import { type EntityViewMode, readNodeView, writeNodeView } from '../view-preferences'
     import { type NodeAction, nodeActionLabels, runNodeAction } from './actions'
-    import { flag } from './analytics'
+    import { activeNodeUsers, flag, realtimeSummary } from './analytics'
     import NodeCard from './NodeCard.svelte'
     import NodeCreation from './NodeCreation.svelte'
     import NodeDetails from './NodeDetails.svelte'
@@ -83,44 +83,29 @@
     let pluginNames = $derived(
         new Map(plugins.data?.nodePlugins.map(({ uuid, name }) => [uuid, name]))
     )
+    let summary = $derived(realtimeSummary(ordered))
     let metrics = $derived<SummaryMetric[]>([
         {
             label: t('nodes-realtime-metrics.widget.download-speed'),
-            value:
-                prettySiRealtimeBytesUtil(
-                    ordered.reduce(
-                        (sum, node) => sum + (node.system?.stats.interface?.rxBytesPerSec ?? 0),
-                        0
-                    ),
-                    true,
-                    true
-                ) || '0 B/s',
+            value: prettySiRealtimeBytesUtil(summary.rxBytesPerSec, true, true) || '0 B/s',
             icon: 'PiArrowDownDuotone',
             color: 'teal'
         },
         {
             label: t('nodes-realtime-metrics.widget.upload-speed'),
-            value:
-                prettySiRealtimeBytesUtil(
-                    ordered.reduce(
-                        (sum, node) => sum + (node.system?.stats.interface?.txBytesPerSec ?? 0),
-                        0
-                    ),
-                    true,
-                    true
-                ) || '0 B/s',
+            value: prettySiRealtimeBytesUtil(summary.txBytesPerSec, true, true) || '0 B/s',
             icon: 'PiArrowUpDuotone',
             color: 'indigo'
         },
         {
             label: t('nodes-quick-stats.widget.users-online'),
-            value: ordered.reduce((sum, node) => sum + node.usersOnline, 0),
+            value: summary.usersOnline,
             icon: 'TbUsers',
             color: 'cyan'
         },
         {
             label: t('nodes-quick-stats.widget.online-nodes'),
-            value: ordered.filter((node) => node.isConnected).length,
+            value: summary.onlineNodes,
             icon: 'PiPulse',
             color: 'teal'
         }
@@ -140,7 +125,7 @@
         return filtered.sort((a, b) => {
             const cmp =
                 column === 'users'
-                    ? a.usersOnline - b.usersOnline
+                    ? activeNodeUsers(a) - activeNodeUsers(b)
                     : column === 'traffic'
                       ? (a.trafficUsedBytes ?? 0) - (b.trafficUsedBytes ?? 0)
                       : value(a, column).localeCompare(value(b, column), locale.language, {
@@ -282,7 +267,7 @@
             case 'profile':
                 return profileName(node)
             case 'users':
-                return node.usersOnline.toLocaleString(locale.language)
+                return activeNodeUsers(node).toLocaleString(locale.language)
             case 'traffic':
                 return prettifyBytesUtil(node.trafficUsedBytes ?? 0) ?? '—'
             case 'tags':
@@ -414,22 +399,25 @@
             icon="TbServer"
             searchIcon="TbServer2"
             compact={mobile.current}
-            items={ordered.map((node) => ({
-                id: node.uuid,
-                name: node.name,
-                flag: node.countryCode !== 'XX' ? flag(node.countryCode) : '',
-                badges: [
-                    {
-                        icon: 'PiUsersDuotone',
-                        count: node.usersOnline,
-                        tone: node.usersOnline ? 'teal' : 'gray'
-                    }
-                ],
-                description: [node.address, node.provider?.name, node.uuid]
-                    .filter(Boolean)
-                    .join(' | '),
-                select: () => openNode(node.uuid)
-            }))}
+            items={ordered.map((node) => {
+                const users = activeNodeUsers(node)
+                return {
+                    id: node.uuid,
+                    name: node.name,
+                    flag: node.countryCode !== 'XX' ? flag(node.countryCode) : '',
+                    badges: [
+                        {
+                            icon: 'PiUsersDuotone',
+                            count: users,
+                            tone: users ? 'teal' : 'gray'
+                        }
+                    ],
+                    description: [node.address, node.provider?.name, node.uuid]
+                        .filter(Boolean)
+                        .join(' | '),
+                    select: () => openNode(node.uuid)
+                }
+            })}
         />
         {#if mobile.current}
             <ActionMenu label={t('common.action.more-actions')} size={44} hover={false} width={256}>
