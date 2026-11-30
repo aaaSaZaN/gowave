@@ -10,7 +10,8 @@ export function migrateMiscPreferences(value: unknown, version: number): IState 
     return {
         disclaimerAccepted: version !== 1 && version !== 2 && state['disclaimerAccepted'] === true,
         mobileWarningClosed: state['mobileWarningClosed'] === true,
-        srrAdvancedModalClosed: version !== 1 && state['srrAdvancedModalClosed'] === true
+        srrAdvancedModalClosed: version !== 1 && state['srrAdvancedModalClosed'] === true,
+        telegramBannerDismissed: state['telegramBannerDismissed'] === true
     }
 }
 

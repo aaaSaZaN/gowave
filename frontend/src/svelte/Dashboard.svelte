@@ -10,6 +10,7 @@
     import HeaderControls from './shell/HeaderControls.svelte'
     import shell from './shell/layout.module.css'
     import Navigation from './shell/Navigation.svelte'
+    import TelegramBanner from './shell/TelegramBanner.svelte'
     import BuildInfo from './updates/BuildInfo.svelte'
     import { metadataQuery, updateCheckQuery } from './updates/queries'
 
@@ -145,11 +146,14 @@
     {#if $navigationPending}
         <div class="navigation-loading"><RouteLoading compact /></div>
     {/if}
-    <div class="dashboard-content" aria-busy={Boolean($navigationPending)} bind:this={page}>
+    <div class="dashboard-content">
+        <TelegramBanner />
         <div
             class="route-content"
             class:pending={Boolean($navigationPending)}
+            aria-busy={Boolean($navigationPending)}
             inert={Boolean($navigationPending)}
+            bind:this={page}
         >
             {@render children()}
         </div>

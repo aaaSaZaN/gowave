@@ -1,4 +1,10 @@
 {
+  "telegram-banner": {
+    "title": "Gowave در تلگرام",
+    "description": "اطلاعیه‌های انتشار و به‌روزرسانی‌های مهم پروژه.",
+    "open": "باز کردن کانال",
+    "dismiss": "دیگر نشان نده"
+  },
   "constants": {
     "home": "خانه",
     "hosts": "هاست‌ها",

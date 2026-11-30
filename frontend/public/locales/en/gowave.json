@@ -1,4 +1,10 @@
 {
+  "telegram-banner": {
+    "title": "Gowave on Telegram",
+    "description": "Release announcements and important project updates.",
+    "open": "Open channel",
+    "dismiss": "Don’t show again"
+  },
   "constants": {
     "home": "Home",
     "hosts": "Hosts",

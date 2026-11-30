@@ -20,6 +20,7 @@ try {
             __BUILD_ID__: JSON.stringify('browser-test'),
             __DOMAIN_BACKEND__: JSON.stringify(''),
             __DOMAIN_OVERRIDE__: JSON.stringify('0'),
+            __TELEGRAM_CHAT_URL__: JSON.stringify('https://t.me/gowave-preview'),
             __NODE_ENV__: JSON.stringify('production')
         },
         build: {

@@ -130,6 +130,21 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('main h1')?.textContent === 'Quick open',
             'Svelte dashboard failed to mount'
         )
+        const telegramBanner = () => select('aside[aria-label="Gowave on Telegram"]')
+        const telegramChecked = 'fixture-telegram-dismissed'
+        if (!sessionStorage.getItem(telegramChecked)) {
+            const banner = await until(telegramBanner, 'The Telegram banner did not appear')
+            const link = banner.querySelector('a')
+            if (link?.href !== 'https://t.me/gowave-preview' || link.target !== '_blank') {
+                throw new Error('The Telegram banner does not link to the configured channel')
+            }
+            findButton('Don’t show again', banner).click()
+            await until(() => !telegramBanner(), 'The Telegram banner did not close')
+            sessionStorage.setItem(telegramChecked, '1')
+            location.reload()
+            return
+        }
+        if (telegramBanner()) throw new Error('The Telegram banner reappeared after reloading')
         const description = select('.page-description')
         const writeText = navigator.clipboard.writeText
         let copiedText
@@ -475,7 +490,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             await until(
                 () =>
                     location.pathname.endsWith('/management/internal-squads') &&
-                    select('.dashboard-content')
+                    select('.route-content')
                         .getAnimations()
                         .some(
                             (animation) =>
@@ -673,7 +688,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select(`.squad-list a[href$="/external-squad/${externalUuid}"]`),
             'External squad did not load'
         )
-        const squadsView = externalCard.closest('.dashboard-content')
+        const squadsView = externalCard.closest('.route-content')
         await until(
             () =>
                 !squadsView
