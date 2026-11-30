@@ -72,7 +72,7 @@ func responseField(raw json.RawMessage, path ...string) string {
 
 // TestContractMutationProbe drives create/update/action/bulk/delete commands
 // in dependency order, checking statuses here and response bodies through
-// scripts/validate-contract.cjs (GOWAVE_PROBE_OUT + "-mutations.json").
+// scripts/validate-contract.ts (GOWAVE_PROBE_OUT + "-mutations.json").
 func TestContractMutationProbe(t *testing.T) {
 	e := newProbeEnv(t)
 	if err := e.db.Model(&database.PanelSetting{}).Where("id = 1").

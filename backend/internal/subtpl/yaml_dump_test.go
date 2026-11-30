@@ -8,7 +8,7 @@ import (
 	"gowave/internal/subtpl/ojson"
 )
 
-// testdata/yaml-vectors.json comes from scripts/subscription-diff/yaml-vectors.mjs
+// testdata/yaml-vectors.json comes from scripts/subscription-diff/yaml-vectors.ts
 // (js-yaml dump() as bundled with upstream).
 func TestDumpYAMLMatchesJsYaml(t *testing.T) {
 	data, err := os.ReadFile("testdata/yaml-vectors.json")

@@ -4,11 +4,34 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'vite'
-import { startSvelteFixture } from './svelte-app-fixture.mjs'
+import { startSvelteFixture } from './svelte-app-fixture.ts'
+
+type DevToolsTarget = { type: string; webSocketDebuggerUrl: string }
+type BrowserRequest =
+    | { viewport: { width: number; height: number } }
+    | { editorInput: { text: string; x: number; y: number } }
+type DevToolsMessage = {
+    id: number
+    error?: { code: number; message: string }
+    result?: { result?: { value?: BrowserRequest | string | null } }
+}
+
+// Evaluated through the debugging protocol inside Chromium.
+function readBrowserStatus(): BrowserRequest | string | null {
+    const { result, editorInput, viewport } = document.body?.dataset ?? {}
+    if (result) return `${result}: ${document.body.textContent}`
+    if (viewport) {
+        delete document.body.dataset['viewport']
+        return { viewport: JSON.parse(viewport) as { width: number; height: number } }
+    }
+    if (!editorInput) return null
+    delete document.body.dataset['editorInput']
+    return { editorInput: JSON.parse(editorInput) as { text: string; x: number; y: number } }
+}
 
 const output = mkdtempSync(join(tmpdir(), 'gowave-browser-'))
-let browser
-let server
+let browser: ReturnType<typeof spawn> | undefined
+let server: ReturnType<typeof startSvelteFixture>['server'] | undefined
 try {
     const root = resolve(import.meta.dirname, '..')
     await build({
@@ -31,8 +54,8 @@ try {
     const fixture = startSvelteFixture(output)
     server = fixture.server
     const url = fixture.url
-    browser = spawn(
-        process.env.CHROMIUM_BIN || 'chromium',
+    const chromium = spawn(
+        process.env['CHROMIUM_BIN'] || 'chromium',
         [
             '--headless',
             '--no-sandbox',
@@ -45,38 +68,38 @@ try {
         ],
         { stdio: ['ignore', 'ignore', 'pipe'] }
     )
+    browser = chromium
     // Poll through the debugging protocol using real browser time so layout,
     // ResizeObserver and Web Animations all get their normal rendering frames.
-    const port = await new Promise((resolve, reject) => {
+    const port = await new Promise<string>((resolve, reject) => {
         let errors = ''
         const timeout = setTimeout(
             () => reject(new Error(errors || 'Chromium startup timed out')),
             10000
         )
-        browser.once('error', (error) => {
+        chromium.once('error', (error) => {
             clearTimeout(timeout)
             reject(error)
         })
-        browser.once('exit', () => {
+        chromium.once('exit', () => {
             clearTimeout(timeout)
             reject(new Error(errors || 'Chromium exited'))
         })
-        browser.stderr.on('data', (chunk) => {
+        chromium.stderr.on('data', (chunk: Buffer) => {
             errors += String(chunk)
             const match = errors.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)
-            if (match) {
+            if (match?.[1]) {
                 clearTimeout(timeout)
                 resolve(match[1])
             }
         })
     })
-    const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) =>
-        response.json()
-    )
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`)
+    const pages = (await response.json()) as DevToolsTarget[]
     const page = pages.find((target) => target.type === 'page')
     if (!page) throw new Error('Chromium did not create a page')
     const socket = new WebSocket(page.webSocketDebuggerUrl)
-    const result = await new Promise((resolve, reject) => {
+    const result = await new Promise<string>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Browser smoke tests timed out')), 90000)
         socket.onerror = () => {
             clearTimeout(timeout)
@@ -89,17 +112,7 @@ try {
                     id: 1,
                     method: 'Runtime.evaluate',
                     params: {
-                        expression: `(() => {
-                            const { result, editorInput, viewport } = document.body?.dataset || {}
-                            if (result) return result + ': ' + document.body.textContent
-                            if (viewport) {
-                                delete document.body.dataset.viewport
-                                return { viewport: JSON.parse(viewport) }
-                            }
-                            if (!editorInput) return null
-                            delete document.body.dataset.editorInput
-                            return { editorInput: JSON.parse(editorInput) }
-                        })()`,
+                        expression: `(${readBrowserStatus.toString()})()`,
                         returnByValue: true
                     }
                 })
@@ -107,7 +120,8 @@ try {
         }
         socket.onopen = poll
         socket.onmessage = (event) => {
-            const message = JSON.parse(event.data)
+            if (typeof event.data !== 'string') return
+            const message = JSON.parse(event.data) as DevToolsMessage
             if (message.id === 2 || message.id === 5) {
                 if (message.error) {
                     clearTimeout(timeout)
@@ -120,7 +134,7 @@ try {
             if (message.id === 3 || message.id === 4) return
             if (message.id !== 1) return
             const value = message.result?.result?.value
-            if (value?.viewport) {
+            if (value && typeof value === 'object' && 'viewport' in value) {
                 const { width, height } = value.viewport
                 socket.send(
                     JSON.stringify({
@@ -131,7 +145,7 @@ try {
                 )
                 return
             }
-            if (value?.editorInput) {
+            if (value && typeof value === 'object' && 'editorInput' in value) {
                 const { text, x, y } = value.editorInput
                 for (const [id, type] of [
                     [3, 'mousePressed'],
@@ -160,10 +174,10 @@ try {
                 return
             }
             clearTimeout(timeout)
-            resolve(value || JSON.stringify(message))
+            resolve(typeof value === 'string' && value ? value : JSON.stringify(message))
         }
     }).finally(() => socket.close())
-    if (!String(result).startsWith('passed:')) throw new Error(String(result))
+    if (!result.startsWith('passed:')) throw new Error(result)
     process.stdout.write('Svelte browser smoke tests passed\n')
 } finally {
     if (browser?.pid !== undefined && browser.exitCode === null && browser.signalCode === null) {

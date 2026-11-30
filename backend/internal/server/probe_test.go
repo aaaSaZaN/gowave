@@ -169,7 +169,7 @@ func (e *probeEnv) sweepGets(ids probeIDs, expectedStatus map[string]int) ([]pro
 
 // TestContractResponseProbe seeds a small installation through the public API,
 // calls each parameterised GET endpoint, and, when GOWAVE_PROBE_OUT is set,
-// writes the responses for scripts/validate-contract.cjs to check against the
+// writes the responses for scripts/validate-contract.ts to check against the
 // pinned zod response schemas.
 func TestContractResponseProbe(t *testing.T) {
 	e := newProbeEnv(t)

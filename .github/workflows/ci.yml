@@ -91,7 +91,7 @@ jobs:
 
       - name: Branding references and installer behavior
         run: |
-          bun scripts/check-branding.cjs
+          bun scripts/check-branding.ts
           bash -n install.sh
           bash scripts/tests/installer.sh
 
@@ -108,7 +108,7 @@ jobs:
         run: bun run test
 
       - name: Response Rules header schemas
-        run: bun scripts/tests/response-rule-headers.cjs
+        run: bun scripts/tests/response-rule-headers.ts
 
       - name: Build
         working-directory: frontend
@@ -116,9 +116,9 @@ jobs:
 
       - name: Contract fixture is current
         run: |
-          bun scripts/export-contract.cjs > /tmp/commands.json
+          bun scripts/export-contract.ts > /tmp/commands.json
           diff -u backend/internal/contracts/commands.json /tmp/commands.json
-          bun scripts/export-contract.cjs --openapi > /tmp/openapi.json
+          bun scripts/export-contract.ts --openapi > /tmp/openapi.json
           cmp backend/internal/contracts/openapi.json /tmp/openapi.json
 
       - uses: actions/download-artifact@v8
@@ -129,7 +129,7 @@ jobs:
       - name: Responses match contract schemas
         run: |
           for file in probe probe-mutations probe-pg probe-pg-mutations; do
-            bun scripts/validate-contract.cjs ${{ runner.temp }}/$file.json
+            bun scripts/validate-contract.ts ${{ runner.temp }}/$file.json
           done
 
   docker:

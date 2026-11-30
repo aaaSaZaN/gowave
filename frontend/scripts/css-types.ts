@@ -4,13 +4,13 @@ import postcss from 'postcss'
 
 const root = resolve(import.meta.dirname, '../src')
 const check = process.argv.includes('--check')
-const stale = []
+const stale: string[] = []
 
-function localSelector(selector) {
+function localSelector(selector: string) {
     let result = ''
     for (let index = 0; index < selector.length; index++) {
         if (!selector.startsWith(':global(', index)) {
-            result += selector[index]
+            result += selector.charAt(index)
             continue
         }
         let depth = 1
@@ -25,7 +25,7 @@ function localSelector(selector) {
     return result
 }
 
-function visit(directory) {
+function visit(directory: string) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
         const path = join(directory, entry.name)
         if (entry.isDirectory()) {
@@ -37,17 +37,18 @@ function visit(directory) {
             try {
                 readFileSync(source)
             } catch (error) {
-                if (error.code !== 'ENOENT') throw error
+                if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
+                    throw error
                 if (check) stale.push(path)
                 else unlinkSync(path)
             }
             continue
         }
         if (!entry.name.endsWith('.module.css')) continue
-        const classes = new Set()
+        const classes = new Set<string>()
         postcss.parse(readFileSync(path, 'utf8'), { from: path }).walkRules((rule) => {
             const selector = localSelector(rule.selector)
-            for (const match of selector.matchAll(/\.([_a-zA-Z][\w-]*)/g)) classes.add(match[1])
+            for (const [name] of selector.matchAll(/\.[_a-zA-Z][\w-]*/g)) classes.add(name.slice(1))
         })
         const properties = [...classes].sort().map((name) => {
             const key = /^[a-zA-Z_$][\w$]*$/.test(name) ? name : `'${name}'`
@@ -59,7 +60,7 @@ function visit(directory) {
         try {
             current = readFileSync(output, 'utf8')
         } catch (error) {
-            if (error.code !== 'ENOENT') throw error
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
         }
         if (current === declaration) continue
         if (check) stale.push(output)

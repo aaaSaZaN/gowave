@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// testdata/prom-vectors.json comes from scripts/subscription-diff/prom-vectors.mjs:
+// testdata/prom-vectors.json comes from scripts/subscription-diff/prom-vectors.ts:
 // upstream's METRIC_PROVIDERS on prom-client 15.
 func TestTextMatchesPromClient(t *testing.T) {
 	data, err := os.ReadFile("testdata/prom-vectors.json")
