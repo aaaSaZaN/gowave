@@ -2,7 +2,6 @@ package nodes
 
 import (
 	"cmp"
-	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -89,7 +88,7 @@ func (s *Service) recordUserUsage(node *database.Node, stats []NodeUserTraffic, 
 		batch := usage[start:min(start+500, len(usage))]
 		var err error
 		for attempt := 1; attempt <= usageWriteAttempts; attempt++ {
-			if err = s.writeUsageBatch(node, batch, now, day); err == nil || !retryableTxError(err) {
+			if err = s.writeUsageBatch(node, batch, now, day); !database.IsRetryableTransactionError(err) {
 				break
 			}
 		}
@@ -191,19 +190,6 @@ func (s *Service) commitUsageBatch(node *database.Node, batch []userUsage, now, 
 		return nil
 	})
 	return history, err
-}
-
-// retryableTxError reports PostgreSQL deadlocks and serialization failures,
-// which succeed when the transaction is simply run again.
-func retryableTxError(err error) bool {
-	var state interface{ SQLState() string }
-	if errors.As(err, &state) {
-		switch state.SQLState() {
-		case "40P01", "40001":
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Service) takePendingUsage(nodeUUID string) map[uint64]int64 {

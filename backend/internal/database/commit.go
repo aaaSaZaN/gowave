@@ -10,7 +10,10 @@ import (
 
 // commitPool lets write callbacks attach invalidations to the SQL transaction
 // that owns the write, including explicit GORM transactions and raw Exec.
-type commitPool struct{ *sql.DB }
+type commitPool struct {
+	*sql.DB
+	cacheOrigin string
+}
 
 func (p *commitPool) GetDBConn() (*sql.DB, error) { return p.DB, nil }
 

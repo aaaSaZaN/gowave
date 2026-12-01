@@ -11,11 +11,13 @@ import (
 )
 
 func (s *Service) publishLiveMetrics(ctx context.Context, node *database.Node) {
-	if s.db.Dialector.Name() != "postgres" || node.ID == 0 || ctx.Err() != nil {
-		return
+	if s.shareMetrics.Load() {
+		s.storeLiveMetrics(ctx, node, s.GetNodeMetrics(node.UUID))
 	}
-	metrics := s.GetNodeMetrics(node.UUID)
-	if metrics == nil {
+}
+
+func (s *Service) storeLiveMetrics(ctx context.Context, node *database.Node, metrics *NodeHotMetrics) {
+	if node.ID == 0 || metrics == nil || ctx.Err() != nil {
 		return
 	}
 	data, err := json.Marshal(metrics)
@@ -40,7 +42,7 @@ func (s *Service) RunLiveMetricsRefresh(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if err := s.refreshLiveMetrics(ctx); err != nil && ctx.Err() == nil {
+		if err := s.refreshReplicaMetrics(ctx); err != nil && ctx.Err() == nil {
 			logx.Warnf("nodes", "refresh shared node metrics: %v", err)
 		}
 		select {
@@ -49,6 +51,15 @@ func (s *Service) RunLiveMetricsRefresh(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (s *Service) refreshReplicaMetrics(ctx context.Context) error {
+	hasReplica, err := database.HasPostgresReplica(ctx, s.db)
+	s.shareMetrics.Store(hasReplica)
+	if err != nil || !hasReplica {
+		return err
+	}
+	return s.refreshLiveMetrics(ctx)
 }
 
 func (s *Service) refreshLiveMetrics(ctx context.Context) error {

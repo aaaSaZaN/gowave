@@ -58,17 +58,18 @@ type NodeVersionsResponse struct {
 }
 
 type Service struct {
-	db          *gorm.DB
-	client      *Client
-	metricsMu   sync.RWMutex
-	nodeMetrics map[string]*NodeHotMetrics
-	monitoring  bool
-	pollMu      sync.Mutex
-	polling     map[string]bool
-	checking    map[string]bool
-	usage       UsageOptions
-	startMu     sync.Mutex
-	startGroups map[string]*profileStartGroup
+	db           *gorm.DB
+	client       *Client
+	metricsMu    sync.RWMutex
+	nodeMetrics  map[string]*NodeHotMetrics
+	monitoring   bool
+	shareMetrics atomic.Bool
+	pollMu       sync.Mutex
+	polling      map[string]bool
+	checking     map[string]bool
+	usage        UsageOptions
+	startMu      sync.Mutex
+	startGroups  map[string]*profileStartGroup
 	// pendingUsage keeps per-node raw bytes whose write failed after the node
 	// had already reset its counters; the next poll of that node retries them.
 	pendingMu    sync.Mutex
@@ -96,7 +97,9 @@ func (s *Service) initMetricsFromDB() {
 		defer s.metricsMu.Unlock()
 		for _, m := range metas {
 			data := m.Metadata
-			if m.LiveMetrics != nil {
+			// Older PostgreSQL panels stored versions in the live snapshot.
+			shared := m.LiveMetrics != nil
+			if shared {
 				data = *m.LiveMetrics
 			}
 			if data == "" {
@@ -106,7 +109,7 @@ func (s *Service) initMetricsFromDB() {
 			if err := json.Unmarshal([]byte(data), &hot); err == nil {
 				var node database.Node
 				if err := s.db.Select("uuid", "is_connected", "is_disabled").Where("id = ?", m.NodeID).First(&node).Error; err == nil && node.UUID != "" {
-					if !node.IsConnected || node.IsDisabled {
+					if shared || !node.IsConnected || node.IsDisabled {
 						clearLiveMetrics(&hot)
 					}
 					s.nodeMetrics[node.UUID] = &hot
@@ -350,10 +353,14 @@ func (s *Service) checkNodeHealth(ctx context.Context, node *database.Node) (boo
 	})
 
 	if db.Dialector.Name() == "postgres" {
-		if toSave != nil || !alive {
-			s.publishLiveMetrics(ctx, node)
+		if s.shareMetrics.Load() {
+			if toSave != nil || !alive {
+				s.publishLiveMetrics(ctx, node)
+			}
+		} else if toSave != nil {
+			s.storeLiveMetrics(ctx, node, &NodeHotMetrics{Versions: toSave.Versions})
 		}
-	} else if versionsResp != nil && node.ID > 0 && toSave != nil {
+	} else if node.ID > 0 && toSave != nil {
 		if data, err := json.Marshal(toSave); err == nil {
 			db.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "node_id"}},

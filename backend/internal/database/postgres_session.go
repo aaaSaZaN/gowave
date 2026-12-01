@@ -11,6 +11,26 @@ import (
 	"gowave/internal/logx"
 )
 
+// IsRetryableTransactionError identifies PostgreSQL transactions that were
+// aborted by concurrent work and can be retried from the beginning.
+func IsRetryableTransactionError(err error) bool {
+	var state interface{ SQLState() string }
+	if !errors.As(err, &state) {
+		return false
+	}
+	return state.SQLState() == "40P01" || state.SQLState() == "40001"
+}
+
+// HasPostgresReplica checks for another panel listening in the same schema.
+func HasPostgresReplica(ctx context.Context, db *gorm.DB) (bool, error) {
+	var hasReplica bool
+	err := db.WithContext(ctx).Raw(`SELECT EXISTS (
+		SELECT 1 FROM gowave_cache_listeners(current_schema()) AS listener
+		WHERE listener <> gowave_cache_listener_prefix(current_schema()) || ?
+	)`, PostgresCacheOrigin(db)).Scan(&hasReplica).Error
+	return hasReplica, err
+}
+
 // RunPostgresSession reconnects a session-scoped operation without reserving
 // one of the HTTP/worker pool's connections. SQLite has no such session.
 func RunPostgresSession(ctx context.Context, db *gorm.DB, name string, run func(context.Context, *pgx.Conn) error) {

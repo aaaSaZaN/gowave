@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -128,6 +129,11 @@ func (w *hwidWriter) flush(stopping bool) {
 	for _, update := range pending {
 		batch = append(batch, update)
 	}
+	if w.db.Dialector.Name() == "postgres" {
+		slices.SortFunc(batch, func(a, b hwidUpdate) int {
+			return cmp.Or(cmp.Compare(a.device.UserID, b.device.UserID), strings.Compare(a.device.HWID, b.device.HWID))
+		})
+	}
 	for chunk := range slices.Chunk(batch, hwidBatchSize) {
 		w.write(chunk)
 	}
@@ -143,7 +149,7 @@ func (w *hwidWriter) write(batch []hwidUpdate) {
 		}
 	}
 	if len(upserts) > 0 {
-		if err := w.db.Clauses(clause.OnConflict{
+		conflict := clause.OnConflict{
 			Columns: []clause.Column{{Name: "hwid"}, {Name: "user_id"}},
 			DoUpdates: clause.Assignments(map[string]interface{}{
 				"platform":     gorm.Expr("COALESCE(excluded.platform, hwid_user_devices.platform)"),
@@ -154,12 +160,13 @@ func (w *hwidWriter) write(batch []hwidUpdate) {
 				"updated_at":   gorm.Expr("excluded.updated_at"),
 			}),
 			Where: clause.Where{Exprs: []clause.Expression{gorm.Expr("hwid_user_devices.updated_at IS NULL OR hwid_user_devices.updated_at <= excluded.updated_at")}},
-		}).Create(&upserts).Error; err != nil {
+		}
+		if err := retrySubscriptionWrite(func() error { return w.db.Clauses(conflict).Create(&upserts).Error }); err != nil {
 			logx.Errorf("subscription", "HWID registration batch: %v", err)
 		}
 	}
 	if len(existing) > 0 {
-		if err := w.updateExisting(existing); err != nil {
+		if err := retrySubscriptionWrite(func() error { return w.updateExisting(existing) }); err != nil {
 			logx.Errorf("subscription", "HWID metadata batch: %v", err)
 		}
 	}
@@ -168,8 +175,19 @@ func (w *hwidWriter) write(batch []hwidUpdate) {
 func (w *hwidWriter) updateExisting(devices []database.HwidDevice) error {
 	// An UPDATE preserves an administrator's deletion of a known device.
 	row := "(?, ?, ?, ?, ?, ?, ?, ?)"
+	const matchDevice = "d.hwid = incoming.hwid AND d.user_id = incoming.user_id"
+	const current = "(d.updated_at IS NULL OR d.updated_at <= incoming.seen_at)"
+	lock := ""
+	source := "incoming"
+	where := matchDevice + " AND " + current
 	if w.db.Dialector.Name() == "postgres" {
 		row = "(?::text, ?::bigint, ?::text, ?::text, ?::text, ?::text, ?::text, ?::timestamptz)"
+		// Match the upsert lock order even if PostgreSQL changes its join plan.
+		lock = `, locked AS MATERIALIZED (
+			SELECT incoming.* FROM hwid_user_devices AS d JOIN incoming ON ` + matchDevice + `
+			WHERE ` + current + ` ORDER BY d.user_id, d.hwid COLLATE "C" FOR UPDATE OF d
+		)`
+		source = "locked AS incoming"
 	}
 	rows := make([]string, 0, len(devices))
 	args := make([]interface{}, 0, 8*len(devices))
@@ -177,13 +195,12 @@ func (w *hwidWriter) updateExisting(devices []database.HwidDevice) error {
 		rows = append(rows, row)
 		args = append(args, d.HWID, d.UserID, d.Platform, d.OSVersion, d.DeviceModel, d.UserAgent, d.RequestIP, d.UpdatedAt)
 	}
-	return w.db.Exec(`WITH incoming(hwid, user_id, platform, os_version, device_model, user_agent, request_ip, seen_at) AS (VALUES `+strings.Join(rows, ",")+`)
+	return w.db.Exec(`WITH incoming(hwid, user_id, platform, os_version, device_model, user_agent, request_ip, seen_at) AS (VALUES `+strings.Join(rows, ",")+`)`+lock+`
 		UPDATE hwid_user_devices AS d SET
 			platform = COALESCE(incoming.platform,d.platform),
 			os_version = COALESCE(incoming.os_version,d.os_version),
 			device_model = COALESCE(incoming.device_model,d.device_model),
 			user_agent = COALESCE(incoming.user_agent,d.user_agent),
 			request_ip = COALESCE(incoming.request_ip,d.request_ip), updated_at = incoming.seen_at
-		FROM incoming WHERE d.hwid = incoming.hwid AND d.user_id = incoming.user_id
-		AND (d.updated_at IS NULL OR d.updated_at <= incoming.seen_at)`, args...).Error
+		FROM `+source+` WHERE `+where, args...).Error
 }

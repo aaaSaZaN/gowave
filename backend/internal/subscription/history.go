@@ -137,12 +137,31 @@ func (w *historyWriter) write(batch []database.UserSubscriptionRequestHistory) {
 			users = append(users, record.UserID)
 		}
 	}
-	// One statement trims every user of the batch to its latest rows.
-	if err := w.db.Exec(`DELETE FROM user_subscription_request_history WHERE id IN (
-		SELECT id FROM (
-			SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY request_at DESC, id DESC) AS position
-			FROM user_subscription_request_history WHERE user_id IN ?
-		) ranked WHERE position > ?)`, users, historyKeep).Error; err != nil {
+	const ranked = `SELECT id FROM (
+		SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY request_at DESC, id DESC) AS position
+		FROM user_subscription_request_history WHERE user_id IN ?
+	) ranked WHERE position > ?`
+	trim := `DELETE FROM user_subscription_request_history WHERE id IN (` + ranked + `)`
+	if w.db.Dialector.Name() == "postgres" {
+		// DELETE's plan can ignore the order of an IN subquery. Lock the
+		// candidates explicitly so replicas trim overlapping batches in ID order.
+		trim = `WITH doomed AS MATERIALIZED (
+			SELECT h.id FROM user_subscription_request_history h JOIN (` + ranked + `) r ON r.id = h.id
+			ORDER BY h.id FOR UPDATE OF h
+		) DELETE FROM user_subscription_request_history h USING doomed WHERE h.id = doomed.id`
+	}
+	// Retry only the trim. The history insert has already committed.
+	if err := retrySubscriptionWrite(func() error { return w.db.Exec(trim, users, historyKeep).Error }); err != nil {
 		logx.Errorf("subscription", "subscription history trim: %v", err)
 	}
+}
+
+func retrySubscriptionWrite(write func() error) error {
+	var err error
+	for range 3 {
+		if err = write(); !database.IsRetryableTransactionError(err) {
+			break
+		}
+	}
+	return err
 }
