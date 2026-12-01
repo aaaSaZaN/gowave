@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type srrContext struct {
 	IP                         string
 	Settings                   *subSettings
 	OverrideTemplateName       string
+	TemplateByExternalSquad    []srrSquadTemplate
 	IgnoreHostXrayJSONTemplate bool
 	HeadersToApply             *ojson.Object
 	IgnoreServeJSON            bool
@@ -160,6 +162,7 @@ func (h *Handler) responseRules(w http.ResponseWriter, r *http.Request) *srrCont
 			}
 		}
 		ctx.OverrideTemplateName = mods.SubscriptionTemplate
+		ctx.TemplateByExternalSquad = mods.SubscriptionTemplateByExternalSquad
 		ctx.IgnoreHostXrayJSONTemplate = mods.IgnoreHostXrayJSONTemplate
 		ctx.IgnoreServeJSON = mods.IgnoreServeJSONAtBaseSubscription
 		ctx.DisableHwidCheck = mods.DisableHwidCheck
@@ -252,13 +255,21 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ctx *srrContext,
 		notFound(w, r)
 		return
 	}
-	if ctx.OverrideTemplateName == "" && user.ExternalSquadUUID != nil {
-		templateType := ctx.ResponseType
-		if templateType == "XRAY_BASE64" {
-			templateType = "XRAY_JSON"
+	if user.ExternalSquadUUID != nil {
+		for _, entry := range ctx.TemplateByExternalSquad {
+			if slices.Contains(entry.ExternalSquads, *user.ExternalSquadUUID) {
+				ctx.OverrideTemplateName = entry.Template
+				break
+			}
 		}
-		if name, ok := h.squadTemplateName(*user.ExternalSquadUUID, templateType); ok {
-			ctx.OverrideTemplateName = name
+		if ctx.OverrideTemplateName == "" {
+			templateType := ctx.ResponseType
+			if templateType == "XRAY_BASE64" {
+				templateType = "XRAY_JSON"
+			}
+			if name, ok := h.squadTemplateName(*user.ExternalSquadUUID, templateType); ok {
+				ctx.OverrideTemplateName = name
+			}
 		}
 	}
 	settings, overrides := h.applySquadOverrides(ctx.Settings, user.ExternalSquadUUID)

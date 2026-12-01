@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gowave/internal/subtpl/js"
@@ -143,7 +144,11 @@ func ResolveProxyConfig(options ResolveOptions) []*Resolved {
 		for i, remark := range early {
 			remarks[i] = ReplaceTemplate(remark, values)
 		}
-		return createFallbackHosts(remarks)
+		fallbackHosts := createFallbackHosts(remarks)
+		for _, host := range fallbackHosts {
+			host.matchedRuleName = options.MatchedRuleName
+		}
+		return fallbackHosts
 	}
 	hosts = applyShuffle(hosts)
 
@@ -160,6 +165,7 @@ func ResolveProxyConfig(options ResolveOptions) []*Resolved {
 		applyHostOverrides(&host, options.HostOverrides)
 		remark := deduplicateRemark(ReplaceTemplate(host.Remark, values), known)
 		if config := buildResolved(&host, remark, options.User, publicKeys, mldsa65Keys, encryption); config != nil {
+			config.matchedRuleName = options.MatchedRuleName
 			resolved = append(resolved, config)
 		}
 	}
@@ -327,6 +333,8 @@ func resolveProtocol(host *Host, inbound any, user *User, encryption string, has
 	case "hysteria":
 		r.Protocol = "hysteria"
 		r.Version = 2
+	case "masque":
+		r.Protocol = "masque"
 	default:
 		return nil, false
 	}
@@ -361,7 +369,7 @@ func jsString(value any) string {
 	return ""
 }
 
-func resolveTransport(r *Resolved, stream any, host *Host, vlessUUID string) {
+func resolveTransport(r *Resolved, stream any, host *Host, user *User) {
 	network, defined := getDefined(stream, "network")
 	streamObject, _ := stream.(*ojson.Object)
 	if !defined || streamObject == nil {
@@ -411,12 +419,22 @@ func resolveTransport(r *Resolved, stream any, host *Host, vlessUUID string) {
 	case "hysteria":
 		auth := ""
 		if r.Protocol == "hysteria" {
-			auth = setVlessRouteForUuid(vlessUUID, host.VlessRouteID)
+			auth = setVlessRouteForUuid(user.VlessUUID, host.VlessRouteID)
 		} else if a := get(stream, "hysteriaSettings", "auth"); ojson.Truthy(a) {
 			auth = asString(a)
 		}
 		r.Transport = "hysteria"
 		r.Hysteria = &HysteriaOptions{Version: 2, Auth: auth}
+	case "masque":
+		settings := get(stream, "masqueSettings")
+		r.Transport = "masque"
+		r.Masque = &MasqueOptions{
+			Path: asStringPtr(override(hostPath, get(settings, "path"))),
+			User: strconv.FormatInt(user.ID, 10), Pass: user.VlessUUID,
+		}
+		if name := randomized(override(hostHost, get(settings, "host"))); name != "" {
+			r.Masque.Host = &name
+		}
 	default:
 		r.Transport, r.TCP = "tcp", &TCPOptions{}
 	}
@@ -585,9 +603,12 @@ func buildResolved(host *Host, remark string, user *User, publicKeys, mldsa65Key
 		return nil
 	}
 	stream := get(inbound, "streamSettings")
-	resolveTransport(r, stream, host, user.VlessUUID)
+	resolveTransport(r, stream, host, user)
 	inboundTag := asString(get(inbound, "tag"))
 	resolveSecurity(r, stream, host, inboundTag, publicKeys, mldsa65Keys, address)
+	if r.Protocol == "masque" && r.Security != "tls" {
+		return nil
+	}
 
 	r.FinalRemark = remark
 	r.Address = address

@@ -32,9 +32,9 @@
       "sha256": "e057b01746220c8ed9c929f3ff49ea4c8fa5cdc2aba95dc38af34d04f8ec27fe"
     },
     "backend/internal/contracts/openapi.json": {
-      "reason": "Pinned dependency contract export; routes, schemas, and scope identifiers remain byte-compatible.",
+      "reason": "Pinned dependency contract export, including documentation for the legacy injected short UUID header.",
       "count": 1,
-      "sha256": "a7e49045f3940e26c2b04e1718962fa13420129a315c3e5564ad7fe9374e8681"
+      "sha256": "541d7d8737a87df96b53634db99f32be7d70ad0e40760316739377fbd1a9c9b1"
     },
     "backend/internal/contracts/registry.go": {
       "reason": "Pinned dependency contract export; routes, schemas, and scope identifiers remain byte-compatible.",

@@ -426,7 +426,7 @@ func GenerateClash(hosts []*Resolved, template *ojson.Object) (string, error) {
 	var proxies []any
 	var remarks []string
 	for _, host := range hosts {
-		if contains(host.Meta.ExcludeFromSubscriptionTypes, "CLASH") || host.Transport == "hysteria" || host.Transport == "kcp" || host.Transport == "xhttp" || host.Protocol == "hysteria" || host.Protocol == "vless" {
+		if contains(host.Meta.ExcludeFromSubscriptionTypes, "CLASH") || host.Transport == "hysteria" || host.Transport == "kcp" || host.Transport == "xhttp" || host.Transport == "masque" || host.Protocol == "hysteria" || host.Protocol == "vless" {
 			continue
 		}
 		node := ojson.New("name", host.FinalRemark, "type", clashType(host.Protocol), "server", host.Address, "port", float64(host.Port), "network", clashNetwork(host), "udp", true)

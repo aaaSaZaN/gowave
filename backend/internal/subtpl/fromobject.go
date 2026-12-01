@@ -108,6 +108,8 @@ func resolvedFromObject(o *ojson.Object) *Resolved {
 		r.KCP = &KCPOptions{ClientMtu: t("clientMtu"), ClientTti: t("clientTti"), Congestion: t("congestion")}
 	case "hysteria":
 		r.Hysteria = &HysteriaOptions{Version: num(o, "transportOptions", "version"), Auth: asString(t("auth"))}
+	case "masque":
+		r.Masque = &MasqueOptions{Host: asStringPtr(t("host")), Path: asStringPtr(t("path")), User: asString(t("user")), Pass: asString(t("pass"))}
 	default:
 		r.TCP = &TCPOptions{}
 	}

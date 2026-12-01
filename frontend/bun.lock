@@ -9,7 +9,7 @@
         "@noble/curves": "2.4.0",
         "@noble/hashes": "2.4.0",
         "@noble/post-quantum": "0.7.1",
-        "@remnawave/backend-contract": "3.4.17",
+        "@remnawave/backend-contract": "3.4.21",
         "@remnawave/node-plugins": "0.9.0",
         "@remnawave/subscription-page-types": "0.7.0",
         "@simplewebauthn/browser": "14.0.0",
@@ -96,7 +96,7 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
-    "@remnawave/backend-contract": ["@remnawave/backend-contract@3.4.17", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-V7O1lpI7YHpTEvoyiWeVjQOLP99rgwxQEP3//fqwSPowFT8nyIqfZebEgagmtKbGId+eGzUQjwDwK3aWP1k6dw=="],
+    "@remnawave/backend-contract": ["@remnawave/backend-contract@3.4.21", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-VQ5lHB/ElYe48IBz1keGLE6VEgJ1V/s2iBd1eOZ2f0JG1kzS3nFYavMWz/JK3nX2u0mffVoFIC5uYGxQzcDJmQ=="],
 
     "@remnawave/node-plugins": ["@remnawave/node-plugins@0.9.0", "", { "dependencies": { "zod": "4.6.7" } }, "sha512-5PCBogmB9dXlPjM6aj0deeyrZN3nd5M299mNNLMmhSABbFU1aRyCLFu8hCc9rqvrR1KsltXAjuE5o5Gf18LqqA=="],
 

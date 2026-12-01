@@ -119,10 +119,11 @@ type Resolved struct {
 	ServerDescription *string
 	XrayJSONTemplate  any
 	Mapper            *ojson.Object
+	matchedRuleName   string
 
 	Meta Metadata
 
-	Protocol string // vless | trojan | shadowsocks | hysteria
+	Protocol string // vless | trojan | shadowsocks | hysteria | masque
 	// VLESS
 	ID         string
 	Encryption string
@@ -139,7 +140,7 @@ type Resolved struct {
 	TLS      *TLSOptions
 	Reality  *RealityOptions
 
-	Transport string // tcp | xhttp | ws | httpupgrade | grpc | kcp | hysteria
+	Transport string // tcp | xhttp | ws | httpupgrade | grpc | kcp | hysteria | masque
 	TCP       *TCPOptions
 	XHTTP     *XHTTPOptions
 	WS        *WSOptions
@@ -147,6 +148,7 @@ type Resolved struct {
 	GRPC      *GRPCOptions
 	KCP       *KCPOptions
 	Hysteria  *HysteriaOptions
+	Masque    *MasqueOptions
 }
 
 // Metadata is IProxyEntryMetadata.
@@ -220,6 +222,13 @@ type HysteriaOptions struct {
 	Auth    string
 }
 
+type MasqueOptions struct {
+	Host *string
+	Path *string
+	User string
+	Pass string
+}
+
 func str(p *string) any {
 	if p == nil {
 		return nil
@@ -291,6 +300,8 @@ func (r *Resolved) Object() *ojson.Object {
 		o.Set("protocolOptions", ojson.New("method", r.Method, "password", r.Password, "uot", r.UoT, "uotVersion", r.UoTVersion))
 	case "hysteria":
 		o.Set("protocolOptions", ojson.New("version", r.Version))
+	case "masque":
+		o.Set("protocolOptions", ojson.New())
 	}
 	o.Set("security", r.Security)
 	switch r.Security {
@@ -341,6 +352,9 @@ func (r *Resolved) Object() *ojson.Object {
 	case "hysteria":
 		t := r.Hysteria
 		o.Set("transportOptions", ojson.New("version", t.Version, "auth", t.Auth))
+	case "masque":
+		t := r.Masque
+		o.Set("transportOptions", ojson.New("host", str(t.Host), "path", str(t.Path), "user", t.User, "pass", t.Pass))
 	}
 	return o
 }

@@ -60,7 +60,7 @@ func xrayMeta(host *Resolved, isExtendedClient bool) any {
 
 func buildXrayOutbound(host *Resolved, tag string) any {
 	outbound := ojson.New("tag", tag, "protocol", host.Protocol, "settings", xrayProtocolSettings(host), "streamSettings", xrayStreamSettings(host))
-	if host.Mux != nil {
+	if host.Mux != nil && host.Protocol != "masque" {
 		mux := ojson.New()
 		for _, key := range host.Mux.Keys() {
 			if key != "smux" {
@@ -89,6 +89,8 @@ func xrayProtocolSettings(host *Resolved) *ojson.Object {
 		return ojson.New("servers", []any{ojson.New("address", host.Address, "port", port, "password", host.Password)})
 	case "hysteria":
 		return ojson.New("address", host.Address, "port", port, "version", 2.0)
+	case "masque":
+		return ojson.New("address", host.Address, "port", port)
 	case "shadowsocks":
 		return ojson.New("servers", []any{ojson.New("address", host.Address, "port", port, "password", host.Password, "method", host.Method, "uot", host.UoT, "UoTVersion", host.UoTVersion)})
 	}
@@ -136,6 +138,15 @@ func xrayStreamSettings(host *Resolved) *ojson.Object {
 		stream.Set("kcpSettings", ojson.New("mtu", host.KCP.ClientMtu, "tti", host.KCP.ClientTti, "congestion", host.KCP.Congestion))
 	case "hysteria":
 		stream.Set("hysteriaSettings", ojson.New("version", 2.0, "auth", host.Hysteria.Auth))
+	case "masque":
+		options := ojson.New()
+		if host.Masque.Host != nil && *host.Masque.Host != "" {
+			options.Set("host", *host.Masque.Host)
+		}
+		if host.Masque.Path != nil && *host.Masque.Path != "" {
+			options.Set("path", *host.Masque.Path)
+		}
+		stream.Set("masqueSettings", options.Set("user", host.Masque.User).Set("pass", host.Masque.Pass))
 	}
 	switch host.Security {
 	case "tls":

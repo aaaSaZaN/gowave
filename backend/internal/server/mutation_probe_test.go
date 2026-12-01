@@ -90,6 +90,21 @@ func TestContractMutationProbe(t *testing.T) {
 		step("PATCH", "/api/subscription-settings", map[string]interface{}{"uuid": settingsUUID, "responseRules": rules})
 		step("POST", "/api/system/testers/srr-matcher", map[string]interface{}{"responseRules": rules})
 	}
+	rules := json.RawMessage(`{"version":"1","rules":[{
+		"name":"nested conditions","enabled":true,"operator":"AND","responseType":"XRAY_JSON",
+		"conditions":[{"operator":"OR","conditions":[
+			{"headerName":"user-agent","operator":"STARTS_WITH","value":["missing","Go-http-client"]},
+			{"headerName":"x-probe-version","operator":"VERSION_GTE","value":"1.2","versionPattern":"App/([0-9.]+)"}
+		]},{"headerName":"x-missing","operator":"NOT_EXISTS"}],
+		"responseModifications":{"subscriptionTemplateByExternalSquad":[
+			{"externalSquads":["11111111-1111-4111-8111-111111111111"],"template":"Squad template"}
+		]}
+	}]}`)
+	step("PATCH", "/api/subscription-settings", map[string]interface{}{"uuid": settingsUUID, "responseRules": rules})
+	result := step("POST", "/api/system/testers/srr-matcher", map[string]interface{}{"responseRules": rules})
+	if !strings.Contains(string(result), `"matched":true`) {
+		t.Fatalf("nested response rule did not match: %s", result)
+	}
 
 	var config interface{}
 	_ = json.Unmarshal([]byte(probeXrayConfig), &config)

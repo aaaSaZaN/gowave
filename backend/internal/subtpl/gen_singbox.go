@@ -21,7 +21,7 @@ var (
 func GenerateSingbox(hosts []*Resolved, template *ojson.Object) string {
 	var outbounds []any
 	for _, host := range hosts {
-		if contains(host.Meta.ExcludeFromSubscriptionTypes, "SINGBOX") || host.Transport == "kcp" || host.Transport == "xhttp" {
+		if contains(host.Meta.ExcludeFromSubscriptionTypes, "SINGBOX") || host.Transport == "kcp" || host.Transport == "xhttp" || host.Transport == "masque" {
 			continue
 		}
 		if outbound := singboxOutbound(host); outbound != nil {

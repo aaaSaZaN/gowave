@@ -183,6 +183,50 @@ func TestResponseRulesFollowUpstream(t *testing.T) {
 	}
 }
 
+func TestResponseRuleTemplateByExternalSquad(t *testing.T) {
+	db, user := subscriptionDB(t)
+	squad := "55555555-5555-4555-8555-555555555555"
+	mustCreate(t, db, &database.ExternalSquad{UUID: squad, Name: "External"})
+	if err := db.Model(user).Update("external_squad_uuid", squad).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"First", "Second", "Rule fallback", "Squad fallback"} {
+		template := &database.SubscriptionTemplate{
+			UUID: fmt.Sprintf("66666666-6666-4666-8666-%012d", i),
+			Name: name, TemplateType: "XRAY_JSON",
+			TemplateJson: fmt.Sprintf(`{"testTemplate":%q,"outbounds":[]}`, name),
+		}
+		mustCreate(t, db, template)
+		if name == "Squad fallback" {
+			mustCreate(t, db, &database.ExternalSquadTemplate{
+				ExternalSquadUUID: squad, TemplateType: template.TemplateType, TemplateUUID: template.UUID,
+			})
+		}
+	}
+	for _, tt := range []struct {
+		assigned string
+		fallback string
+		want     string
+	}{
+		{squad, "Rule fallback", "First"},
+		{"77777777-7777-4777-8777-777777777777", "Rule fallback", "Rule fallback"},
+		{"77777777-7777-4777-8777-777777777777", "", "Squad fallback"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			rules := fmt.Sprintf(`{"version":"1","rules":[{"name":"Squads","enabled":true,"operator":"AND","conditions":[],"responseType":"XRAY_JSON",
+				"responseModifications":{"subscriptionTemplate":%q,"subscriptionTemplateByExternalSquad":[
+					{"externalSquads":[%q],"template":"First"},
+					{"externalSquads":[%q],"template":"Second"}
+				]}}]}`, tt.fallback, tt.assigned, tt.assigned)
+			setSettings(t, db, map[string]interface{}{"response_rules": rules})
+			result := get(subscriptionRouter(db), "/api/sub/"+user.ShortUUID, curl)
+			if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), fmt.Sprintf(`"testTemplate":%q`, tt.want)) {
+				t.Fatalf("want template %q, got %d %s", tt.want, result.Code, result.Body.String())
+			}
+		})
+	}
+}
+
 func TestBaseSubscriptionHeadersAndBody(t *testing.T) {
 	db, user := subscriptionDB(t)
 	router := subscriptionRouter(db)
