@@ -127,4 +127,19 @@
         color: var(--mantine-color-text);
         opacity: 0.5;
     }
+
+    @media (max-width: 48em) {
+        ol {
+            min-height: 0;
+        }
+
+        .empty {
+            min-height: 100px;
+        }
+
+        .empty-symbol :global(svg) {
+            width: 20px;
+            height: 20px;
+        }
+    }
 </style>

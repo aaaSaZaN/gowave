@@ -317,8 +317,8 @@
     }
 
     :global(.action-icon.hide-zero-values-toggle.tinted) {
-        border-color: transparent;
-        background: var(--mantine-color-indigo-light);
+        --action-custom-border: transparent;
+        --action-custom-background: var(--mantine-color-indigo-light);
     }
 
     @container (min-width: 26rem) {

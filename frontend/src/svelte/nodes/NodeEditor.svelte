@@ -907,7 +907,9 @@
             order: 5;
         }
         .single .footer {
+            gap: var(--mantine-spacing-xs);
             flex-wrap: wrap;
+            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
         }
         .single .footer > :global(*) {
             flex: 1 1 auto;

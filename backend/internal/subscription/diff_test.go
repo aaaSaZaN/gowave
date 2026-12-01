@@ -18,7 +18,7 @@ import (
 	"gowave/internal/testdb"
 )
 
-// testdata/http.json.gz comes from scripts/subscription-diff/run-upstream-http.mjs:
+// testdata/http.json.gz comes from scripts/subscription-diff/run-upstream-http.ts:
 // upstream 3.4.5's middleware, controller and service answering each
 // scenario on Express 5.
 type httpFixture struct {

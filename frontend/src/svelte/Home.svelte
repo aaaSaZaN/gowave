@@ -285,6 +285,23 @@
         gap: var(--mantine-spacing-xs);
     }
 
+    @media (max-width: 40em) {
+        .metrics {
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+        }
+    }
+
+    @media (max-width: 48em) {
+        .home {
+            gap: 12px;
+        }
+
+        h2 {
+            margin: 0 0 6px;
+            font-size: var(--mantine-font-size-md);
+        }
+    }
+
     @media (min-width: 40em) {
         .metrics {
             grid-template-columns: repeat(2, minmax(0, 1fr));

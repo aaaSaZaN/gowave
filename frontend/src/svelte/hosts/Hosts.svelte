@@ -21,6 +21,8 @@
     import RouteLoading from '../RouteLoading.svelte'
     import { p } from '../router'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import DataTable from '../ui/DataTable.svelte'
     import EmptyState from '../ui/EmptyState.svelte'
@@ -34,6 +36,7 @@
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import SelectionToolbar from '../ui/SelectionToolbar.svelte'
     import TableFilter from '../ui/TableFilter.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { type EntityViewMode, readHostView, writeHostView } from '../view-preferences'
@@ -178,7 +181,7 @@
         })
     })
     let reorderable = $derived(!sort && !tag && !hasFilters)
-    let rowHeight = $derived(mode === 'table' ? 50 : compact ? 202 : 88)
+    let rowHeight = $derived(mode === 'table' ? 50 : compact ? 176 : 88)
     let range = $derived.by(() => {
         if (mode === 'table')
             return fixedVirtualWindow(filtered.length, rowHeight, scrollTop, height)
@@ -545,14 +548,17 @@
 
 <main class="hosts-page">
     <PageHeader title={t('constants.hosts')} icon="TbListCheck">
-        <ActionIcon
-            icon="TbQuestionMark"
-            tone="lime"
-            label={t('help-action-icon.shared.help-article')}
-            onclick={() => (helpOpen = true)}
-        />
+        {#if !compact}
+            <ActionIcon
+                icon="TbQuestionMark"
+                tone="lime"
+                label={t('help-action-icon.shared.help-article')}
+                onclick={() => (helpOpen = true)}
+            />
+        {/if}
         <EntitySpotlight
             icon="TbListCheck"
+            {compact}
             items={ordered.map((host) => ({
                 id: host.uuid,
                 name: host.remark,
@@ -564,30 +570,59 @@
                 select: () => (editing = host.uuid)
             }))}
         />
-        {#if mode === 'table'}
+        {#if compact}
+            <ActionMenu label={t('common.action.more-actions')} size={44} hover={false} width={256}>
+                <ActionMenuItem
+                    icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
+                    onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
+                    >{t('common.action.view')}</ActionMenuItem
+                >
+                {#if mode === 'table'}
+                    <ActionMenuItem
+                        icon="TbAdjustmentsHorizontal"
+                        onclick={() => (searchOpen = !searchOpen)}
+                    >
+                        {t('mobile-ui.filters')}
+                    </ActionMenuItem>
+                {/if}
+                <ActionMenuItem
+                    icon="TbRefresh"
+                    disabled={hosts.isFetching}
+                    onclick={() => void hosts.refetch()}
+                >
+                    {t('common.action.update')}
+                </ActionMenuItem>
+                <ActionMenuItem icon="TbQuestionMark" onclick={() => (helpOpen = true)}>
+                    {t('help-action-icon.shared.help-article')}
+                </ActionMenuItem>
+            </ActionMenu>
+        {:else}
+            {#if mode === 'table'}
+                <ActionIcon
+                    icon="TbAdjustmentsHorizontal"
+                    tone="gray"
+                    label="Column filters"
+                    aria-expanded={searchOpen}
+                    onclick={() => (searchOpen = !searchOpen)}
+                />
+            {/if}
             <ActionIcon
-                icon="TbAdjustmentsHorizontal"
+                icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
                 tone="gray"
-                label="Column filters"
-                aria-expanded={searchOpen}
-                onclick={() => (searchOpen = !searchOpen)}
+                label="Toggle view mode"
+                onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
+            />
+            <ActionIcon
+                icon="TbRefresh"
+                tone="cyan"
+                label={t('common.action.update')}
+                pending={hosts.isFetching}
+                onclick={() => void hosts.refetch()}
             />
         {/if}
         <ActionIcon
-            icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
-            tone="gray"
-            label="Toggle view mode"
-            onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
-        />
-        <ActionIcon
-            icon="TbRefresh"
-            tone="cyan"
-            label={t('common.action.update')}
-            pending={hosts.isFetching}
-            onclick={() => void hosts.refetch()}
-        />
-        <ActionIcon
             icon="TbPlus"
+            size={compact ? 44 : 42}
             tone="teal"
             label={t('common.action.create')}
             onclick={() => (editing = '')}
@@ -600,6 +635,42 @@
         <p role="alert">{hosts.error.message}</p>
     {:else}
         <EntityTagBar items={ordered} active={tag} select={tagsChanged} />
+        {#if selected.length && compact}
+            <section class="mobile-host-selection" aria-label={t('common.action.bulk-edit')}>
+                <SelectionToolbar count={selected.length} clear={() => selection.clear()}>
+                    <ActionMenuItem icon="TbSelectAll" onclick={selectAll}
+                        >{t('common.action.select-all')}</ActionMenuItem
+                    >
+                    {#if reorderable}
+                        {#each moveActions as { mode, icon, label } (mode)}
+                            <ActionMenuItem
+                                {icon}
+                                disabled={update.isPending}
+                                onclick={() => move(mode)}
+                            >
+                                {label}
+                            </ActionMenuItem>
+                        {/each}
+                    {/if}
+                    <ActionMenuItem
+                        icon="TbCategoryPlus"
+                        disabled={update.isPending}
+                        onclick={openBulkEdit}
+                    >
+                        {t('common.action.update')}
+                    </ActionMenuItem>
+                    {#each ['enable', 'disable', 'clone', 'delete'] as const as action (action)}
+                        <ActionMenuItem
+                            icon={actionStyles[action].icon}
+                            data-tone={action === 'delete' ? 'red' : undefined}
+                            disabled={update.isPending}
+                            onclick={() => apply(action, selected)}
+                            >{t(actionLabels[action])}</ActionMenuItem
+                        >
+                    {/each}
+                </SelectionToolbar>
+            </section>
+        {/if}
         {#if update.error}
             <p role="alert">{update.error.message}</p>
         {/if}
@@ -953,7 +1024,7 @@
         <HostDialog uuid={editing || undefined} close={() => (editing = null)} />
     {/if}
 
-    {#if selected.length}
+    {#if selected.length && !compact}
         <section class="selection-panel" aria-label={t('common.action.bulk-edit')}>
             <div class="selection-actions">
                 <div class="selection-heading">
@@ -1401,7 +1472,7 @@
 
         .host-card {
             display: block;
-            padding: var(--mantine-spacing-md);
+            padding: 10px;
             margin-block-end: var(--mantine-spacing-sm);
             border-radius: var(--mantine-radius-lg);
         }
@@ -1415,7 +1486,7 @@
             color: var(--mantine-color-dimmed);
         }
         .summary {
-            margin-block-start: var(--mantine-spacing-sm);
+            margin-block-start: 6px;
             gap: var(--mantine-spacing-xs);
         }
         .host-link {
@@ -1427,7 +1498,7 @@
             max-width: 100%;
             margin-block-end: 2px;
             color: var(--mantine-color-bright);
-            font-size: var(--mantine-font-size-lg);
+            font-size: var(--mantine-font-size-md);
             line-height: 1.3;
         }
         .host-address {
@@ -1437,8 +1508,8 @@
         }
         .host-status {
             position: absolute;
-            top: 16px;
-            inset-inline-end: 16px;
+            top: 10px;
+            inset-inline-end: 10px;
             width: 34px;
             height: 34px;
         }
@@ -1447,7 +1518,7 @@
         }
         .host-badges {
             flex-wrap: wrap;
-            row-gap: var(--mantine-spacing-xs);
+            row-gap: 4px;
         }
         .host-profile {
             flex-basis: 100%;

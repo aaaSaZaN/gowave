@@ -14,7 +14,7 @@
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
-    import { flag } from './analytics'
+    import { activeNodeUsers, flag, liveNodeSystem } from './analytics'
     import { type Node, trafficSummaryQuery } from './queries'
 
     let {
@@ -96,15 +96,17 @@
     let trafficTone = $derived(
         !limit ? 'teal' : percentage > 95 ? 'red' : percentage > 80 ? 'yellow' : 'teal'
     )
+    let activeSystem = $derived(liveNodeSystem(node))
+    let activeUsers = $derived(activeNodeUsers(node))
     let memory = $derived(
-        node.system?.info.memoryTotal
-            ? Math.round((node.system.stats.memoryUsed * 100) / node.system.info.memoryTotal)
+        activeSystem?.info.memoryTotal
+            ? Math.round((activeSystem.stats.memoryUsed * 100) / activeSystem.info.memoryTotal)
             : undefined
     )
     let memoryTone = $derived((memory ?? 0) > 90 ? 'red' : (memory ?? 0) > 70 ? 'yellow' : 'teal')
-    let cpus = $derived(Math.max(1, node.system?.info.cpus ?? 1))
-    let loadAvg = $derived(node.system?.stats.loadAvg)
-    let network = $derived(node.system?.stats.interface)
+    let cpus = $derived(Math.max(1, activeSystem?.info.cpus ?? 1))
+    let loadAvg = $derived(activeSystem?.stats.loadAvg)
+    let network = $derived(activeSystem?.stats.interface)
     let rx = $derived(
         network ? prettySiRealtimeBytesUtil(network.rxBytesPerSec, true, true) || '0 B/s' : '—'
     )
@@ -225,10 +227,10 @@
                     </span>
                     <span
                         class="users"
-                        class:with-users={node.usersOnline > 0}
+                        class:with-users={activeUsers > 0}
                         title={locale.t('nodes-quick-stats.widget.users-online')}
                     >
-                        <Icon name="PiUsersDuotone" size={14} />{node.usersOnline}
+                        <Icon name="PiUsersDuotone" size={14} />{activeUsers}
                     </span>
                 {/if}
                 <a
@@ -728,14 +730,18 @@
     .mobile-provider {
         min-height: 26px;
     }
+    .mobile-provider:empty {
+        display: none;
+    }
     .mobile .traffic {
         gap: var(--mantine-spacing-xs);
     }
     .mobile .meter {
         height: 3px;
     }
-    .mobile .uptime {
-        font-size: var(--mantine-font-size-xs);
+    .mobile .uptime,
+    .mobile .vitals {
+        font-size: var(--gw-mobile-caption);
     }
     .mobile .vitals :global(.memory-trigger) {
         max-width: 160px;

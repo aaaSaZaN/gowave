@@ -22,10 +22,28 @@ test('updating a dashboard preference retains unrelated flags and the Zustand ve
         state: {
             disclaimerAccepted: false,
             mobileWarningClosed: true,
-            srrAdvancedModalClosed: true
+            srrAdvancedModalClosed: true,
+            telegramBannerDismissed: false
         }
     })
     assert.equal(readMiscPreferences(storage).srrAdvancedModalClosed, true)
+})
+
+test('the Telegram banner shows for existing browsers and stays dismissed once saved', () => {
+    let raw = JSON.stringify({ version: 3, state: { disclaimerAccepted: true } })
+    const storage = {
+        getItem: () => raw,
+        setItem(_key: string, value: string) {
+            raw = value
+        }
+    }
+
+    assert.equal(readMiscPreferences(storage).telegramBannerDismissed, false)
+    writeMiscPreferences(storage, { telegramBannerDismissed: true })
+    writeMiscPreferences(storage, { mobileWarningClosed: true })
+    const preferences = readMiscPreferences(storage)
+    assert.equal(preferences.telegramBannerDismissed, true)
+    assert.equal(preferences.disclaimerAccepted, true)
 })
 
 test('obsolete or malformed values do not skip the Response Rules warning', () => {

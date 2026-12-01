@@ -7,18 +7,20 @@
     import { languages } from '../../app/i18n/languages'
     import { locale } from '../i18n.svelte'
     import { theme } from '../theme.svelte'
+    import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import Button from '../ui/Button.svelte'
     import Icon from '../ui/Icon.svelte'
+    import Overlay from '../ui/Overlay.svelte'
 
     let {
         mobile = false,
-        footer = false,
         version,
         updateAvailable,
         showRecap,
         showBuild
     }: {
         mobile?: boolean
-        footer?: boolean
         version: string
         updateAvailable: boolean
         showRecap: () => void
@@ -65,11 +67,12 @@
         },
         initialData: cached?.count,
         initialDataUpdatedAt: cached?.updatedAt ?? 0,
-        enabled: !mobile || footer,
+        enabled: !mobile,
         staleTime: 86_400_000,
         retry: false
     }))
 
+    let mobileLanguageOpen = $state(false)
     let languageOpen = $state(false)
     let languageTrigger = $state<HTMLButtonElement>()
     let languageMenu = $state<HTMLDivElement>()
@@ -106,6 +109,7 @@
     }
 
     function changeLanguage(language: string): void {
+        mobileLanguageOpen = false
         languageOpen = false
         languageTrigger?.focus()
         languageError = ''
@@ -116,8 +120,65 @@
     }
 </script>
 
-<div class="header-controls" class:mobile class:footer>
-    {#if !footer}
+{#if mobile}
+    <ActionMenu
+        label={locale.t('common.action.more-actions')}
+        size={44}
+        hover={false}
+        width={240}
+        {...updateAvailable ? { tone: 'cyan' } : {}}
+    >
+        <ActionMenuItem icon="TbInfoCircle" disabled={!version} onclick={showBuild}>
+            Gowave {version}
+        </ActionMenuItem>
+        <ActionMenuItem icon={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} onclick={theme.toggle}>
+            {locale.t('header-controls.theme')}
+        </ActionMenuItem>
+        <ActionMenuItem icon="TbLanguage" onclick={() => (mobileLanguageOpen = true)}>
+            {locale.t('header-controls.language')}
+        </ActionMenuItem>
+        <a role="menuitem" tabindex="-1" href={github} target="_blank" rel="noopener noreferrer">
+            <Icon name="TbBrandGithub" size={18} />
+            GitHub
+        </a>
+        <a
+            role="menuitem"
+            tabindex="-1"
+            href={__TELEGRAM_CHAT_URL__}
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            <Icon name="TbBrandTelegram" size={18} />
+            Telegram
+        </a>
+        <ActionMenuItem icon="PiSignOut" onclick={() => logoutEvents.emit()}>
+            {locale.t('header-controls.sign-out')}
+        </ActionMenuItem>
+    </ActionMenu>
+    {#if mobileLanguageOpen}
+        <Overlay
+            title={locale.t('header-controls.language')}
+            icon="TbLanguage"
+            width={360}
+            fullscreenOnMobile={false}
+            close={() => (mobileLanguageOpen = false)}
+        >
+            <div class="mobile-languages">
+                {#each languages as language (language.value)}
+                    <Button
+                        block
+                        size="md"
+                        aria-pressed={locale.language === language.value}
+                        onclick={() => changeLanguage(language.value)}
+                    >
+                        {language.emoji} {language.label}
+                    </Button>
+                {/each}
+            </div>
+        </Overlay>
+    {/if}
+{:else}
+    <div class="header-controls">
         <button
             type="button"
             class="header-control version"
@@ -131,8 +192,6 @@
                 <img src={logo} alt="" width="20" height="20"><span>{version}</span>
             {/if}
         </button>
-    {/if}
-    {#if !mobile || footer}
         <a
             class="header-control github"
             href={github}
@@ -150,17 +209,15 @@
                 <span class="stars"><Icon name="TbStar" size={16} color="gold" />{stars.data}</span>
             {/if}
         </a>
-    {/if}
-    <a
-        class="header-control"
-        href={__TELEGRAM_CHAT_URL__}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Telegram"
-        title="Telegram"
-        ><Icon name="TbBrandTelegram" size={22} /></a
-    >
-    {#if !mobile}
+        <a
+            class="header-control"
+            href={__TELEGRAM_CHAT_URL__}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Telegram"
+            title="Telegram"
+            ><Icon name="TbBrandTelegram" size={22} /></a
+        >
         <button
             type="button"
             class="header-control"
@@ -170,17 +227,15 @@
         >
             <Icon name="TbSparkles" size={22} />
         </button>
-    {/if}
-    <button
-        type="button"
-        class="header-control"
-        aria-label={`Switch to ${nextTheme} theme`}
-        title={`Switch to ${nextTheme} theme`}
-        onclick={theme.toggle}
-    >
-        <Icon name={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} size={22} />
-    </button>
-    {#if !footer}
+        <button
+            type="button"
+            class="header-control"
+            aria-label={`Switch to ${nextTheme} theme`}
+            title={`Switch to ${nextTheme} theme`}
+            onclick={theme.toggle}
+        >
+            <Icon name={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} size={22} />
+        </button>
         <div
             class="language"
             role="presentation"
@@ -237,8 +292,8 @@
         >
             <Icon name="PiSignOut" size={22} />
         </button>
-    {/if}
-</div>
+    </div>
+{/if}
 {#if languageError}
     <p role="alert">{languageError}</p>
 {/if}
@@ -251,12 +306,10 @@
         gap: var(--mantine-spacing-xs);
     }
 
-    .header-controls.mobile:not(.footer) {
-        gap: var(--mantine-spacing-md);
-    }
-
-    .footer {
-        justify-content: center;
+    .mobile-languages {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--mantine-spacing-xs);
     }
 
     .header-control {
@@ -414,11 +467,5 @@
 
     .language-menu button:hover {
         background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
-    }
-
-    @media (max-width: 25rem) {
-        .header-controls.mobile:not(.footer) {
-            gap: var(--mantine-spacing-xs);
-        }
     }
 </style>

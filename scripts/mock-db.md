@@ -15,8 +15,8 @@ with fresh fixtures. Other databases and existing `.env` files are untouched.
 To generate the database without starting dev, run from the repository root:
 
 ```sh
-bun scripts/mock-db.mjs
-bun scripts/mock-db.mjs --recreate
+bun scripts/mock-db.ts
+bun scripts/mock-db.ts --recreate
 ```
 
 The script requires Bun, Go and installed frontend dependencies when serving.

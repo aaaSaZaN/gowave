@@ -1,4 +1,10 @@
 {
+  "telegram-banner": {
+    "title": "Gowave в Telegram",
+    "description": "Анонсы релизов и важные обновления проекта.",
+    "open": "Открыть канал",
+    "dismiss": "Больше не показывать"
+  },
   "constants": {
     "home": "Главная",
     "hosts": "Хосты",
@@ -26,6 +32,17 @@
     "tb-reports": "Отчёты Torrent Blocker",
     "sessions-explorer": "Обозреватель сессий",
     "http-stats": "Статистика HTTP"
+  },
+  "mobile-ui": {
+    "user-search": "Поиск по имени",
+    "filters": "Фильтры",
+    "list": "Список",
+    "full-table": "Полная таблица"
+  },
+  "header-controls": {
+    "theme": "Тема",
+    "language": "Язык",
+    "sign-out": "Выйти"
   },
   "common": {
     "action": {

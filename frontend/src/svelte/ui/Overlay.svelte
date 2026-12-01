@@ -226,6 +226,19 @@
         padding: var(--mantine-spacing-sm);
     }
     @media (max-width: 48em) {
+        .overlay-header {
+            gap: 6px;
+            padding-inline: var(--overlay-padding);
+        }
+
+        .panel-overlay.mobile-fullscreen .overlay-header {
+            padding-block-start: max(var(--overlay-padding), env(safe-area-inset-top, 0px));
+        }
+
+        .panel-overlay.mobile-fullscreen .drawer-body {
+            padding-block-end: max(var(--overlay-padding), env(safe-area-inset-bottom, 0px));
+        }
+
         .overlay-heading.with-inline-actions.wrap-actions {
             flex-wrap: wrap;
             row-gap: var(--mantine-spacing-md);

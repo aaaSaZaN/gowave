@@ -3,7 +3,6 @@
 declare const classes: {
     readonly appShellFadeIn: string
     readonly brandRow: string
-    readonly footerSection: string
     readonly header: string
     readonly logoSection: string
     readonly navRowDesktop: string

@@ -7,7 +7,7 @@ import (
 )
 
 // testdata/crypto-vectors.json comes from upstream's helpers
-// (scripts/subscription-diff/crypto-vectors.mjs).
+// (scripts/subscription-diff/crypto-vectors.ts).
 func TestKeyDerivationMatchesUpstream(t *testing.T) {
 	data, err := os.ReadFile("testdata/crypto-vectors.json")
 	if err != nil {

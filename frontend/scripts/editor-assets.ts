@@ -3,20 +3,21 @@
 // editor schemas, and precompresses the built dashboard so the 60 MB runtime is
 // sent as ~12 MB of gzip. The server only serves these files.
 //
-//   bun scripts/editor-assets.cjs download [dir]   (default: public/assets)
-//   bun scripts/editor-assets.cjs compress [dir]   (default: dist)
+//   bun scripts/editor-assets.ts download [dir]   (default: public/assets)
+//   bun scripts/editor-assets.ts compress [dir]   (default: dist)
 //
 // Downloads are pinned by SHA-256 because wasm_exec.js runs in the dashboard
 // origin. To update, download the new files, review them, and replace the hashes.
 
-const crypto = require('node:crypto')
-const fs = require('node:fs')
-const path = require('node:path')
-const zlib = require('node:zlib')
+import { createHash } from 'node:crypto'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { constants, gzipSync } from 'node:zlib'
 
-const BASE_URL = process.env.EDITOR_ASSETS_URL || 'https://remnawave.github.io/xray-monaco-editor'
+const BASE_URL =
+    process.env['EDITOR_ASSETS_URL'] || 'https://remnawave.github.io/xray-monaco-editor'
 
-const FILES = {
+const FILES: Record<string, { sha256: string; url?: string }> = {
     'main.wasm': {
         sha256: 'ef9f3d3bd566daeae2687d26302b21c1db8d56261839e91dc8b7744339a93e70'
     },
@@ -45,15 +46,15 @@ const COMPRESSIBLE = new Set(['.css', '.js', '.json', '.svg', '.wasm'])
 const COMPRESSED_ONLY = new Set(['.wasm'])
 const MIN_SIZE = 1024
 
-const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex')
+const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
 // The asset host occasionally answers 5xx; retry those and network errors so a
 // transient outage does not fail release and Docker builds.
 const ATTEMPTS = 5
 
-async function fetchAsset(name, url = `${BASE_URL}/${name}`) {
+async function fetchAsset(name: string, url = `${BASE_URL}/${name}`) {
     for (let attempt = 1; ; attempt++) {
-        let failure
+        let failure: Error | undefined
         try {
             const response = await fetch(url)
             if (response.ok) {
@@ -62,8 +63,10 @@ async function fetchAsset(name, url = `${BASE_URL}/${name}`) {
             failure = new Error(`${name}: HTTP ${response.status}`)
             if (response.status < 500 && response.status !== 429) throw failure
         } catch (error) {
-            if (error === failure) throw error
-            failure = new Error(`${name}: ${error.message}`)
+            if (failure && error === failure) throw failure
+            failure = new Error(
+                `${name}: ${error instanceof Error ? error.message : String(error)}`
+            )
         }
 
         if (attempt >= ATTEMPTS) throw failure
@@ -76,7 +79,7 @@ async function fetchAsset(name, url = `${BASE_URL}/${name}`) {
     }
 }
 
-async function download(dir) {
+async function download(dir: string) {
     fs.mkdirSync(dir, { recursive: true })
 
     for (const [name, { sha256: expected, url }] of Object.entries(FILES)) {
@@ -99,14 +102,14 @@ async function download(dir) {
     }
 }
 
-function walk(dir) {
+function walk(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name)
         return entry.isDirectory() ? walk(full) : [full]
     })
 }
 
-function compress(dir) {
+function compress(dir: string) {
     let saved = 0
 
     for (const file of walk(dir)) {
@@ -116,7 +119,7 @@ function compress(dir) {
         const data = fs.readFileSync(file)
         if (data.length < MIN_SIZE) continue
 
-        const gz = zlib.gzipSync(data, { level: zlib.constants.Z_BEST_COMPRESSION })
+        const gz = gzipSync(data, { level: constants.Z_BEST_COMPRESSION })
         if (gz.length >= data.length) continue
 
         const stat = fs.statSync(file)
@@ -136,13 +139,15 @@ function compress(dir) {
 const [command, dir] = process.argv.slice(2)
 
 if (command === 'download') {
-    download(dir || 'public/assets').catch((error) => {
-        console.error(error.message)
+    try {
+        await download(dir || 'public/assets')
+    } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error))
         process.exit(1)
-    })
+    }
 } else if (command === 'compress') {
     compress(dir || 'dist')
 } else {
-    console.error('usage: editor-assets.cjs download|compress [dir]')
+    console.error('usage: editor-assets.ts download|compress [dir]')
     process.exit(2)
 }

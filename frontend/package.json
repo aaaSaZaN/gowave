@@ -15,20 +15,20 @@
   "type": "module",
   "scripts": {
     "dev": "bun run --no-orphans --parallel dev:backend dev:frontend",
-    "dev:mock": "bun ../scripts/mock-db.mjs --serve",
+    "dev:mock": "bun ../scripts/mock-db.ts --serve",
     "dev:backend": "cd ../backend && go run ./cmd/server",
     "dev:frontend": "vite",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 3333 --strictPort",
-    "check": "biome check . --error-on-warnings && biome check --config-path=biome.json --vcs-enabled=false ../scripts/mock-db.mjs ../scripts/check-svelte-ui.mjs --error-on-warnings && bun ../scripts/check-svelte-ui.mjs",
-    "fix": "biome check --write . && biome check --config-path=biome.json --vcs-enabled=false --write ../scripts/mock-db.mjs",
-    "css:types": "bun scripts/css-types.mjs",
-    "typecheck": "bun scripts/css-types.mjs --check && svelte-check --tsgo --tsconfig tsconfig.json --fail-on-warnings && bun ./node_modules/@typescript/native/bin/tsc --project tsconfig.node.json",
+    "check": "biome check . --error-on-warnings && biome check --config-path=biome.json --vcs-enabled=false ../scripts --error-on-warnings && bun ../scripts/check-svelte-ui.ts",
+    "fix": "biome check --write . && biome check --config-path=biome.json --vcs-enabled=false --write ../scripts",
+    "css:types": "bun scripts/css-types.ts",
+    "typecheck": "bun scripts/css-types.ts --check && svelte-check --tsgo --tsconfig tsconfig.json --fail-on-warnings && bun ./node_modules/@typescript/native/bin/tsc --project tsconfig.node.json",
     "test": "bun test ./src",
-    "test:browser": "bun tests/run-browser.mjs",
-    "editor:download": "bun scripts/editor-assets.cjs download",
-    "editor:compress": "bun scripts/editor-assets.cjs compress",
-    "i18n:types": "bun scripts/translation-resources.mjs && biome format --write @types/resources.ts"
+    "test:browser": "bun tests/run-browser.ts",
+    "editor:download": "bun scripts/editor-assets.ts download",
+    "editor:compress": "bun scripts/editor-assets.ts compress",
+    "i18n:types": "bun scripts/translation-resources.ts && biome format --write @types/resources.ts"
   },
   "dependencies": {
     "@lottiefiles/dotlottie-web": "0.83.0",
@@ -60,6 +60,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@types/bun": "1.4.2",
     "@types/node": "26.6.6",
     "@typescript/native": "npm:typescript@7.0.2",
     "postcss": "8.5.32",

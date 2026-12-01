@@ -1,4 +1,10 @@
 {
+  "telegram-banner": {
+    "title": "Gowave on Telegram",
+    "description": "Release announcements and important project updates.",
+    "open": "Open channel",
+    "dismiss": "Don’t show again"
+  },
   "constants": {
     "home": "Home",
     "hosts": "Hosts",
@@ -26,6 +32,17 @@
     "tb-reports": "Torrent Blocker Reports",
     "sessions-explorer": "Sessions Explorer",
     "http-stats": "HTTP Stats"
+  },
+  "mobile-ui": {
+    "user-search": "Search by name",
+    "filters": "Filters",
+    "list": "List",
+    "full-table": "Full table"
+  },
+  "header-controls": {
+    "theme": "Theme",
+    "language": "Language",
+    "sign-out": "Sign out"
   },
   "common": {
     "action": {

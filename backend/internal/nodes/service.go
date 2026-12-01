@@ -105,7 +105,10 @@ func (s *Service) initMetricsFromDB() {
 			var hot NodeHotMetrics
 			if err := json.Unmarshal([]byte(data), &hot); err == nil {
 				var node database.Node
-				if err := s.db.Select("uuid").Where("id = ?", m.NodeID).First(&node).Error; err == nil && node.UUID != "" {
+				if err := s.db.Select("uuid", "is_connected", "is_disabled").Where("id = ?", m.NodeID).First(&node).Error; err == nil && node.UUID != "" {
+					if !node.IsConnected || node.IsDisabled {
+						clearLiveMetrics(&hot)
+					}
 					s.nodeMetrics[node.UUID] = &hot
 				}
 			}
@@ -185,6 +188,12 @@ func (s *Service) GetNodeMetrics(nodeUUID string) *NodeHotMetrics {
 	s.metricsMu.RLock()
 	defer s.metricsMu.RUnlock()
 	return cloneMetrics(s.nodeMetrics[nodeUUID])
+}
+
+func clearLiveMetrics(m *NodeHotMetrics) {
+	m.System = nil
+	m.XrayUptime = 0
+	m.OnlineUsers = 0
 }
 
 func cloneMetrics(m *NodeHotMetrics) *NodeHotMetrics {
@@ -330,8 +339,7 @@ func (s *Service) checkNodeHealth(ctx context.Context, node *database.Node) (boo
 	var toSave *NodeHotMetrics
 	s.UpdateNodeMetrics(node.UUID, func(m *NodeHotMetrics) {
 		if !alive {
-			m.XrayUptime = 0
-			m.OnlineUsers = 0
+			clearLiveMetrics(m)
 		}
 		// Versions rarely change; persisting them on every check would
 		// write one row per node every interval.
@@ -517,10 +525,7 @@ func (s *Service) startNode(ctx context.Context, node *database.Node, force, sha
 	s.db.Model(&database.Node{}).Where("uuid = ?", node.UUID).Updates(updates)
 
 	if !ok || err != nil {
-		s.UpdateNodeMetrics(node.UUID, func(m *NodeHotMetrics) {
-			m.XrayUptime = 0
-			m.OnlineUsers = 0
-		})
+		s.UpdateNodeMetrics(node.UUID, clearLiveMetrics)
 	}
 
 	if ok {
@@ -663,6 +668,13 @@ func (s *Service) pollNodeStats(ctx context.Context, node *database.Node) {
 		}
 	}
 	onlineUsers := activeCount
+
+	// Do not restore live metrics if a concurrent health check or disable
+	// action marked the node offline while the stats requests were in flight.
+	var current database.Node
+	if err := s.db.Select("is_connected", "is_disabled").Where("uuid = ?", node.UUID).First(&current).Error; err != nil || !current.IsConnected || current.IsDisabled {
+		return
+	}
 
 	s.UpdateNodeMetrics(node.UUID, func(m *NodeHotMetrics) {
 		if sysStats != nil {
@@ -1059,7 +1071,7 @@ func createNodeInboundLinks(tx *gorm.DB, nodeUUID, profileID string, inboundUUID
 
 // Delete removes a node, queues an Xray stop for the agent and notifies.
 func (s *Service) Delete(uuid string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var node database.Node
 		if err := tx.Where("uuid = ?", uuid).First(&node).Error; err != nil {
 			return err
@@ -1073,7 +1085,13 @@ func (s *Service) Delete(uuid string) error {
 			return err
 		}
 		return tx.Where("uuid = ?", uuid).Delete(&database.Node{}).Error
-	})
+	}); err != nil {
+		return err
+	}
+	s.metricsMu.Lock()
+	delete(s.nodeMetrics, uuid)
+	s.metricsMu.Unlock()
+	return nil
 }
 
 type InboundInfo struct {
@@ -1383,6 +1401,9 @@ func (s *Service) SetDisabled(nodeUUID string, disabled bool) (*database.Node, e
 	})
 	if err != nil {
 		return nil, err
+	}
+	if disabled {
+		s.UpdateNodeMetrics(nodeUUID, clearLiveMetrics)
 	}
 	return s.GetByUUID(nodeUUID)
 }

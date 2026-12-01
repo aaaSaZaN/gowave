@@ -10,6 +10,7 @@
     import HeaderControls from './shell/HeaderControls.svelte'
     import shell from './shell/layout.module.css'
     import Navigation from './shell/Navigation.svelte'
+    import TelegramBanner from './shell/TelegramBanner.svelte'
     import BuildInfo from './updates/BuildInfo.svelte'
     import { metadataQuery, updateCheckQuery } from './updates/queries'
 
@@ -66,11 +67,16 @@
                     aria-label="Navigation"
                     aria-controls="dashboard-sidebar"
                     aria-expanded={navOpen}
-                    style:--burger-size="var(--burger-size-md)"
+                    style:--burger-size={mobile.current
+                        ? 'var(--burger-size-sm)'
+                        : 'var(--burger-size-md)'}
                     onclick={toggleNavigation}
                 >
                     <span class="mantine-Burger-burger" data-opened={navOpen || undefined}></span>
                 </button>
+                {#if mobile.current}
+                    <Brand compact />
+                {/if}
             {:else}
                 <div class="brand-group">
                     <Brand />
@@ -127,18 +133,6 @@
             <div class={['sidebar-scroll', shell['scrollArea']]}>
                 <Navigation sidebar onSelect={() => (showMobileNav = false)} />
             </div>
-            {#if mobile.current}
-                <div class={['sidebar-footer', shell['footerSection']]}>
-                    <HeaderControls
-                        mobile
-                        footer
-                        version=""
-                        updateAvailable={false}
-                        showBuild={() => (showBuild = true)}
-                        showRecap={() => (showRecap = true)}
-                    />
-                </div>
-            {/if}
         </aside>
     {/if}
 
@@ -152,11 +146,14 @@
     {#if $navigationPending}
         <div class="navigation-loading"><RouteLoading compact /></div>
     {/if}
-    <div class="dashboard-content" aria-busy={Boolean($navigationPending)} bind:this={page}>
+    <div class="dashboard-content">
+        <TelegramBanner />
         <div
             class="route-content"
             class:pending={Boolean($navigationPending)}
+            aria-busy={Boolean($navigationPending)}
             inert={Boolean($navigationPending)}
+            bind:this={page}
         >
             {@render children()}
         </div>
@@ -209,7 +206,8 @@
     }
 
     .dashboard.mobile {
-        --page-inset: var(--mantine-spacing-md);
+        --header-height: calc(48px + env(safe-area-inset-top, 0px));
+        --page-inset: 12px;
     }
 
     .dashboard.wide {
@@ -233,6 +231,16 @@
             light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
         background: var(--mantine-color-dark-7);
         transition: inset-inline-start 0.5s ease-in-out;
+    }
+
+    .mobile .dashboard-header {
+        padding-block-start: env(safe-area-inset-top, 0px);
+    }
+
+    .mobile .dashboard-header :global(button.mantine-Burger-root) {
+        flex: none;
+        width: 44px;
+        height: 44px;
     }
 
     .sidebar .dashboard-header {
@@ -285,6 +293,10 @@
         transform: none;
     }
 
+    .mobile .dashboard-sidebar {
+        width: min(260px, calc(100vw - 24px));
+    }
+
     .sidebar-brand {
         display: flex;
         justify-content: center;
@@ -294,6 +306,8 @@
     .sidebar-burger {
         position: absolute;
         inset-inline-start: 0;
+        width: 40px;
+        height: 40px;
     }
 
     .sidebar-scroll {
@@ -305,11 +319,6 @@
 
     .mobile .sidebar-scroll {
         scrollbar-width: none;
-    }
-
-    .sidebar-footer {
-        padding-top: var(--mantine-spacing-md);
-        flex-shrink: 0;
     }
 
     @media (prefers-reduced-motion: reduce) {

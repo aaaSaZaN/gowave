@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { Database } from 'bun:sqlite'
+import { Database, type SQLQueryBindings } from 'bun:sqlite'
 import { execFileSync } from 'node:child_process'
 import { createHmac, randomBytes, randomUUID, scryptSync } from 'node:crypto'
 import {
@@ -26,7 +26,7 @@ const statePath = join(directory, 'stand.json')
 const executable = join(directory, 'gowave-server')
 const flags = new Set(process.argv.slice(2))
 
-function environment(secret, database = databasePath) {
+function environment(secret: string, database = databasePath) {
     return {
         PATH: process.env['PATH'],
         HOME: process.env['HOME'],
@@ -55,7 +55,7 @@ function lockStand() {
             process.kill(pid, 0)
             throw new Error('The mock stand is running; stop it before modifying its database.')
         } catch (error) {
-            if (error.code !== 'ESRCH') throw error
+            if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error
             rmSync(path)
         }
     }
@@ -67,12 +67,12 @@ function lockStand() {
     }
 }
 
-function seed(path, secret) {
+function seed(path: string, secret: string) {
     const database = new Database(path, { strict: true })
     const timestamp = (date = new Date()) =>
         date.toISOString().replace('T', ' ').replace('Z', '+00:00')
     const now = timestamp()
-    const insert = (table, values) => {
+    const insert = (table: string, values: Record<string, SQLQueryBindings>) => {
         const columns = Object.keys(values)
         return database
             .query(
@@ -187,7 +187,7 @@ function seed(path, secret) {
     }
 }
 
-function createDatabase(secret) {
+function createDatabase(secret: string) {
     const temporary = mkdtempSync(join(base, 'mock-seed-'))
     const nextDatabase = join(temporary, 'gowave.db')
     const runtime = join(temporary, 'run')
@@ -215,7 +215,7 @@ function createDatabase(secret) {
 
 async function requireFreePorts() {
     for (const port of [3000, 3333]) {
-        await new Promise((resolve, reject) => {
+        await new Promise<void>((resolve, reject) => {
             const probe = createServer()
             probe.once('error', () =>
                 reject(
@@ -224,17 +224,22 @@ async function requireFreePorts() {
                     )
                 )
             )
-            probe.listen(port, '127.0.0.1', () => probe.close(resolve))
+            probe.listen(port, '127.0.0.1', () =>
+                probe.close((error) => {
+                    if (error) reject(error)
+                    else resolve()
+                })
+            )
         })
     }
 }
 
-async function serve(secret) {
+async function serve(secret: string) {
     const runtime = join(directory, 'run')
     mkdirSync(runtime, { recursive: true, mode: 0o700 })
-    const children = []
+    const children: Bun.Subprocess<'inherit', 'inherit', 'inherit'>[] = []
     let interrupted = false
-    let timer
+    let timer: ReturnType<typeof setTimeout> | undefined
     const stop = () => {
         if (timer) return
         for (const child of children) if (child.exitCode === null) child.kill('SIGINT')
@@ -254,7 +259,7 @@ async function serve(secret) {
         stdin: 'inherit',
         stdout: 'inherit',
         stderr: 'inherit'
-    }
+    } as const
     try {
         children.push(Bun.spawn([executable], { ...options, cwd: runtime }))
         children.push(
@@ -285,7 +290,7 @@ async function main() {
     }
     if (flags.has('--help')) {
         console.log(
-            'Usage: bun scripts/mock-db.mjs [--recreate] [--serve]\nWithout --serve, only generate/reuse the mock database.'
+            'Usage: bun scripts/mock-db.ts [--recreate] [--serve]\nWithout --serve, only generate/reuse the mock database.'
         )
         return
     }
@@ -297,7 +302,7 @@ async function main() {
             if (existsSync(path) && lstatSync(path).isSymbolicLink())
                 throw new Error(`Refusing mock symlink: ${path}`)
         }
-        let state = null
+        let state: { version?: number; secret?: string } | null = null
         if (existsSync(statePath)) {
             try {
                 state = JSON.parse(readFileSync(statePath, 'utf8'))
@@ -306,14 +311,19 @@ async function main() {
                     throw new Error('Invalid mock marker; use --recreate.')
             }
         }
-        const validState = state?.version === 1 && /^[a-f0-9]{64}$/.test(state.secret)
+        const savedSecret =
+            state?.version === 1 &&
+            typeof state.secret === 'string' &&
+            /^[a-f0-9]{64}$/.test(state.secret)
+                ? state.secret
+                : undefined
         const generate = flags.has('--recreate') || !existsSync(databasePath)
-        if (existsSync(databasePath) && !validState && !flags.has('--recreate')) {
+        if (existsSync(databasePath) && !savedSecret && !flags.has('--recreate')) {
             throw new Error(
                 'Existing database has no valid mock marker; use --recreate to replace it.'
             )
         }
-        const secret = validState ? state.secret : randomBytes(32).toString('hex')
+        const secret = savedSecret ?? randomBytes(32).toString('hex')
         if (generate || flags.has('--serve')) {
             execFileSync(
                 'go',
@@ -341,6 +351,6 @@ async function main() {
 try {
     await main()
 } catch (error) {
-    console.error(`mock dev: ${error.message}`)
+    console.error(`mock dev: ${error instanceof Error ? error.message : String(error)}`)
     process.exitCode = 1
 }

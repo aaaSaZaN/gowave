@@ -34,7 +34,7 @@
     import Overlay from '../ui/Overlay.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { type NodeAction, nodeActionLabels, runNodeAction } from './actions'
-    import { flag } from './analytics'
+    import { flag, isActiveNode, liveNodeSystem } from './analytics'
     import NodeEditor from './NodeEditor.svelte'
     import NodeGeocheck from './NodeGeocheck.svelte'
     import NodeHosts from './NodeHosts.svelte'
@@ -195,6 +195,7 @@
         <Button onclick={() => void record.refetch()}>{t('common.action.try-again')}</Button>
     {:else if record.data}
         {@const node = record.data}
+        {@const isActive = isActiveNode(node)}
         {@const missing =
             !node.configProfile.activeConfigProfileUuid ||
             !node.configProfile.activeInbounds.length}
@@ -403,9 +404,9 @@
                                 </div>
                             {/if}
                         </div>
-                        {#if node.isConnected || isGoNodeVersion(node.versions)}
+                        {#if isActive || isGoNodeVersion(node.versions)}
                             <div class="details-metrics">
-                                {#if node.isConnected}
+                                {#if isActive}
                                     <Button
                                         size="md"
                                         variant="soft"
@@ -451,7 +452,7 @@
                                         </Button>
                                     </Tooltip>
                                 {/if}
-                                {#if node.isConnected && node.xrayUptime}
+                                {#if isActive && node.xrayUptime}
                                     <span
                                         class="core-uptime"
                                         title={t(
@@ -507,8 +508,9 @@
                     </FormCard>
                 {/snippet}
                 {#snippet system()}
-                    {#if node.system}
-                        {@const { info, stats } = node.system}
+                    {@const nodeSystem = liveNodeSystem(node)}
+                    {#if nodeSystem}
+                        {@const { info, stats } = nodeSystem}
                         {@const memoryPercent =
                             info.memoryTotal > 0
                                 ? Math.round(

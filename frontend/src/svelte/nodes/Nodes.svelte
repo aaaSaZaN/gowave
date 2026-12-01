@@ -23,6 +23,8 @@
     import { p } from '../router'
     import type { SummaryMetric } from '../system-stats'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import DataTable from '../ui/DataTable.svelte'
@@ -36,10 +38,11 @@
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import SelectionToolbar from '../ui/SelectionToolbar.svelte'
     import ThemeIcon from '../ui/ThemeIcon.svelte'
     import { type EntityViewMode, readNodeView, writeNodeView } from '../view-preferences'
     import { type NodeAction, nodeActionLabels, runNodeAction } from './actions'
-    import { flag } from './analytics'
+    import { activeNodeUsers, flag, realtimeSummary } from './analytics'
     import NodeCard from './NodeCard.svelte'
     import NodeCreation from './NodeCreation.svelte'
     import NodeDetails from './NodeDetails.svelte'
@@ -80,44 +83,29 @@
     let pluginNames = $derived(
         new Map(plugins.data?.nodePlugins.map(({ uuid, name }) => [uuid, name]))
     )
+    let summary = $derived(realtimeSummary(ordered))
     let metrics = $derived<SummaryMetric[]>([
         {
             label: t('nodes-realtime-metrics.widget.download-speed'),
-            value:
-                prettySiRealtimeBytesUtil(
-                    ordered.reduce(
-                        (sum, node) => sum + (node.system?.stats.interface?.rxBytesPerSec ?? 0),
-                        0
-                    ),
-                    true,
-                    true
-                ) || '0 B/s',
+            value: prettySiRealtimeBytesUtil(summary.rxBytesPerSec, true, true) || '0 B/s',
             icon: 'PiArrowDownDuotone',
             color: 'teal'
         },
         {
             label: t('nodes-realtime-metrics.widget.upload-speed'),
-            value:
-                prettySiRealtimeBytesUtil(
-                    ordered.reduce(
-                        (sum, node) => sum + (node.system?.stats.interface?.txBytesPerSec ?? 0),
-                        0
-                    ),
-                    true,
-                    true
-                ) || '0 B/s',
+            value: prettySiRealtimeBytesUtil(summary.txBytesPerSec, true, true) || '0 B/s',
             icon: 'PiArrowUpDuotone',
             color: 'indigo'
         },
         {
             label: t('nodes-quick-stats.widget.users-online'),
-            value: ordered.reduce((sum, node) => sum + node.usersOnline, 0),
+            value: summary.usersOnline,
             icon: 'TbUsers',
             color: 'cyan'
         },
         {
             label: t('nodes-quick-stats.widget.online-nodes'),
-            value: ordered.filter((node) => node.isConnected).length,
+            value: summary.onlineNodes,
             icon: 'PiPulse',
             color: 'teal'
         }
@@ -137,7 +125,7 @@
         return filtered.sort((a, b) => {
             const cmp =
                 column === 'users'
-                    ? a.usersOnline - b.usersOnline
+                    ? activeNodeUsers(a) - activeNodeUsers(b)
                     : column === 'traffic'
                       ? (a.trafficUsedBytes ?? 0) - (b.trafficUsedBytes ?? 0)
                       : value(a, column).localeCompare(value(b, column), locale.language, {
@@ -153,7 +141,7 @@
     const mobile = new MediaQuery('(max-width: 48em)')
     const cardSizes = new SvelteMap<string, number>()
     let draggedNode = $state<string>()
-    let rowHeight = $derived(mode === 'table' ? 50 : mobile.current ? 190 : 90)
+    let rowHeight = $derived(mode === 'table' ? 50 : mobile.current ? 146 : 90)
     let range = $derived(fixedVirtualWindow(visible.length, rowHeight, offset, height))
     let cardLayout = $derived(
         mode === 'cards'
@@ -279,7 +267,7 @@
             case 'profile':
                 return profileName(node)
             case 'users':
-                return node.usersOnline.toLocaleString(locale.language)
+                return activeNodeUsers(node).toLocaleString(locale.language)
             case 'traffic':
                 return prettifyBytesUtil(node.trafficUsedBytes ?? 0) ?? '—'
             case 'tags':
@@ -355,65 +343,141 @@
         }
         detailsNode = uuid
     }
+
+    const selectionActions = $derived([
+        {
+            label: t('common.action.select-all'),
+            disabled: !ordered.length || selected.length === ordered.length,
+            run: () => {
+                for (const { uuid } of ordered) selection.add(uuid)
+            }
+        },
+        {
+            label: t('common.action.bulk-edit'),
+            disabled: update.isPending,
+            run: () => open('fields')
+        },
+        {
+            label: t('multi-select-nodes.feature.profile-and-inbounds'),
+            disabled: update.isPending,
+            run: () => open('profile')
+        },
+        {
+            label: t('common.field.usage-stats'),
+            disabled: false,
+            run: () => (usageTargets = selected)
+        },
+        ...Object.keys(bulkActions).map((name) => {
+            const action = name as BulkAction
+            return {
+                label: t(nodeActionLabels[action]),
+                disabled: update.isPending,
+                run: () => apply(action)
+            }
+        }),
+        ...(canReorder
+            ? (
+                  [
+                      ['top', 'Move to top'],
+                      ['up', 'Move up'],
+                      ['down', 'Move down'],
+                      ['bottom', 'Move to bottom']
+                  ] as const
+              ).map(([direction, label]) => ({
+                  label,
+                  disabled: update.isPending,
+                  run: () => move(direction)
+              }))
+            : [])
+    ])
 </script>
 
 <svelte:head><title>{t('constants.nodes')} | Gowave</title></svelte:head>
 <main class="nodes-page">
-    <div class="node-metrics">
-        {#each metrics as metric (metric.label)}
-            <MetricCard {...metric} />
-        {/each}
-    </div>
     <PageHeader title={t('constants.nodes')} icon="HiServer">
         <EntitySpotlight
             icon="TbServer"
             searchIcon="TbServer2"
-            items={ordered.map((node) => ({
-                id: node.uuid,
-                name: node.name,
-                flag: node.countryCode !== 'XX' ? flag(node.countryCode) : '',
-                badges: [
-                    {
-                        icon: 'PiUsersDuotone',
-                        count: node.usersOnline,
-                        tone: node.usersOnline ? 'teal' : 'gray'
-                    }
-                ],
-                description: [node.address, node.provider?.name, node.uuid]
-                    .filter(Boolean)
-                    .join(' | '),
-                select: () => openNode(node.uuid)
-            }))}
+            compact={mobile.current}
+            items={ordered.map((node) => {
+                const users = activeNodeUsers(node)
+                return {
+                    id: node.uuid,
+                    name: node.name,
+                    flag: node.countryCode !== 'XX' ? flag(node.countryCode) : '',
+                    badges: [
+                        {
+                            icon: 'PiUsersDuotone',
+                            count: users,
+                            tone: users ? 'teal' : 'gray'
+                        }
+                    ],
+                    description: [node.address, node.provider?.name, node.uuid]
+                        .filter(Boolean)
+                        .join(' | '),
+                    select: () => openNode(node.uuid)
+                }
+            })}
         />
-        <ActionIcon
-            icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
-            tone="gray"
-            label={mode === 'cards' ? 'Table' : 'Cards'}
-            onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
-        />
-        <ActionIcon
-            icon="PiSpiral"
-            tone="grape"
-            label={t('nodes-header-action-buttons.feature.restart-all-nodes')}
-            pending={update.isPending && update.variables?.kind === 'restartAll'}
-            disabled={update.isPending}
-            onclick={() => (confirmRestart = true)}
-        />
-        <ActionIcon
-            icon="TbRefresh"
-            tone="cyan"
-            label={t('common.action.refresh')}
-            pending={nodes.isFetching && !nodes.isPending}
-            disabled={nodes.isPending}
-            onclick={() => void nodes.refetch()}
-        />
+        {#if mobile.current}
+            <ActionMenu label={t('common.action.more-actions')} size={44} hover={false} width={256}>
+                <ActionMenuItem
+                    icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
+                    onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
+                    >{t('common.action.view')}</ActionMenuItem
+                >
+                <ActionMenuItem
+                    icon="TbRefresh"
+                    disabled={nodes.isFetching}
+                    onclick={() => void nodes.refetch()}
+                >
+                    {t('common.action.refresh')}
+                </ActionMenuItem>
+                <ActionMenuItem
+                    icon="PiSpiral"
+                    disabled={update.isPending}
+                    onclick={() => (confirmRestart = true)}
+                >
+                    {t('nodes-header-action-buttons.feature.restart-all-nodes')}
+                </ActionMenuItem>
+            </ActionMenu>
+        {:else}
+            <ActionIcon
+                icon={mode === 'cards' ? 'TbTable' : 'TbCards'}
+                tone="gray"
+                label={mode === 'cards' ? 'Table' : 'Cards'}
+                onclick={() => view(mode === 'cards' ? 'table' : 'cards')}
+            />
+            <ActionIcon
+                icon="PiSpiral"
+                tone="grape"
+                label={t('nodes-header-action-buttons.feature.restart-all-nodes')}
+                pending={update.isPending && update.variables?.kind === 'restartAll'}
+                disabled={update.isPending}
+                onclick={() => (confirmRestart = true)}
+            />
+            <ActionIcon
+                icon="TbRefresh"
+                tone="cyan"
+                label={t('common.action.refresh')}
+                pending={nodes.isFetching && !nodes.isPending}
+                disabled={nodes.isPending}
+                onclick={() => void nodes.refetch()}
+            />
+        {/if}
         <ActionIcon
             icon="TbPlus"
+            size={mobile.current ? 44 : 42}
             tone="teal"
             label={t('common.action.create')}
             onclick={() => (creating = true)}
         />
     </PageHeader>
+    <div class="node-metrics">
+        {#each metrics as metric (metric.label)}
+            <MetricCard {...metric} mobileLabel={metric.label} />
+        {/each}
+    </div>
     <EntityTagBar
         items={ordered}
         active={tag}
@@ -430,52 +494,27 @@
         <p role="alert">{nodes.error.message}</p>
     {:else}
         {#if selected.length}
-            <div class="button-row toolbar">
-                <Button
-                    disabled={!ordered.length || selected.length === ordered.length}
-                    onclick={() => {
-                        for (const { uuid } of ordered) selection.add(uuid)
-                    }}
-                >
-                    {t('common.action.select-all')}
-                </Button>
-                {#if selected.length}
-                    <Button onclick={() => selection.clear()}>
-                        {t('common.action.clear-selection')}
-                    </Button>
-                    <span>{t('common.message.selected', { count: selected.length })}</span>
-                    <Button disabled={update.isPending} onclick={() => open('fields')}>
-                        {t('common.action.bulk-edit')}
-                    </Button>
-                    <Button disabled={update.isPending} onclick={() => open('profile')}>
-                        {t('multi-select-nodes.feature.profile-and-inbounds')}
-                    </Button>
-                    <Button onclick={() => (usageTargets = selected)}>
-                        {t('common.field.usage-stats')}
-                    </Button>
-                    {#each Object.keys(bulkActions) as name (name)}
-                        {@const action = name as BulkAction}
-                        <Button disabled={update.isPending} onclick={() => apply(action)}>
-                            {t(nodeActionLabels[action])}
-                        </Button>
+            {#if mobile.current}
+                <SelectionToolbar count={selected.length} clear={() => selection.clear()}>
+                    {#each selectionActions as action (action.label)}
+                        <ActionMenuItem disabled={action.disabled} onclick={action.run}>
+                            {action.label}
+                        </ActionMenuItem>
                     {/each}
-                    {#if canReorder}
-                        {#each [
-                            ['top', 'Move to top'],
-                            ['up', 'Move up'],
-                            ['down', 'Move down'],
-                            ['bottom', 'Move to bottom']
-                        ] as [direction, title] (direction)}
-                            <Button
-                                disabled={update.isPending}
-                                onclick={() => move(direction as Move)}
-                            >
-                                {title}
-                            </Button>
-                        {/each}
-                    {/if}
-                {/if}
-            </div>
+                </SelectionToolbar>
+            {:else}
+                <div class="button-row toolbar">
+                    <span>{t('common.message.selected', { count: selected.length })}</span>
+                    <Button onclick={() => selection.clear()}
+                        >{t('common.action.clear-selection')}</Button
+                    >
+                    {#each selectionActions as action (action.label)}
+                        <Button disabled={action.disabled} onclick={action.run}
+                            >{action.label}</Button
+                        >
+                    {/each}
+                </div>
+            {/if}
         {/if}
         {#if !visible.length}
             <EmptyState icon="PiCpu" label={t('common.message.nothing-found')} />
@@ -734,9 +773,21 @@
     }
 
     .node-metrics {
+        order: -1;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: var(--mantine-spacing-xs);
+    }
+
+    @media (max-width: 48em) {
+        .nodes-page {
+            gap: var(--mantine-spacing-xs);
+        }
+
+        .node-metrics {
+            order: 0;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
 
     @media (min-width: 30em) {

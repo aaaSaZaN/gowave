@@ -9,7 +9,7 @@ import (
 )
 
 // testdata/vectors.json comes from dayjs, xbytes, encodeURIComponent and
-// Buffer in Node (TZ=UTC); see scripts/subscription-diff/js-vectors.cjs.
+// Buffer in Node (TZ=UTC); see scripts/subscription-diff/js-vectors.ts.
 func TestMatchesNode(t *testing.T) {
 	data, err := os.ReadFile("testdata/vectors.json")
 	if err != nil {

@@ -1,12 +1,14 @@
 <script lang="ts" generics="Id extends string">
     import Icon from './Icon.svelte'
     import type { IconName } from './icons'
+    import SelectField from './SelectField.svelte'
 
     let {
         id,
         label,
         items,
         selected,
+        compact = false,
         disabled = false,
         onselect
     }: {
@@ -14,6 +16,7 @@
         label: string
         items: readonly { id: Id; label: string; icon: IconName }[]
         selected: Id
+        compact?: boolean
         disabled?: boolean
         onselect: (id: Id) => void
     } = $props()
@@ -35,7 +38,26 @@
     }
 </script>
 
-<div class="tabs" role="tablist" aria-label={label}>
+{#if compact}
+    <div class="section-picker">
+        <SelectField
+            {label}
+            placeholder={label}
+            value={selected}
+            {disabled}
+            options={items.map(({ id, label }) => ({ value: id, label }))}
+            searchable={false}
+            clearable={false}
+            hideLabel
+            size="md"
+            onchoose={(value) => {
+                const item = items.find(({ id }) => id === value)
+                if (item) onselect(item.id)
+            }}
+        />
+    </div>
+{/if}
+<div class="tabs" class:compact role="tablist" aria-label={label}>
     {#each items as item, index (item.id)}
         <button
             type="button"
@@ -84,6 +106,26 @@
         color: var(--mantine-primary-color-light-color);
         background: var(--mantine-primary-color-light);
         border-color: color-mix(in srgb, var(--mantine-primary-color-6) 30%, transparent);
+    }
+
+    .section-picker {
+        display: none;
+    }
+
+    @media (max-width: 48em) {
+        .tabs.compact {
+            display: none;
+        }
+
+        .section-picker {
+            display: block;
+            margin-block-end: var(--mantine-spacing-md);
+        }
+
+        .section-picker :global(input) {
+            min-height: 44px;
+            font-size: 1rem;
+        }
     }
 
     button:disabled {

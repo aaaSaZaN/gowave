@@ -13,7 +13,7 @@ const externalUuid = '51515151-5151-4151-8151-515151515151'
 const base64Uuid = '52525252-5252-4252-8252-525252525252'
 const mihomoUuid = '53535353-5353-4353-8353-535353535353'
 const hostUuid = '54545454-5454-4454-8454-545454545454'
-const result = (response) => Response.json({ response })
+const result = (response: unknown) => Response.json({ response })
 
 const templateValidationCases = ['MIHOMO', 'STASH', 'CLASH', 'SINGBOX', 'STASH'].map(
     (type, index) => ({
@@ -24,17 +24,35 @@ const templateValidationCases = ['MIHOMO', 'STASH', 'CLASH', 'SINGBOX', 'STASH']
 )
 
 // Runs inside Chromium after the app entry module.
-async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateValidationCases }) {
+async function verify({
+    externalUuid,
+    mihomoUuid,
+    squadUuid,
+    hostUuid,
+    templateValidationCases
+}: {
+    externalUuid: string
+    mihomoUuid: string
+    squadUuid: string
+    hostUuid: string
+    templateValidationCases: { type: string; uuid: string; syntaxError: boolean }[]
+}) {
     performance.setResourceTimingBufferSize(1500)
-    const browserErrors = []
-    window.addEventListener('error', (event) =>
-        browserErrors.push(event.error?.stack ?? event.message)
-    )
-    window.addEventListener('unhandledrejection', (event) =>
-        browserErrors.push(event.reason?.stack ?? String(event.reason))
-    )
+    const browserErrors: string[] = []
+    window.addEventListener('error', (event) => {
+        browserErrors.push(
+            event.error instanceof Error ? (event.error.stack ?? event.message) : event.message
+        )
+    })
+    window.addEventListener('unhandledrejection', (event) => {
+        browserErrors.push(
+            event.reason instanceof Error
+                ? (event.reason.stack ?? event.reason.message)
+                : String(event.reason)
+        )
+    })
 
-    async function until(read, message) {
+    async function until<T>(read: () => T | undefined | null | false, message: string): Promise<T> {
         for (let attempt = 0; attempt < 150; attempt++) {
             const value = read()
             if (value) return value
@@ -43,66 +61,89 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         throw new Error(message)
     }
 
-    function expectDialogExit(dialog, mode = 'fade') {
+    function expectDialogExit(dialog: HTMLDialogElement, mode = 'fade') {
         if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
             if (dialog.open) throw new Error('A dialog animated with reduced motion enabled')
             return
         }
         const exiting = dialog.getAnimations().some((animation) => {
-            const finalFrame = animation.effect?.getKeyframes().at(-1)
+            const finalFrame =
+                animation.effect instanceof KeyframeEffect
+                    ? animation.effect.getKeyframes().at(-1)
+                    : undefined
             return mode === 'slide'
-                ? finalFrame?.transform?.includes('100%')
-                : Number(finalFrame?.opacity) === 0
+                ? String(finalFrame?.['transform'] ?? '').includes('100%')
+                : Number(finalFrame?.['opacity']) === 0
         })
         if (!dialog.open || !exiting) throw new Error(`The dialog did not animate its ${mode} exit`)
     }
 
-    const select = (selector) => document.querySelector(selector)
-    const setValue = (field, value) => {
+    function required<T>(
+        value: T | null | undefined,
+        message = 'Expected fixture value was missing'
+    ): T {
+        if (value == null) throw new Error(message)
+        return value
+    }
+    const select = <T extends HTMLElement = HTMLElement>(selector: string) =>
+        document.querySelector<T>(selector)
+    const get = <T extends HTMLElement = HTMLElement>(selector: string) =>
+        required(select<T>(selector), `Missing element: ${selector}`)
+    const setValue = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
         field.value = value
         field.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    const findButton = (text, parent = document) =>
-        [...parent.querySelectorAll('button')].find(
+    const findButton = (text: string, parent: ParentNode | null = document) =>
+        Array.from(parent?.querySelectorAll('button') ?? []).find(
             (button) =>
                 (button.getAttribute('aria-label') ??
                     button.textContent.trim().replace(/\s+/g, ' ')) === text
         )
+    const getButton = (text: string, parent: ParentNode | null = document) =>
+        required(findButton(text, parent), `Missing button: ${text}`)
+    const readStorage = <T>(key: string) =>
+        JSON.parse(localStorage.getItem(key) ?? 'null') as { state?: T } | null
     const confirmation = () =>
         until(
             () =>
-                [...document.querySelectorAll('dialog[open]')].find((dialog) =>
+                [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].find((dialog) =>
                     findButton('Confirm action', dialog)
                 ),
             'The action did not open a shared confirmation'
         )
     const confirmAction = async () => {
         const dialog = await confirmation()
-        findButton('Confirm action', dialog).click()
+        getButton('Confirm action', dialog).click()
         await until(() => !dialog.isConnected, 'Confirmation did not close')
     }
-    const chooseOption = async (label, value, parent) => {
-        const field = parent.querySelector(`[role=combobox][aria-label="${label}"]`)
-        field.click()
+    const chooseOption = async (label: string, value: string, parent: ParentNode) => {
+        const field = parent.querySelector<HTMLElement>(`[role=combobox][aria-label="${label}"]`)
+        required(field).click()
         const option = await until(() => {
-            const list = document.getElementById(field.getAttribute('aria-controls'))
+            const list = document.getElementById(
+                required(field).getAttribute('aria-controls') ?? ''
+            )
             return (
                 list &&
-                [...list.querySelectorAll('[role=option]')].find(
+                [...list.querySelectorAll<HTMLElement>('[role=option]')].find(
                     (option) => option.textContent.trim() === value
                 )
             )
         }, `The ${label} control did not offer ${value}`)
         option.click()
     }
-    const clickVisibleCenter = (element) => {
+    const clickVisibleCenter = (element: Element) => {
         const rect = element.getBoundingClientRect()
         document
             .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
             ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     }
 
-    function dragBetween(handle, target, destination = {}) {
+    function dragBetween(
+        handle: Element,
+        target: Element,
+        destination: { x?: number; y?: number } = {}
+    ) {
         const grip = handle.getBoundingClientRect()
         const to = target.getBoundingClientRect()
         const x = grip.left + grip.width / 2
@@ -110,7 +151,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         const destinationX = destination.x ?? to.left + to.width / 2
         const destinationY = destination.y ?? to.top + to.height / 2
         handle.setPointerCapture = () => {}
-        const pointer = (type, clientX, clientY) =>
+        const pointer = (type: string, clientX: number, clientY: number) =>
             handle.dispatchEvent(
                 new PointerEvent(type, {
                     bubbles: true,
@@ -130,23 +171,38 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('main h1')?.textContent === 'Quick open',
             'Svelte dashboard failed to mount'
         )
+        const telegramBanner = () => select('aside[aria-label="Gowave on Telegram"]')
+        const telegramChecked = 'fixture-telegram-dismissed'
+        if (!sessionStorage.getItem(telegramChecked)) {
+            const banner = await until(telegramBanner, 'The Telegram banner did not appear')
+            const link = banner.querySelector('a')
+            if (link?.href !== 'https://t.me/gowave-preview' || link.target !== '_blank') {
+                throw new Error('The Telegram banner does not link to the configured channel')
+            }
+            getButton('Don’t show again', banner).click()
+            await until(() => !telegramBanner(), 'The Telegram banner did not close')
+            sessionStorage.setItem(telegramChecked, '1')
+            location.reload()
+            return
+        }
+        if (telegramBanner()) throw new Error('The Telegram banner reappeared after reloading')
         const description = select('.page-description')
         const writeText = navigator.clipboard.writeText
-        let copiedText
+        let copiedText: string | undefined
         navigator.clipboard.writeText = (value) => {
             copiedText = value
             return Promise.resolve()
         }
         try {
-            description.click()
+            required(description).click()
             const notice = await until(
                 () => select('.copy-notice [role=status]'),
                 'Copying the page description did not show confirmation'
             )
-            if (copiedText !== description.textContent.trim()) {
+            if (copiedText !== required(description).textContent.trim()) {
                 throw new Error('Copying the page description wrote a different value')
             }
-            findButton('Close', notice.parentElement).click()
+            getButton('Close', notice.parentElement).click()
             await until(() => !select('.copy-notice'), 'The copy confirmation did not close')
         } finally {
             navigator.clipboard.writeText = writeText
@@ -161,8 +217,8 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'The connection status did not report going offline'
         )
         await until(() => !select('.connection-overlay'), 'The connection probe did not recover')
-        const target = select('input[name=user]')
-        const submit = target?.closest('form')?.querySelector('[type=submit]')
+        const target = select<HTMLInputElement>('input[name=user]')
+        const submit = target?.closest('form')?.querySelector<HTMLButtonElement>('[type=submit]')
         if (!target || !submit?.disabled) throw new Error('Empty entity ID was accepted')
         target.value = '42'
         target.dispatchEvent(new Event('input', { bubbles: true }))
@@ -179,8 +235,11 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Quick Open did not display the selected user'
         )
         const previousView = select('.route-content')
-        findButton('Close', select('dialog[open]')).click()
-        await until(() => !select('dialog[open]'), 'Quick Open user dialog did not close')
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'Quick Open user dialog did not close'
+        )
         await until(
             () => select('.navigation-loading [role=status]'),
             'A slow route change did not show navigation progress'
@@ -196,11 +255,15 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'The users panel did not show its initial loading state'
         )
 
-        const userLink = (id) => select(`tbody a.username[href$="/open/user/${id}"]`)
-        const waitForUserDialog = (id) =>
+        const userLink = (id: number) =>
+            select<HTMLAnchorElement>(`tbody a.username[href$="/open/user/${id}"]`)
+        const waitForUserDialog = (id: number) =>
             until(() => {
-                const dialog = select('dialog[open]')
-                return dialog?.querySelector('h2')?.textContent === `fixture-${id}` && dialog
+                const dialog = select<HTMLDialogElement>('dialog[open]')
+                return (
+                    dialog?.querySelector<HTMLElement>('h2')?.textContent === `fixture-${id}` &&
+                    dialog
+                )
             }, `The table did not open user ${id}`)
         const firstUserLink = await until(() => userLink(42), 'The first user row did not load')
         const secondUserLink = userLink(43)
@@ -209,16 +272,19 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             flashed ||= Boolean(select('dialog[open] .loading-state[role=status]'))
         })
         dialogs.observe(document.body, { childList: true, subtree: true })
-        secondUserLink.click()
+        required(secondUserLink).click()
         const cachedUserDialog = await waitForUserDialog(43)
         dialogs.disconnect()
         if (flashed) throw new Error('A short user request flashed a loading dialog')
-        const strategy = cachedUserDialog
-            .querySelector('input[name=trafficLimitStrategy]')
-            .closest('.select-field')
-            .querySelector('[role=combobox]')
-        document.getElementById(strategy.getAttribute('aria-labelledby')).click()
-        if (strategy.getAttribute('aria-expanded') !== 'false')
+        const strategy = required(
+            required(
+                cachedUserDialog.querySelector<HTMLInputElement>('input[name=trafficLimitStrategy]')
+            ).closest<HTMLElement>('.select-field')
+        ).querySelector<HTMLElement>('[role=combobox]')
+        required(
+            document.getElementById(required(strategy).getAttribute('aria-labelledby') ?? '')
+        ).click()
+        if (required(strategy).getAttribute('aria-expanded') !== 'false')
             throw new Error('The traffic strategy caption opened the options')
         const backdrop = { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }
         cachedUserDialog.dispatchEvent(new PointerEvent('pointerdown', backdrop))
@@ -229,49 +295,64 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
 
         firstUserLink.click()
         const firstUserDialog = await waitForUserDialog(42)
-        const subscribeUrl = firstUserDialog.querySelector('input[id="subscription-url-42"]')
-        const urlStyle = getComputedStyle(subscribeUrl)
+        const subscribeUrl = firstUserDialog.querySelector<HTMLInputElement>(
+            'input[id="subscription-url-42"]'
+        )
+        const urlStyle = getComputedStyle(required(subscribeUrl))
         if (urlStyle.borderTopWidth !== '1px' || urlStyle.borderTopStyle !== 'solid')
             throw new Error('The subscription URL is missing its input border')
-        const amount = firstUserDialog.querySelector('input[name="trafficLimit"]')
-        const unit = firstUserDialog.querySelector('[role=combobox][aria-label="Traffic unit"]')
-        const expiration = firstUserDialog.querySelector('button[id$="-expiration"]')
-        const amountRect = amount.getBoundingClientRect()
-        const unitRect = unit.getBoundingClientRect()
+        const amount = firstUserDialog.querySelector<HTMLInputElement>('input[name="trafficLimit"]')
+        const unit = firstUserDialog.querySelector<HTMLElement>(
+            '[role=combobox][aria-label="Traffic unit"]'
+        )
+        const expiration = firstUserDialog.querySelector<HTMLButtonElement>(
+            'button[id$="-expiration"]'
+        )
+        const amountRect = required(amount).getBoundingClientRect()
+        const unitRect = required(unit).getBoundingClientRect()
         if (
             Math.abs(amountRect.height - unitRect.height) > 1 ||
             Math.abs(amountRect.top - unitRect.top) > 1 ||
-            getComputedStyle(expiration).fontSize !== getComputedStyle(amount).fontSize
+            getComputedStyle(required(expiration)).fontSize !==
+                getComputedStyle(required(amount)).fontSize
         ) {
             throw new Error('User form fields do not share the same control size and alignment')
         }
-        const hwidLabel = firstUserDialog.querySelector('.hwid-checkbox')
-        const hwidCheckbox = hwidLabel.querySelector('input[type=checkbox]')
-        const hwidLimit = firstUserDialog.querySelector('input[name=hwidDeviceLimit]')
-        hwidLabel.click()
+        const hwidLabel = firstUserDialog.querySelector<HTMLElement>('.hwid-checkbox')
+        const hwidCheckbox =
+            required(hwidLabel).querySelector<HTMLInputElement>('input[type=checkbox]')
+        const hwidLimit = firstUserDialog.querySelector<HTMLInputElement>(
+            'input[name=hwidDeviceLimit]'
+        )
+        required(hwidLabel).click()
         await until(
-            () => hwidCheckbox.checked && hwidLimit.disabled,
+            () => required(hwidCheckbox).checked && required(hwidLimit).disabled,
             'The HWID checkbox did not disable the numerical limit'
         )
-        const { width: hwidWidth, height: hwidHeight } = hwidCheckbox.getBoundingClientRect()
+        const { width: hwidWidth, height: hwidHeight } =
+            required(hwidCheckbox).getBoundingClientRect()
         if (Math.abs(hwidWidth - hwidHeight) > 1 || hwidWidth > 24 || hwidWidth < 16)
             throw new Error(`The HWID checkbox grew to ${hwidWidth} × ${hwidHeight}`)
-        hwidLabel.click()
+        required(hwidLabel).click()
         await until(
-            () => !hwidCheckbox.checked && !hwidLimit.disabled,
+            () => !required(hwidCheckbox).checked && !required(hwidLimit).disabled,
             'The HWID limit did not become editable again'
         )
 
-        findButton('HWID devices', firstUserDialog).click()
+        getButton('HWID devices', firstUserDialog).click()
         const hwidDialog = await until(
-            () => select('dialog.hwid-modal[open]'),
+            () => select<HTMLDialogElement>('dialog.hwid-modal[open]'),
             'The HWID devices dialog did not open'
         )
         const deviceColumns = () => [...hwidDialog.querySelectorAll('th[data-reorder-key]')]
         const originalColumns = deviceColumns()
-        dragBetween(findButton('Reorder Platform', originalColumns[0]), originalColumns[2], {
-            x: originalColumns[2].getBoundingClientRect().left + 5
-        })()
+        dragBetween(
+            getButton('Reorder Platform', originalColumns[0]),
+            required(originalColumns[2]),
+            {
+                x: required(originalColumns[2]).getBoundingClientRect().left + 5
+            }
+        )()
         await until(
             () =>
                 deviceColumns()
@@ -283,63 +364,71 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                     ),
             'The first HWID column did not move across the second'
         )
-        findButton('Close', hwidDialog).click()
+        getButton('Close', hwidDialog).click()
         await until(() => !hwidDialog.isConnected, 'The HWID devices dialog did not close')
 
         const squadChoice = await until(
-            () => firstUserDialog.querySelector('.squad input[type=checkbox]'),
+            () => firstUserDialog.querySelector<HTMLInputElement>('.squad input[type=checkbox]'),
             'The internal squad choice did not load'
         )
         const wasSelected = squadChoice.checked
-        squadChoice.closest('label').click()
+        required(squadChoice.closest('label')).click()
         await until(
             () => squadChoice.checked !== wasSelected,
             'The internal squad choice did not respond to its label'
         )
-        squadChoice.closest('label').click()
+        required(squadChoice.closest('label')).click()
         await until(
             () => squadChoice.checked === wasSelected,
             'The internal squad choice could not be restored'
         )
         firstUserDialog.scrollTop = firstUserDialog.scrollHeight
         if (firstUserDialog.scrollTop === 0) throw new Error('The user dialog did not scroll')
-        secondUserLink.click()
+        required(secondUserLink).click()
         const secondUserDialog = await waitForUserDialog(43)
         if (secondUserDialog.scrollTop !== 0)
             throw new Error('The next user dialog inherited the previous scroll position')
 
-        findButton('Close', secondUserDialog).click()
+        getButton('Close', secondUserDialog).click()
         firstUserLink.click()
         const reopenedUserDialog = await waitForUserDialog(42)
         await new Promise(requestAnimationFrame)
         if (!reopenedUserDialog.isConnected || !reopenedUserDialog.open)
             throw new Error('Closing the previous user dismissed the next dialog')
-        findButton('Close', reopenedUserDialog).click()
+        getButton('Close', reopenedUserDialog).click()
         await until(() => !reopenedUserDialog.isConnected, 'The reopened user dialog did not close')
 
-        secondUserLink.click()
+        required(secondUserLink).click()
         const unrelatedEdit = await waitForUserDialog(43)
-        setValue(unrelatedEdit.querySelector('[name=email]'), 'edited@example.test')
-        findButton('Save', unrelatedEdit).click()
+        setValue(
+            required(unrelatedEdit.querySelector<HTMLInputElement>('[name=email]')),
+            'edited@example.test'
+        )
+        getButton('Save', unrelatedEdit).click()
         await until(() => !unrelatedEdit.isConnected, 'The unrelated user edit did not save')
 
-        userLink(43).click()
+        required(userLink(43)).click()
         const clearEdit = await waitForUserDialog(43)
-        setValue(clearEdit.querySelector('[name=trafficLimit]'), '0')
-        setValue(clearEdit.querySelector('[name=description]'), '')
-        const savedTag = clearEdit.querySelector('[name=tag]')
-        findButton('Clear', savedTag.closest('.select-field')).click()
-        await until(() => savedTag.value === '', 'Clearing the tag did not update the form')
-        findButton('Save', clearEdit).click()
+        setValue(required(clearEdit.querySelector<HTMLInputElement>('[name=trafficLimit]')), '0')
+        setValue(required(clearEdit.querySelector<HTMLTextAreaElement>('[name=description]')), '')
+        const savedTag = clearEdit.querySelector<HTMLInputElement>('[name=tag]')
+        getButton('Clear', required(savedTag).closest<HTMLElement>('.select-field')).click()
+        await until(
+            () => required(savedTag).value === '',
+            'Clearing the tag did not update the form'
+        )
+        getButton('Save', clearEdit).click()
         await until(() => !clearEdit.isConnected, 'The user field clears did not save')
 
         const header = select('header.dashboard-header')
-        const logo = header.querySelector('.brand img')
-        await logo.decode()
-        if (!logo.getAttribute('src')?.startsWith(`${scope}favicons/gowave.svg?`)) {
+        const logo = required(header).querySelector<HTMLImageElement>('.brand img')
+        await required(logo).decode()
+        if (!required(logo).getAttribute('src')?.startsWith(`${scope}favicons/gowave.svg?`)) {
             throw new Error('Dashboard artwork did not preserve the panel base')
         }
-        const github = header.querySelector('a[href="https://github.com/aaaSaZaN/gowave"]')
+        const github = required(header).querySelector<HTMLAnchorElement>(
+            'a[href="https://github.com/aaaSaZaN/gowave"]'
+        )
         const telegram = github?.nextElementSibling
         if (
             telegram?.getAttribute('aria-label') !== 'Telegram' ||
@@ -353,7 +442,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             throw new Error('Dashboard links and theme controls are out of order')
         }
         const language = findButton('Language', header)
-        language.click()
+        required(language).click()
         const languageMenu = await until(
             () => select('[role=menu][aria-label=Language]'),
             'Language menu did not open'
@@ -379,20 +468,21 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }, 'Build metadata did not load')
         buildButton.click()
         const build = await until(
-            () => select('dialog.build-info[open]'),
+            () => select<HTMLDialogElement>('dialog.build-info[open]'),
             'Build Info did not open'
         )
         const command = await until(
-            () => build.querySelector('.command code'),
+            () => build.querySelector<HTMLElement>('.command code'),
             'Missing update command'
         )
-        const [stableChannel, devChannel] = build.querySelectorAll('input[type=radio]')
+        const [stableChannel, devChannel] =
+            build.querySelectorAll<HTMLInputElement>('input[type=radio]')
         const bounds = build.getBoundingClientRect()
         const controls = [
             devChannel,
             findButton('Copy command', build),
             findButton('Copy build info', build),
-            build.querySelector('a.github')
+            build.querySelector<HTMLAnchorElement>('a.github')
         ]
         if (
             build.scrollWidth > build.clientWidth ||
@@ -404,70 +494,87 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         ) {
             throw new Error('A long update command overflowed the Build Info dialog')
         }
-        devChannel.click()
+        required(devChannel).click()
         await until(
-            () => build.querySelector('[role=status]')?.textContent === 'Checking for updates…',
+            () =>
+                build.querySelector<HTMLElement>('[role=status]')?.textContent ===
+                'Checking for updates…',
             'Dev check did not enter its loading state'
         )
-        stableChannel.click()
+        required(stableChannel).click()
         await until(
-            () => stableChannel.checked && build.querySelector('.command code'),
+            () =>
+                required(stableChannel).checked &&
+                build.querySelector<HTMLElement>('.command code'),
             'Could not return to Stable while checking Dev'
         )
-        devChannel.click()
+        required(devChannel).click()
         await until(() => findButton('Switch', build), 'Dev channel did not show the switch action')
-        findButton('Close', build).click()
-        await until(() => !select('dialog.build-info'), 'Build Info did not close')
-        findButton('Recap', header).click()
-        const recap = await until(() => select('dialog.recap[open]'), 'Recap dialog did not open')
+        getButton('Close', build).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog.build-info'),
+            'Build Info did not close'
+        )
+        getButton('Recap', header).click()
+        const recap = await until(
+            () => select<HTMLDialogElement>('dialog.recap[open]'),
+            'Recap dialog did not open'
+        )
         const total = await until(
             () =>
                 select('.recap-card [data-metric=totalUsers]')?.textContent === '14' &&
                 select('.recap-card [data-metric=totalUsers]'),
             'Recap did not decode the response'
         )
-        findButton('Grid', recap).click()
+        getButton('Grid', recap).click()
         await until(() => select('.recap-card[data-style=grid]'), 'Recap background did not change')
         const swatch = findButton('#a78bfa', recap)
-        swatch.click()
+        required(swatch).click()
         await until(
             () =>
-                swatch.getAttribute('aria-pressed') === 'true' &&
-                select('.recap-card').style.getPropertyValue('--accent') === '#a78bfa',
+                required(swatch).getAttribute('aria-pressed') === 'true' &&
+                get('.recap-card').style.getPropertyValue('--accent') === '#a78bfa',
             'Accent picker did not update the export card'
         )
-        const note = recap.querySelector('input[name=recap-note]')
-        note.value = 'Browser test'
-        note.dispatchEvent(new Event('input', { bubbles: true }))
+        const note = recap.querySelector<HTMLInputElement>('input[name=recap-note]')
+        required(note).value = 'Browser test'
+        required(note).dispatchEvent(new Event('input', { bubbles: true }))
         await until(
             () => select('.recap-card .customNote')?.textContent === 'Browser test',
             'Custom note did not reach the export card'
         )
-        findButton('Users', recap).click()
+        getButton('Users', recap).click()
         await until(() => total.textContent === '🙈', 'Masked Recap value remained visible')
-        findButton('Close', recap).click()
-        await until(() => !select('dialog.recap'), 'Recap did not close')
+        getButton('Close', recap).click()
+        await until(() => !select<HTMLDialogElement>('dialog.recap'), 'Recap did not close')
 
-        const theme = header.querySelector('[aria-label="Switch to light theme"]')
-        theme.click()
+        const theme = required(header).querySelector<HTMLElement>(
+            '[aria-label="Switch to light theme"]'
+        )
+        required(theme).click()
         await until(
             () => localStorage.getItem('mantine-color-scheme-value') === 'light',
             'Theme preference was not saved'
         )
-        const userMenu = select('nav a[href$="/management/users"][aria-haspopup="menu"]')
-        userMenu.parentElement.dispatchEvent(new PointerEvent('pointerenter'))
+        const userMenu = select<HTMLAnchorElement>(
+            'nav a[href$="/management/users"][aria-haspopup="menu"]'
+        )
+        required(required(userMenu).parentElement).dispatchEvent(new PointerEvent('pointerenter'))
         const squadLink = await until(
-            () => select('nav [role=menu]:not([inert]) a[href$="/management/internal-squads"]'),
+            () =>
+                select<HTMLAnchorElement>(
+                    'nav [role=menu]:not([inert]) a[href$="/management/internal-squads"]'
+                ),
             'The Users menu did not expose its squad links'
         )
         await until(() => {
-            const menu = squadLink.closest('[role=menu]')
-            const menuBox = menu.getBoundingClientRect()
-            const triggerBox = userMenu.getBoundingClientRect()
+            const menu = squadLink.closest<HTMLElement>('[role=menu]')
+            const menuBox = required(menu).getBoundingClientRect()
+            const triggerBox = required(userMenu).getBoundingClientRect()
             const gapTarget = document.elementFromPoint(menuBox.left + 16, triggerBox.bottom + 4)
             return (
                 Math.abs(menuBox.top - triggerBox.bottom - 8) < 0.02 &&
-                gapTarget?.closest('[role=menu]') === menu
+                gapTarget?.closest<HTMLElement>('[role=menu]') === menu
             )
         }, 'The desktop menu gap did not preserve pointer access')
         squadLink.click()
@@ -475,12 +582,12 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             await until(
                 () =>
                     location.pathname.endsWith('/management/internal-squads') &&
-                    select('.dashboard-content')
+                    get('.route-content')
                         .getAnimations()
                         .some(
                             (animation) =>
                                 animation.id === 'dashboard-page-entry' &&
-                                animation.effect.getTiming().duration === 300
+                                required(animation.effect).getTiming().duration === 300
                         ),
                 'Changing dashboard pages did not play the entry fade'
             )
@@ -495,32 +602,38 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         const nodes = await until(
             () =>
                 select('dialog[open] details summary')?.textContent.includes('Demo node') &&
-                select('dialog[open]'),
+                select<HTMLDialogElement>('dialog[open]'),
             'Squad accessible nodes did not load'
         )
-        nodes.querySelector('summary').click()
-        if (!nodes.querySelector('details[open] ul')?.textContent.includes('Demo inbound')) {
+        required(nodes.querySelector('summary')).click()
+        if (
+            !nodes
+                .querySelector<HTMLElement>('details[open] ul')
+                ?.textContent.includes('Demo inbound')
+        ) {
             throw new Error('Squad node did not expose its active inbound')
         }
-        findButton('Close', nodes).click()
-        await until(() => !select('dialog'), 'Accessible nodes did not close')
+        getButton('Close', nodes).click()
+        await until(() => !select<HTMLDialogElement>('dialog'), 'Accessible nodes did not close')
 
-        findButton('Squad actions').click()
+        getButton('Squad actions').click()
         await until(() => findButton('Usage stats'), 'Squad actions did not reopen').then(
             (button) => button.click()
         )
         const usage = await until(
             () =>
-                select('dialog[open]')?.textContent.includes('No data available') &&
-                select('dialog[open]'),
+                select<HTMLDialogElement>('dialog[open]')?.textContent.includes(
+                    'No data available'
+                ) && select<HTMLDialogElement>('dialog[open]'),
             'Squad usage did not apply its default threshold'
         )
-        const threshold = usage.querySelector('input[name=minTrafficGib]')
-        threshold.value = '1.5'
-        threshold.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Update', usage).click()
+        const threshold = usage.querySelector<HTMLInputElement>('input[name=minTrafficGib]')
+        required(threshold).value = '1.5'
+        required(threshold).dispatchEvent(new Event('input', { bubbles: true }))
+        getButton('Update', usage).click()
         await until(
-            () => usage.querySelector(`a[href="${scope}dashboard/open/user/42"]`),
+            () =>
+                usage.querySelector<HTMLAnchorElement>(`a[href="${scope}dashboard/open/user/42"]`),
             'Squad usage did not apply the threshold or preserve the user link base path'
         )
         const more = await until(() => {
@@ -530,24 +643,25 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         more.click()
         await until(
             () =>
-                usage.querySelector(`a[href="${scope}dashboard/open/user/43"]`) &&
-                !findButton('Load more', usage),
+                usage.querySelector<HTMLAnchorElement>(
+                    `a[href="${scope}dashboard/open/user/43"]`
+                ) && !findButton('Load more', usage),
             'Squad usage did not apply the response cursor'
         )
-        findButton('Close', usage).click()
-        await until(() => !select('dialog'), 'Squad usage did not close')
+        getButton('Close', usage).click()
+        await until(() => !select<HTMLDialogElement>('dialog'), 'Squad usage did not close')
 
-        findButton('Squad actions').click()
+        getButton('Squad actions').click()
         const remove = await until(() => findButton('Remove users'), 'Squad actions did not reopen')
         remove.click()
         const cancel = await confirmation()
         if (document.activeElement !== findButton('Cancel', cancel))
             throw new Error('A confirmation did not focus Cancel')
-        findButton('Cancel', cancel).click()
+        getButton('Cancel', cancel).click()
         await until(() => !cancel.isConnected, 'Cancel did not close confirmation')
         if (select('.squad-list li [title=Users]')?.textContent.trim() === '0')
             throw new Error('Cancel removed squad members')
-        findButton('Squad actions').click()
+        getButton('Squad actions').click()
         const removeAfterCancel = await until(
             () => findButton('Remove users'),
             'Squad actions did not reopen after cancellation'
@@ -558,7 +672,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('.squad-list li [title=Users]')?.textContent.trim() === '0',
             'Removing members did not refresh the squad'
         )
-        findButton('Squad actions').click()
+        getButton('Squad actions').click()
         const add = await until(() => {
             const button = findButton('Add all users')
             return button && !button.disabled && button
@@ -570,39 +684,42 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Adding members did not refresh the squad'
         )
 
-        clickVisibleCenter(select('.squad-list .card-icon'))
+        clickVisibleCenter(get('.squad-list .card-icon'))
         const squadInbounds = await until(
-            () => select('dialog.squad-inbounds[open] input[type=search]')?.closest('dialog'),
+            () =>
+                select<HTMLInputElement>('dialog.squad-inbounds[open] input[type=search]')?.closest(
+                    'dialog'
+                ),
             'Opening the squad did not show the searchable inbound drawer'
         )
-        const inboundSearch = squadInbounds.querySelector('input[type=search]')
-        inboundSearch.value = 'Second profile'
-        inboundSearch.dispatchEvent(new Event('input', { bubbles: true }))
+        const inboundSearch = squadInbounds.querySelector<HTMLInputElement>('input[type=search]')
+        required(inboundSearch).value = 'Second profile'
+        required(inboundSearch).dispatchEvent(new Event('input', { bubbles: true }))
         const profileToggle = await until(
             () =>
-                squadInbounds.querySelectorAll('.profile-toggle').length === 1 &&
+                squadInbounds.querySelectorAll<HTMLElement>('.profile-toggle').length === 1 &&
                 findButton('Second profile', squadInbounds),
             'Searching the squad did not match the profile name'
         )
         profileToggle.click()
         await until(
-            () => squadInbounds.querySelector('.profile-inbounds input:checked'),
+            () => squadInbounds.querySelector<HTMLInputElement>('.profile-inbounds input:checked'),
             'The grouped drawer did not show the saved inbound'
         )
-        inboundSearch.value = ''
-        inboundSearch.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Flat list', squadInbounds).click()
+        required(inboundSearch).value = ''
+        required(inboundSearch).dispatchEvent(new Event('input', { bubbles: true }))
+        getButton('Flat list', squadInbounds).click()
         const unselected = await until(
-            () => squadInbounds.querySelector('input[value=unselected]'),
+            () => squadInbounds.querySelector<HTMLInputElement>('input[value=unselected]'),
             'The flat inbound list did not have its selection filters'
         )
         unselected.click()
         const secondInbound = await until(
             () =>
                 squadInbounds
-                    .querySelector('.flat-list label')
+                    .querySelector<HTMLLabelElement>('.flat-list label')
                     ?.textContent.includes('extra-inbound') &&
-                squadInbounds.querySelector('.flat-list input[type=checkbox]'),
+                squadInbounds.querySelector<HTMLInputElement>('.flat-list input[type=checkbox]'),
             'The Unselected filter did not show the other inbound'
         )
         secondInbound.click()
@@ -610,21 +727,24 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => squadInbounds.textContent.includes('No inbounds found'),
             'Selecting the inbound did not update the filtered list'
         )
-        squadInbounds.querySelector('input[value=selected]').click()
+        required(squadInbounds.querySelector<HTMLInputElement>('input[value=selected]')).click()
         await until(
             () =>
-                squadInbounds.querySelectorAll('.flat-list input[type=checkbox]:checked').length ===
-                2,
+                squadInbounds.querySelectorAll<HTMLInputElement>(
+                    '.flat-list input[type=checkbox]:checked'
+                ).length === 2,
             'The Selected filter did not retain both drafts'
         )
-        squadInbounds.querySelector('.flat-list .inbound-actions button').click()
+        required(
+            squadInbounds.querySelector<HTMLButtonElement>('.flat-list .inbound-actions button')
+        ).click()
         const inboundPreview = await until(
             () => select('dialog[open] .json-report')?.closest('dialog'),
             'The inbound metadata did not open a JSON preview'
         )
-        findButton('Close', inboundPreview).click()
+        getButton('Close', inboundPreview).click()
         await until(() => !inboundPreview.isConnected, 'The inbound JSON preview did not close')
-        findButton('Save', squadInbounds).click()
+        getButton('Save', squadInbounds).click()
         await until(
             () =>
                 !squadInbounds.isConnected &&
@@ -633,32 +753,37 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
 
         const squadCard = select('.squad-list li')
-        if (!findButton('Tags', squadCard)) findButton('Squad actions', squadCard).click()
+        if (!findButton('Tags', squadCard)) getButton('Squad actions', squadCard).click()
         const tagsAction = await until(
             () => findButton('Tags', squadCard),
             'The squad menu did not include tag editing'
         )
         tagsAction.click()
-        const editor = await until(() => select('dialog[open]'), 'Squad editor did not open')
-        const tags = editor.querySelector('input[name=tags]')
-        tags.value = ' demo, DEMO '
-        tags.dispatchEvent(new Event('input', { bubbles: true }))
+        const editor = await until(
+            () => select<HTMLDialogElement>('dialog[open]'),
+            'Squad editor did not open'
+        )
+        const tags = editor.querySelector<HTMLInputElement>('input[name=tags]')
+        required(tags).value = ' demo, DEMO '
+        required(tags).dispatchEvent(new Event('input', { bubbles: true }))
         const saveTags = await until(() => {
             const button = findButton('Save · Tags', editor)
             return button && !button.disabled && button
         }, 'Tag editing did not enable Save')
         saveTags.click()
         await until(
-            () => select('.squad-list li')?.textContent.includes('DEMO') && tags.value === 'DEMO',
+            () =>
+                select('.squad-list li')?.textContent.includes('DEMO') &&
+                required(tags).value === 'DEMO',
             'Tag changes did not normalize and refresh the squad'
         )
-        findButton('Cancel', editor).click()
-        await until(() => !select('dialog'), 'Squad editor did not close')
+        getButton('Cancel', editor).click()
+        await until(() => !select<HTMLDialogElement>('dialog'), 'Squad editor did not close')
 
         const demoTag = await until(
             () =>
-                [...document.querySelectorAll('.tag-bar button')].find((button) =>
-                    button.textContent.includes('DEMO')
+                [...document.querySelectorAll<HTMLButtonElement>('.tag-bar button')].find(
+                    (button) => button.textContent.includes('DEMO')
                 ),
             'The saved squad tag did not appear in the filter bar'
         )
@@ -668,15 +793,16 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Tag filter did not retain the matching squad'
         )
 
-        select('nav a[href$="/management/external-squads"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/external-squads"]').click()
         const externalCard = await until(
-            () => select(`.squad-list a[href$="/external-squad/${externalUuid}"]`),
+            () =>
+                select<HTMLAnchorElement>(`.squad-list a[href$="/external-squad/${externalUuid}"]`),
             'External squad did not load'
         )
-        const squadsView = externalCard.closest('.dashboard-content')
+        const squadsView = externalCard.closest<HTMLElement>('.route-content')
         await until(
             () =>
-                !squadsView
+                !required(squadsView)
                     .getAnimations()
                     .some((animation) => animation.id === 'dashboard-page-entry'),
             'The squads list entry animation did not finish'
@@ -684,47 +810,54 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         externalCard.click()
         const external = await until(
             () =>
-                select('dialog.external-squad-drawer[open] input[name=MIHOMO]')?.closest('dialog'),
+                select<HTMLInputElement>(
+                    'dialog.external-squad-drawer[open] input[name=MIHOMO]'
+                )?.closest('dialog'),
             'External squad template selectors did not load'
         )
         if (
             !externalCard.isConnected ||
-            externalCard.closest('.route-content').inert ||
-            squadsView.getAnimations().some((animation) => animation.id === 'dashboard-page-entry')
+            required(externalCard.closest<HTMLElement>('.route-content')).inert ||
+            required(squadsView)
+                .getAnimations()
+                .some((animation) => animation.id === 'dashboard-page-entry')
         ) {
             throw new Error('Opening the squad drawer did not preserve the squads list')
         }
-        const templateTypes = [...external.querySelectorAll('input[type=hidden]')].map(
-            (field) => field.name
-        )
-        const templateInput = (type) =>
-            external
-                .querySelector(`input[name=${type}]`)
-                .parentElement.querySelector('[role=combobox]')
+        const templateTypes = [
+            ...external.querySelectorAll<HTMLInputElement>('input[type=hidden]')
+        ].map((field) => field.name)
+        const templateInput = (type: string) =>
+            required(
+                required(external.querySelector<HTMLInputElement>(`input[name=${type}]`))
+                    .parentElement
+            ).querySelector<HTMLInputElement>('[role=combobox]')
         if (
             document.activeElement !== external ||
             templateTypes.join(',') !== 'XRAY_JSON,MIHOMO,STASH,SINGBOX,CLASH' ||
-            !templateInput('XRAY_JSON').disabled
+            !required(templateInput('XRAY_JSON')).disabled
         ) {
             throw new Error(
                 'External squad initial focus or template controls differ from the drawer'
             )
         }
-        templateInput('MIHOMO').click()
+        required(templateInput('MIHOMO')).click()
         const mihomoOption = await until(
             () => select('dialog.external-squad-drawer [role=option]'),
             'Mihomo template dropdown did not open'
         )
         mihomoOption.click()
         await until(
-            () => external.querySelector('input[name=MIHOMO]').value === mihomoUuid,
+            () =>
+                required(external.querySelector<HTMLInputElement>('input[name=MIHOMO]')).value ===
+                mihomoUuid,
             'Mihomo template was not selected'
         )
-        findButton('Save', external).click()
+        getButton('Save', external).click()
         await until(
             () =>
                 external
-                    .querySelector('[role=status]')
+                    .querySelector<HTMLElement>('[role=status]')
                     ?.textContent.includes('Operation completed'),
             'Saving the visible template did not preserve the hidden Base64 template'
         )
@@ -737,7 +870,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
         )
         const addOverride = await until(
-            () => external.querySelector('[role=combobox][aria-label="Add override"]'),
+            () => external.querySelector<HTMLElement>('[role=combobox][aria-label="Add override"]'),
             'External squad settings did not open by keyboard'
         )
         const settingsTab = findButton('Settings', external)
@@ -750,26 +883,27 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         addOverride.click()
         const randomize = await until(
             () =>
-                [...external.querySelectorAll('[role=option]')].find(
+                [...external.querySelectorAll<HTMLElement>('[role=option]')].find(
                     (option) => option.textContent.trim() === 'Randomize hosts'
                 ),
             'Randomize hosts was missing from the override list'
         )
         randomize.click()
         const override = await until(
-            () => external.querySelector('input[role=switch][name=randomizeHosts]'),
+            () =>
+                external.querySelector<HTMLInputElement>('input[role=switch][name=randomizeHosts]'),
             'Adding an override did not display its switch'
         )
         override.click()
-        findButton('Save', external).click()
+        getButton('Save', external).click()
         await until(
             () =>
                 external
-                    .querySelector('[role=status]')
+                    .querySelector<HTMLElement>('[role=status]')
                     ?.textContent.includes('Operation completed'),
             'Could not save a selected subscription override'
         )
-        findButton('Close', external).click()
+        getButton('Close', external).click()
         const externalActions = await until(
             () =>
                 !external.isConnected &&
@@ -785,22 +919,22 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         renameExternal.click()
         await until(() => {
-            const field = select('dialog[open] input[name=name]')
+            const field = select<HTMLInputElement>('dialog[open] input[name=name]')
             return (
                 field?.placeholder === 'Fixture external squad' && field === document.activeElement
             )
         }, 'External squad rename action did not open its dialog')
-        findButton('Close', select('dialog[open]')).click()
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
         await until(
             () =>
-                !select('dialog.external-squad-drawer') &&
+                !select<HTMLDialogElement>('dialog.external-squad-drawer') &&
                 location.pathname.endsWith('/management/external-squads'),
             'The identity form did not return to the squads list'
         )
 
-        select('nav a[href$="/management/config-profiles"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/config-profiles"]').click()
         await until(() => select('.profile-list li'), 'Config profiles did not load')
-        clickVisibleCenter(select('.profile-list .profile-icon'))
+        clickVisibleCenter(get('.profile-list .profile-icon'))
         await until(
             () => location.pathname.includes('/management/config-profiles/'),
             'Clicking a profile card outside its title did not open it'
@@ -817,10 +951,10 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             configSave.click()
             if (configSave.textContent.trim() === 'Save anyway') {
                 const saveAnyway = await until(
-                    () => select('dialog[open]'),
+                    () => select<HTMLDialogElement>('dialog[open]'),
                     'Saving an unvalidated config did not ask for confirmation'
                 )
-                findButton('Save', saveAnyway).click()
+                getButton('Save', saveAnyway).click()
                 await until(() => !saveAnyway.isConnected, 'Save confirmation did not close')
             }
         }
@@ -830,17 +964,17 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Config save failure did not show a notification'
         )
         if (
-            configError.querySelector('.mantine-Notification-title')?.textContent !==
+            configError.querySelector<HTMLElement>('.mantine-Notification-title')?.textContent !==
                 'Update Config Profile' ||
             !configError
-                .querySelector('.mantine-Notification-description')
+                .querySelector<HTMLElement>('.mantine-Notification-description')
                 ?.textContent.includes('duplicate inbound tag')
         )
             throw new Error('The profile save notification lost its operation or backend message')
-        findButton('Close', configError).click()
+        getButton('Close', configError).click()
         await until(() => !configError.isConnected, 'The profile save notification did not close')
 
-        const statusButton = (label) => {
+        const statusButton = (label: string) => {
             const summary = select('.application-status .status-summary')
             return summary && findButton(label, summary)
         }
@@ -849,7 +983,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => statusButton('Failed 25'),
             'The editor did not count all nodes with the same persisted rejection'
         )
-        if (statusDetails() || select('.application-status').offsetHeight > 64)
+        if (statusDetails() || get('.application-status').offsetHeight > 64)
             throw new Error('A large number of failures expanded the status bar')
         previousFailures.click()
         const failures = await until(statusDetails, 'Failed nodes did not expand')
@@ -867,7 +1001,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         const originalConfigLine = configLine.textContent
         const { x: configX, y: configY, height: configHeight } = configLine.getBoundingClientRect()
-        document.body.dataset.editorInput = JSON.stringify({
+        document.body.dataset['editorInput'] = JSON.stringify({
             text: ' ',
             x: configX + 4,
             y: configY + configHeight / 2
@@ -898,7 +1032,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => statusDetails()?.querySelector('li')?.textContent === 'GeoCheck node',
             'The successful nodes did not expand'
         )
-        statusButton('Failed 1').click()
+        required(statusButton('Failed 1')).click()
         const failed = await until(
             () =>
                 statusDetails()?.querySelector('code')?.textContent ===
@@ -907,44 +1041,44 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         if (
             failed.querySelectorAll('li').length !== 1 ||
-            failed.querySelector('li').textContent !== 'Panel core node'
+            required(failed.querySelector('li')).textContent !== 'Panel core node'
         )
             throw new Error('The editor lost the rejected node or reported a disabled node')
 
-        select('nav a[href$="/management/config-profiles"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/config-profiles"]').click()
         await until(() => select('.profile-list li'), 'Config profiles did not reopen')
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true }))
         const spotlight = await until(
-            () => select('.entity-spotlight[open]'),
+            () => select<HTMLDialogElement>('.entity-spotlight[open]'),
             'Config profile spotlight did not open with Ctrl+F'
         )
         const searchProfiles = spotlight.querySelector('input')
         if (document.activeElement !== searchProfiles)
             throw new Error('Spotlight search did not focus')
-        const initialResult = spotlight.querySelector('[aria-selected=true]')
+        const initialResult = spotlight.querySelector<HTMLElement>('[aria-selected=true]')
         searchProfiles.dispatchEvent(
             new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true, bubbles: true })
         )
         await until(() => {
-            const result = spotlight.querySelector('[aria-selected=true]')
+            const result = spotlight.querySelector<HTMLElement>('[aria-selected=true]')
             return result && result !== initialResult
         }, 'ArrowDown did not change the active spotlight result')
         searchProfiles.value = 'first'
         searchProfiles.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
             () =>
-                spotlight.querySelectorAll('[role=option]').length === 1 &&
+                spotlight.querySelectorAll<HTMLElement>('[role=option]').length === 1 &&
                 spotlight.querySelector('mark')?.textContent === 'First',
             'Spotlight did not filter and highlight the matching query'
         )
         spotlight.close()
         await until(() => !spotlight.open, 'Spotlight did not close')
         const profileNames = () =>
-            [...document.querySelectorAll('.profile-list h2')].map((heading) =>
+            [...document.querySelectorAll<HTMLElement>('.profile-list h2')].map((heading) =>
                 heading.textContent.trim()
             )
-        const profileCards = [...document.querySelectorAll('.profile-list li')]
-        clickVisibleCenter(findButton('Profile actions', profileCards[0]))
+        const profileCards = [...document.querySelectorAll<HTMLElement>('.profile-list li')]
+        clickVisibleCenter(getButton('Profile actions', profileCards[0]))
         const profileActions = await until(
             () => select('[role=menu][aria-label="Profile actions"]:popover-open'),
             'Profile actions did not open'
@@ -954,13 +1088,14 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }
         profileActions.hidePopover()
         const profileHandle = findButton('Reorder First profile', profileCards[0])
-        const releaseProfile = dragBetween(profileHandle, profileCards[1], {
-            x: profileCards[1].getBoundingClientRect().left + 8
+        const releaseProfile = dragBetween(required(profileHandle), required(profileCards[1]), {
+            x: required(profileCards[1]).getBoundingClientRect().left + 8
         })
         await until(
             () =>
                 ['--reorder-x', '--reorder-y'].some(
-                    (property) => parseFloat(profileCards[1].style.getPropertyValue(property)) < 0
+                    (property) =>
+                        parseFloat(required(profileCards[1]).style.getPropertyValue(property)) < 0
                 ),
             'The next profile did not move out of the way during the drag'
         )
@@ -968,11 +1103,11 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         await until(
             () =>
                 profileNames().join(',') === 'Second profile,First profile' &&
-                profileHandle.hasAttribute('data-reorder-handle'),
+                required(profileHandle).hasAttribute('data-reorder-handle'),
             'Config profile reorder did not persist'
         )
         const secondProfile = select('.profile-list li')
-        clickVisibleCenter(findButton('Inbounds (1)', secondProfile))
+        clickVisibleCenter(getButton('Inbounds (1)', secondProfile))
         const inbound = await until(
             () =>
                 select('dialog[open] summary')?.textContent.includes('fixture-inbound') &&
@@ -982,20 +1117,22 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         inbound.click()
         await until(
             () =>
-                select('dialog[open] a[href*="/open/internal-squad/"]')?.textContent ===
-                'Demo squad',
+                select<HTMLAnchorElement>('dialog[open] a[href*="/open/internal-squad/"]')
+                    ?.textContent === 'Demo squad',
             'Config profile inbound did not link its squad'
         )
-        findButton('Close', select('dialog[open]')).click()
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
         await until(() => !inbound.isConnected, 'Inbound dialog did not close')
-        findButton('Nodes (1)', secondProfile).click()
+        getButton('Nodes (1)', secondProfile).click()
         await until(
-            () => select('dialog[open] a[href*="/open/node/"]')?.textContent === 'GeoCheck node',
+            () =>
+                select<HTMLAnchorElement>('dialog[open] a[href*="/open/node/"]')?.textContent ===
+                'GeoCheck node',
             'Config profile did not link its active node'
         )
-        findButton('Close', select('dialog[open]')).click()
-        await until(() => !select('dialog[open]'), 'Node dialog did not close')
-        findButton('Profile actions', secondProfile).click()
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        await until(() => !select<HTMLDialogElement>('dialog[open]'), 'Node dialog did not close')
+        getButton('Profile actions', secondProfile).click()
         await until(
             () => findButton('View computed', secondProfile),
             'Profile actions did not open'
@@ -1004,69 +1141,77 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('dialog[open] pre')?.textContent.includes('fixture-computed'),
             'Computed config did not load'
         )
-        findButton('Close', select('dialog[open]')).click()
-        await until(() => !select('dialog[open]'), 'Computed config dialog did not close')
-        findButton('Profile actions', secondProfile).click()
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'Computed config dialog did not close'
+        )
+        getButton('Profile actions', secondProfile).click()
         await until(() => findButton('Rename', secondProfile), 'Profile actions did not open').then(
             (button) => button.click()
         )
-        const renameDialog = await until(() => select('dialog[open]'), 'Rename dialog did not open')
-        const name = renameDialog.querySelector('input[name=name]')
-        name.value = 'Renamed profile'
-        name.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Save', renameDialog).click()
+        const renameDialog = await until(
+            () => select<HTMLDialogElement>('dialog[open]'),
+            'Rename dialog did not open'
+        )
+        const name = renameDialog.querySelector<HTMLInputElement>('input[name=name]')
+        required(name).value = 'Renamed profile'
+        required(name).dispatchEvent(new Event('input', { bubbles: true }))
+        getButton('Save', renameDialog).click()
         await until(
             () =>
-                !select('dialog[open]') &&
+                !select<HTMLDialogElement>('dialog[open]') &&
                 profileNames().join(',') === 'Renamed profile,First profile',
             'Config profile rename did not persist'
         )
-        findButton('Profile actions', select('.profile-list li')).click()
+        getButton('Profile actions', select('.profile-list li')).click()
         await until(
             () => findButton('Tags', select('.profile-list li')),
             'Profile actions did not open'
         ).then((button) => button.click())
         const profileTags = await until(
-            () => select('dialog[open]'),
+            () => select<HTMLDialogElement>('dialog[open]'),
             'Profile tag editor did not open'
         )
-        const profileTagInput = profileTags.querySelector('input[name=tags]')
-        profileTagInput.value = ' stage, STAGE '
-        profileTagInput.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Save', profileTags).click()
+        const profileTagInput = profileTags.querySelector<HTMLInputElement>('input[name=tags]')
+        required(profileTagInput).value = ' stage, STAGE '
+        required(profileTagInput).dispatchEvent(new Event('input', { bubbles: true }))
+        getButton('Save', profileTags).click()
         await until(
             () =>
-                !select('dialog[open]') &&
+                !select<HTMLDialogElement>('dialog[open]') &&
                 select('.profile-list li')?.textContent.includes('STAGE'),
             'Profile tags did not refresh'
         )
-        select('.tag-bar button:nth-child(2)').click()
+        get<HTMLButtonElement>('.tag-bar button:nth-child(2)').click()
         await until(
             () => profileNames().join(',') === 'Renamed profile',
             'Profile tag filter did not select the matching profile'
         )
 
-        findButton('Xray snippets').click()
+        getButton('Xray snippets').click()
         const snippets = await until(() => {
-            const dialog = select('dialog[open]')
+            const dialog = select<HTMLDialogElement>('dialog[open]')
             return dialog && findButton('Edit', dialog) && dialog
         }, 'Xray snippets did not load')
-        findButton('Edit', snippets).click()
+        getButton('Edit', snippets).click()
         await until(
-            () => snippets.querySelector('.monaco-editor'),
+            () => snippets.querySelector<HTMLElement>('.monaco-editor'),
             'Snippet editor did not load Monaco'
         )
-        findButton('Save', snippets).click()
+        getButton('Save', snippets).click()
         const apply = await until(
             () => findButton('Apply now', snippets),
             'Editing a snippet did not offer to apply it to nodes'
         )
         apply.click()
         await until(
-            () => !findButton('Apply now', snippets) && snippets.querySelector('[role=status]'),
+            () =>
+                !findButton('Apply now', snippets) &&
+                snippets.querySelector<HTMLElement>('[role=status]'),
             'Snippet sync did not finish'
         )
-        findButton('Delete', snippets).click()
+        getButton('Delete', snippets).click()
         await confirmAction()
         const applyDeletion = await until(
             () => !findButton('Edit', snippets) && findButton('Apply now', snippets),
@@ -1074,31 +1219,36 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         applyDeletion.click()
         await until(
-            () => !findButton('Apply now', snippets) && snippets.querySelector('[role=status]'),
+            () =>
+                !findButton('Apply now', snippets) &&
+                snippets.querySelector<HTMLElement>('[role=status]'),
             'Syncing a deleted snippet did not finish'
         )
-        findButton('Close', snippets).click()
-        await until(() => !select('dialog[open]'), 'Snippet dialog did not close')
+        getButton('Close', snippets).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'Snippet dialog did not close'
+        )
 
-        findButton('Create', select('main')).click()
+        getButton('Create', select('main')).click()
         const profileName = await until(
-            () => select('dialog[open] input[name=name]'),
+            () => select<HTMLInputElement>('dialog[open] input[name=name]'),
             'The profile creation form did not open'
         )
         if (document.activeElement !== profileName || !profileName.required)
             throw new Error('The profile name was not focused and required')
         if (
-            findButton('Create', profileName.closest('dialog')).disabled ||
+            getButton('Create', profileName.closest('dialog')).disabled ||
             profileName.validity.valid
         )
             throw new Error('The empty profile form did not preserve required-field validation')
         profileName.value = 'New profile'
         profileName.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
-            () => !findButton('Create', profileName.closest('dialog')).disabled,
+            () => !getButton('Create', profileName.closest('dialog')).disabled,
             'The profile name was rejected'
         )
-        findButton('Create', profileName.closest('dialog')).click()
+        getButton('Create', profileName.closest('dialog')).click()
         await until(
             () =>
                 location.pathname.endsWith(
@@ -1107,9 +1257,9 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Creating a profile did not open its editor'
         )
 
-        select('nav a[href$="/management/nodes"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/nodes"]').click()
         await until(
-            () => select('main.nodes-page ul a[href*="/open/node/"]'),
+            () => select<HTMLAnchorElement>('main.nodes-page ul a[href*="/open/node/"]'),
             'Node cards did not render before the scroll container could measure them'
         )
         const openRestartOptions = async () => {
@@ -1124,7 +1274,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             )
         }
         const cancelledRestart = await openRestartOptions()
-        findButton('Close', cancelledRestart).click()
+        getButton('Close', cancelledRestart).click()
         await until(() => !cancelledRestart.isConnected, 'Restart options did not close')
         for (const label of ['Graceful', 'Force']) {
             const dialog = await openRestartOptions()
@@ -1136,7 +1286,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             option.click()
             await until(() => !dialog.isConnected, `The ${label} restart did not close the dialog`)
         }
-        const restartModes = await fetch('/fixture/restart-modes').then((response) =>
+        const restartModes: unknown = await fetch('/fixture/restart-modes').then((response) =>
             response.json()
         )
         if (JSON.stringify(restartModes) !== '[false,true]')
@@ -1144,27 +1294,31 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 'The restart choices did not send distinct modes or closing sent a request'
             )
         await until(
-            () => !findButton('Restart all nodes').disabled,
+            () => !getButton('Restart all nodes').disabled,
             'The restart request did not finish refreshing the nodes'
         )
-        findButton('Table', select('main')).click()
+        getButton('Table', select('main')).click()
         await until(
-            () => select('main.nodes-page table a[href*="/open/node/"]'),
+            () => select<HTMLAnchorElement>('main.nodes-page table a[href*="/open/node/"]'),
             'Switching to the node table did not render its rows'
         )
-        findButton('Cards', select('main')).click()
+        getButton('Cards', select('main')).click()
         const nodeLink = await until(
-            () => select('main.nodes-page ul a[href*="/open/node/"]'),
+            () => select<HTMLAnchorElement>('main.nodes-page ul a[href*="/open/node/"]'),
             'Switching back to cards left the node list empty'
         )
-        const nodeCards = [...document.querySelectorAll('main.nodes-page .node-item')]
-        const vitals = nodeCards[0].querySelector('.vitals')
-        const ram = vitals.querySelector('.memory').getBoundingClientRect()
-        const cpu = vitals.querySelector('.la-metric').getBoundingClientRect()
+        const nodeCards = [...document.querySelectorAll<HTMLElement>('main.nodes-page .node-item')]
+        const vitals = required(nodeCards[0]).querySelector<HTMLElement>('.vitals')
+        const ram = required(
+            required(vitals).querySelector<HTMLElement>('.memory')
+        ).getBoundingClientRect()
+        const cpu = required(
+            required(vitals).querySelector<HTMLElement>('.la-metric')
+        ).getBoundingClientRect()
         if (Math.abs(ram.top + ram.height / 2 - cpu.top - cpu.height / 2) > 2)
             throw new Error('Node metrics wrap to a second line on desktop')
         const firstNodeHandle = findButton('Actions', nodeCards[0])
-        const releaseNode = dragBetween(firstNodeHandle, nodeCards[2])
+        const releaseNode = dragBetween(required(firstNodeHandle), required(nodeCards[2]))
         await until(
             () =>
                 nodeCards
@@ -1175,67 +1329,68 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
         releaseNode()
         await until(
-            () => !nodeCards[1].hasAttribute('data-reorder-moving'),
+            () => !required(nodeCards[1]).hasAttribute('data-reorder-moving'),
             'Cancelling did not restore the node cards'
         )
         if (select('main.nodes-page .node-item') !== nodeCards[0])
             throw new Error('Cancelling changed the saved node order')
         const list = nodeCards[0].parentElement
-        const nodeOrder = () => [...list.querySelectorAll('.node-item')]
-        dragBetween(firstNodeHandle, nodeCards[2], {
-            x: list.getBoundingClientRect().left - 8
+        const nodeOrder = () => [...required(list).querySelectorAll<HTMLElement>('.node-item')]
+        dragBetween(required(firstNodeHandle), required(nodeCards[2]), {
+            x: required(list).getBoundingClientRect().left - 8
         })()
         await new Promise(requestAnimationFrame)
         if (nodeOrder()[0] !== nodeCards[0])
             throw new Error('Dropping outside the node list lane changed the order')
 
-        dragBetween(firstNodeHandle, nodeCards[2], {
-            y: list.getBoundingClientRect().bottom + 16
+        dragBetween(required(firstNodeHandle), required(nodeCards[2]), {
+            y: required(list).getBoundingClientRect().bottom + 16
         })()
         await until(
             () =>
                 nodeOrder()[0] === nodeCards[1] &&
                 nodeOrder()[1] === nodeCards[2] &&
                 nodeOrder()[2] === nodeCards[0] &&
-                firstNodeHandle.hasAttribute('data-reorder-handle'),
+                required(firstNodeHandle).hasAttribute('data-reorder-handle'),
             'Dropping past the last node did not persist the three-card order'
         )
-        dragBetween(firstNodeHandle, nodeCards[1])()
+        dragBetween(required(firstNodeHandle), required(nodeCards[1]))()
         await until(
             () =>
                 nodeOrder().every((card, index) => card === nodeCards[index]) &&
-                firstNodeHandle.hasAttribute('data-reorder-handle'),
+                required(firstNodeHandle).hasAttribute('data-reorder-handle'),
             'The original node order did not return'
         )
         if (select('.notifications')?.textContent.includes('Operation completed'))
             throw new Error('Reordering nodes showed a success notification')
-        findButton('Search', select('main')).click()
+        getButton('Search', select('main')).click()
         const nodeSearch = await until(
-            () => select('dialog.entity-spotlight[open]'),
+            () => select<HTMLDialogElement>('dialog.entity-spotlight[open]'),
             'Nodes did not open the search spotlight'
         )
         const nodeResult =
             findButton('GeoCheck node', nodeSearch) ??
-            [...nodeSearch.querySelectorAll('[role=option]')].find((item) =>
+            [...nodeSearch.querySelectorAll<HTMLElement>('[role=option]')].find((item) =>
                 item.textContent.includes('GeoCheck node')
             )
-        nodeResult.click()
+        required(nodeResult).click()
         const foundNode = await until(
-            () => select('dialog.node-details[open]'),
+            () => select<HTMLDialogElement>('dialog.node-details[open]'),
             'Node spotlight did not open the selected node'
         )
         if (!location.pathname.endsWith('/management/nodes'))
             throw new Error('Node spotlight changed the current route')
         const systemCard = await until(
-            () => foundNode.querySelector('.node-system-card'),
+            () => foundNode.querySelector<HTMLElement>('.node-system-card'),
             'The node system card did not render telemetry'
         )
-        const meter = systemCard.querySelector('[role=progressbar]')
-        if (getComputedStyle(meter).height !== '5px')
+        const meter = systemCard.querySelector<HTMLElement>('[role=progressbar]')
+        if (getComputedStyle(required(meter)).height !== '5px')
             throw new Error('The system memory indicator is taller than the reference')
         if (
-            meter.getAttribute('aria-valuenow') !== '92' ||
-            meter.firstElementChild.style.background !== 'var(--mantine-color-red-6)'
+            required(meter).getAttribute('aria-valuenow') !== '92' ||
+            required(meter).querySelector<HTMLElement>(':scope > *')?.style.background !==
+                'var(--mantine-color-red-6)'
         ) {
             throw new Error('High memory usage did not show the correct warning')
         }
@@ -1247,10 +1402,11 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             throw new Error('System metrics or the network summary are incorrect')
         }
         systemCard.style.width = '300px'
-        const hardware = systemCard.querySelector('.hardware-stats')
-        const cpuRow = hardware.firstElementChild
+        const hardware = systemCard.querySelector<HTMLElement>('.hardware-stats')
+        const cpuRow = required(hardware).firstElementChild
         if (
-            cpuRow.getBoundingClientRect().width !== hardware.getBoundingClientRect().width ||
+            required(cpuRow).getBoundingClientRect().width !==
+                required(hardware).getBoundingClientRect().width ||
             systemCard.scrollWidth > systemCard.clientWidth
         ) {
             throw new Error(
@@ -1258,12 +1414,12 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             )
         }
         systemCard.style.removeProperty('width')
-        findButton('Close', foundNode).click()
+        getButton('Close', foundNode).click()
         await until(() => !foundNode.isConnected, 'Node spotlight details did not close')
 
-        findButton('Create', select('main')).click()
+        getButton('Create', select('main')).click()
         const country = await until(
-            () => select('dialog.node-creation[open] [role=combobox]'),
+            () => select<HTMLInputElement>('dialog.node-creation[open] [role=combobox]'),
             'Node creation did not display the country selector'
         )
         country.focus()
@@ -1280,13 +1436,21 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
         )
         await until(
-            () => select('dialog.node-creation input[name=countryCode]')?.value === 'CA',
+            () =>
+                select<HTMLInputElement>('dialog.node-creation input[name=countryCode]')?.value ===
+                'CA',
             'Enter did not select and serialize the country'
         )
         const wizard = country.closest('dialog')
-        setValue(wizard.querySelector('input[name=name]'), 'Animation test node')
-        setValue(wizard.querySelector('input[name=address]'), '192.0.2.40')
-        findButton('Next', wizard).click()
+        setValue(
+            required(required(wizard).querySelector<HTMLInputElement>('input[name=name]')),
+            'Animation test node'
+        )
+        setValue(
+            required(required(wizard).querySelector<HTMLInputElement>('input[name=address]')),
+            '192.0.2.40'
+        )
+        getButton('Next', wizard).click()
         const selectProfile = await until(
             () => findButton('Select', wizard),
             'The node wizard did not show profile selection'
@@ -1299,9 +1463,9 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         await until(() => findButton('Select all', profilePicker), 'No inbound was available').then(
             (button) => button.click()
         )
-        findButton('Save', profilePicker).click()
+        getButton('Save', profilePicker).click()
         await until(() => !profilePicker.isConnected, 'The node profile selection did not close')
-        findButton('Create node', wizard).click()
+        getButton('Create node', wizard).click()
         const animateWizard = matchMedia('(prefers-reduced-motion: no-preference)').matches
         for (const [state, asset] of [
             ['connecting', 'satellite'],
@@ -1309,24 +1473,35 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             ['connected', 'checkmark']
         ]) {
             await until(() => {
-                const panel = wizard.querySelector(`.status-panel[data-state="${state}"]`)
-                if (!animateWizard) return panel?.querySelector('.status-animation svg')
+                const panel = required(wizard).querySelector<HTMLElement>(
+                    `.status-panel[data-state="${state}"]`
+                )
+                if (!animateWizard)
+                    return panel?.querySelector<SVGSVGElement>('.status-animation svg')
                 return (
-                    panel?.querySelector('canvas.animationReady') &&
+                    panel?.querySelector<HTMLCanvasElement>('canvas.animationReady') &&
                     performance
                         .getEntriesByType('resource')
                         .some(({ name }) => name.endsWith(`/lotties/${asset}.lottie`))
                 )
             }, `The node wizard did not render the ${state} state`)
         }
-        if (animateWizard && !wizard.querySelector('.step-bars .filled').getAnimations().length)
+        if (
+            animateWizard &&
+            !required(
+                required(wizard).querySelector<HTMLElement>('.step-bars .filled')
+            ).getAnimations().length
+        )
             throw new Error('The node wizard progress stripes did not animate')
-        findButton('Close', wizard).click()
-        await until(() => !select('dialog.node-creation'), 'The node creation dialog did not close')
+        getButton('Close', wizard).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog.node-creation'),
+            'The node creation dialog did not close'
+        )
         const nodeList = select('main.nodes-page')
         nodeLink.click()
         await until(
-            () => select('dialog.node-details[open]'),
+            () => select<HTMLDialogElement>('dialog.node-details[open]'),
             'Clicking a node in the list did not open its settings'
         )
         if (
@@ -1345,36 +1520,36 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }, 'GeoCheck was unavailable on a supported node')
         geoButton.click()
         const geo = await until(
-            () => select('.node-details dialog[open]'),
+            () => select<HTMLDialogElement>('.node-details dialog[open]'),
             'GeoCheck dialog did not open'
         )
-        findButton('IP address', geo).click()
+        getButton('IP address', geo).click()
         const ip = await until(
-            () => geo.querySelector('input[role=combobox]'),
+            () => geo.querySelector<HTMLInputElement>('input[role=combobox]'),
             'GeoCheck IP field did not appear'
         )
         ip.value = '192.0.2.10'
         ip.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
-            () => !findButton('Run check', geo).disabled,
+            () => !getButton('Run check', geo).disabled,
             'GeoCheck did not accept the selected IP'
         )
-        findButton('Run check', geo).click()
+        getButton('Run check', geo).click()
         await until(
             () =>
-                geo.querySelector('canvas.ready') &&
-                geo.querySelector('[role=status]')?.textContent.includes('Running'),
+                geo.querySelector<HTMLCanvasElement>('canvas.ready') &&
+                geo.querySelector<HTMLElement>('[role=status]')?.textContent.includes('Running'),
             'GeoCheck did not show the animated progress state'
         )
         await until(
             () =>
-                geo.querySelector('img[alt="GeoCheck"]')?.naturalWidth === 120 &&
+                geo.querySelector<HTMLImageElement>('img[alt="GeoCheck"]')?.naturalWidth === 120 &&
                 !findButton('Download', geo)?.disabled &&
                 findButton('Copy', geo),
             'GeoCheck did not display the SVG report with image export controls'
         )
-        let geocheckDownload
-        const interceptGeocheckDownload = (event) => {
+        let geocheckDownload: Promise<Blob> | undefined
+        const interceptGeocheckDownload = (event: MouseEvent) => {
             if (!(event.target instanceof HTMLAnchorElement)) return
             if (!/^geocheck-.*\.png$/.test(event.target.download)) return
             event.preventDefault()
@@ -1382,7 +1557,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }
         document.addEventListener('click', interceptGeocheckDownload, true)
         try {
-            findButton('Download', geo).click()
+            getButton('Download', geo).click()
             const png = await until(() => geocheckDownload, 'GeoCheck did not export a PNG')
             const bitmap = await createImageBitmap(png)
             try {
@@ -1394,59 +1569,67 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         } finally {
             document.removeEventListener('click', interceptGeocheckDownload, true)
         }
-        if (geo.querySelector('.trace')) throw new Error('The trace was visible on the image tab')
-        findButton('Traceroute', geo).click()
+        if (geo.querySelector<HTMLElement>('.trace'))
+            throw new Error('The trace was visible on the image tab')
+        getButton('Traceroute', geo).click()
         const targets = await until(() => {
-            const entries = geo.querySelectorAll('.trace-target')
+            const entries = geo.querySelectorAll<HTMLElement>('.trace-target')
             return entries.length === 2 && entries
         }, 'GeoCheck did not display the trace targets')
         if (
-            targets[0].getAttribute('aria-pressed') !== 'true' ||
-            !geo.querySelector('.trace-detail')?.textContent.includes('Example trace')
+            required(targets[0]).getAttribute('aria-pressed') !== 'true' ||
+            !geo.querySelector<HTMLElement>('.trace-detail')?.textContent.includes('Example trace')
         )
             throw new Error('The first route was not selected')
-        targets[1].click()
+        required(targets[1]).click()
         await until(
             () =>
-                targets[1].getAttribute('aria-pressed') === 'true' &&
-                geo.querySelector('.hop-segment')?.textContent.includes('AS64500') &&
-                geo.querySelector('.hop-address')?.textContent.includes('192.0.2.1') &&
-                !geo.querySelector('img[alt="GeoCheck"]'),
+                required(targets[1]).getAttribute('aria-pressed') === 'true' &&
+                geo.querySelector<HTMLElement>('.hop-segment')?.textContent.includes('AS64500') &&
+                geo.querySelector<HTMLElement>('.hop-address')?.textContent.includes('192.0.2.1') &&
+                !geo.querySelector<HTMLImageElement>('img[alt="GeoCheck"]'),
             'Changing the target did not show its grouped hops'
         )
-        findButton('JSON', geo).click()
+        getButton('JSON', geo).click()
         await until(
-            () => geo.querySelector('.json-report')?.textContent.includes('connectivity'),
+            () =>
+                geo
+                    .querySelector<HTMLElement>('.json-report')
+                    ?.textContent.includes('connectivity'),
             'GeoCheck did not show the JSON tree'
         )
-        findButton('Report', geo).click()
+        getButton('Report', geo).click()
         await until(
-            () => geo.querySelector('img[alt="GeoCheck"]')?.naturalWidth === 120,
+            () => geo.querySelector<HTMLImageElement>('img[alt="GeoCheck"]')?.naturalWidth === 120,
             'GeoCheck did not return to the report image'
         )
-        findButton('Try again', geo).click()
+        getButton('Try again', geo).click()
         await until(() => findButton('Run check', geo), 'GeoCheck did not reset its form')
-        findButton('Default', geo).click()
-        findButton('Run check', geo).click()
+        getButton('Default', geo).click()
+        getButton('Run check', geo).click()
         await until(
-            () => geo.querySelector('[role=alert]')?.textContent.includes('node disabled'),
+            () =>
+                geo
+                    .querySelector<HTMLElement>('[role=alert]')
+                    ?.textContent.includes('node disabled'),
             'GeoCheck did not show the failed job message'
         )
-        findButton('Close', geo).click()
+        getButton('Close', geo).click()
         await until(() => !geo.isConnected, 'GeoCheck dialog did not close')
 
-        findButton('Metadata').click()
+        getButton('Metadata').click()
         const metadata = await until(() => {
-            const dialog = select('.node-details dialog[open]')
+            const dialog = select<HTMLDialogElement>('.node-details dialog[open]')
             return (
-                dialog?.querySelector('.json-report')?.textContent.includes('fixture-location') &&
                 dialog
+                    ?.querySelector<HTMLElement>('.json-report')
+                    ?.textContent.includes('fixture-location') && dialog
             )
         }, 'Node metadata did not load')
-        findButton('Close', metadata).click()
+        getButton('Close', metadata).click()
         await until(() => !metadata.isConnected, 'Metadata dialog did not close')
 
-        findButton('Close', select('.node-details')).click()
+        getButton('Close', select('.node-details')).click()
         await until(() => !select('.node-details'), 'Node editor did not close')
         for (const [name, source] of [
             ['GeoCheck node', 'local'],
@@ -1455,14 +1638,16 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         ]) {
             const link = await until(
                 () =>
-                    [...document.querySelectorAll('main a[href*="/open/node/"]')].find((link) =>
-                        link.textContent.trim().endsWith(name)
-                    ),
+                    [
+                        ...document.querySelectorAll<HTMLAnchorElement>(
+                            'main a[href*="/open/node/"]'
+                        )
+                    ].find((link) => link.textContent.trim().endsWith(required(name))),
                 `Missing node: ${name}`
             )
             link.click()
             const coreVersion = await until(
-                () => select('.node-details button.core-version'),
+                () => select<HTMLButtonElement>('.node-details button.core-version'),
                 'Missing Xray version control'
             )
             const managedLocally = 'Xray Core is managed on the node'
@@ -1484,7 +1669,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 )
                 if (findButton('Install now', versions))
                     throw new Error('Local core can be updated')
-                findButton('Gowave Node Go', versions).click()
+                getButton('Gowave Node Go', versions).click()
             } else {
                 if (coreVersion.disabled)
                     throw new Error('Panel and legacy cores must offer updates')
@@ -1495,7 +1680,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 'Version dialog did not open'
             )
             const confirm = await until(() => {
-                const checkbox = versions.querySelector('input[name=confirm]')
+                const checkbox = versions.querySelector<HTMLInputElement>('input[name=confirm]')
                 return checkbox && !checkbox.disabled && checkbox
             }, 'Update confirmation was unavailable')
             confirm.click()
@@ -1511,33 +1696,33 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 )
                 if (findButton('Install now', versions))
                     throw new Error('409 did not disable core updates')
-                findButton('Gowave Node Go', versions).click()
+                getButton('Gowave Node Go', versions).click()
                 await until(
-                    () => versions.querySelector('input[name=confirm]:enabled'),
+                    () => versions.querySelector<HTMLInputElement>('input[name=confirm]:enabled'),
                     'Node update was unavailable after the core conflict'
                 )
             } else {
                 await until(() => {
-                    const alert = versions.querySelector('[role=alert]')
+                    const alert = versions.querySelector<HTMLElement>('[role=alert]')
                     if (alert) throw new Error(`Update for ${name} failed: ${alert.textContent}`)
                     return versions.textContent.includes('Update accepted.')
                 }, `Update for ${name} did not report success`)
             }
-            findButton('Close', versions).click()
+            getButton('Close', versions).click()
             await until(() => !versions.isConnected, 'Version dialog did not close')
-            findButton('Close', select('.node-details')).click()
+            getButton('Close', select('.node-details')).click()
             await until(() => !select('.node-details'), 'Node editor did not close')
         }
-        select('nav a[href$="/management/settings"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/settings"]').click()
         const layoutSwitch = await until(
-            () => select('.experimental input[type=checkbox]'),
+            () => select<HTMLInputElement>('.experimental input[type=checkbox]'),
             'Desktop layout setting did not appear'
         )
         const experimental = select('.experimental')
-        if (experimental.querySelectorAll('input, [role=checkbox]').length !== 1) {
+        if (required(experimental).querySelectorAll('input, [role=checkbox]').length !== 1) {
             throw new Error('Only the legacy layout option should remain')
         }
-        findButton('Passkey', select('main')).click()
+        getButton('Passkey', select('main')).click()
         const passkeysButton = await until(
             () => findButton('Manage Passkeys', select('main')),
             'The passkey management action did not appear'
@@ -1545,23 +1730,28 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         passkeysButton.click()
         const passkeyDrawer = await until(
             () =>
-                select('dialog[open]')?.textContent.includes('No passkeys registered yet') &&
-                select('dialog[open]'),
+                select<HTMLDialogElement>('dialog[open]')?.textContent.includes(
+                    'No passkeys registered yet'
+                ) && select<HTMLDialogElement>('dialog[open]'),
             'The passkey drawer did not render its empty state'
         )
-        findButton('Close', passkeyDrawer).click()
+        getButton('Close', passkeyDrawer).click()
         await until(() => !passkeyDrawer.isConnected, 'The passkey drawer did not close')
         layoutSwitch.click()
         const nodesToggle = await until(
             () =>
-                [...document.querySelectorAll('.sidebar-navigation button[aria-controls]')].find(
-                    (button) => button.textContent.trim() === 'Nodes'
-                ),
+                [
+                    ...document.querySelectorAll<HTMLButtonElement>(
+                        '.sidebar-navigation button[aria-controls]'
+                    )
+                ].find((button) => button.textContent.trim() === 'Nodes'),
             'The sidebar Nodes disclosure did not appear'
         )
-        const { state: preferences } = JSON.parse(localStorage.getItem('viewPreferencesStore'))
+        const preferences = readStorage<{ experimental: { legacyLayoutStyle?: boolean } }>(
+            'viewPreferencesStore'
+        )?.state
         if (
-            !preferences.experimental.legacyLayoutStyle ||
+            !preferences?.experimental.legacyLayoutStyle ||
             Object.keys(preferences.experimental).length !== 1 ||
             'quickLinks' in preferences ||
             'launcherColumns' in preferences ||
@@ -1569,36 +1759,45 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         ) {
             throw new Error('Saving the layout retained retired frontend preferences')
         }
-        const submenu = document.getElementById(nodesToggle.getAttribute('aria-controls'))
-        if (!submenu.inert || submenu.getBoundingClientRect().height !== 0) {
+        const submenu = document.getElementById(nodesToggle.getAttribute('aria-controls') ?? '')
+        if (!required(submenu).inert || required(submenu).getBoundingClientRect().height !== 0) {
             throw new Error('Closed Nodes links still occupy space or accept focus')
         }
 
         const animates = () =>
-            submenu
+            required(submenu)
                 .getAnimations()
-                .some((animation) => animation.transitionProperty === 'grid-template-rows')
+                .some(
+                    (animation) =>
+                        animation instanceof CSSTransition &&
+                        animation.transitionProperty === 'grid-template-rows'
+                )
         const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
         nodesToggle.click()
         if (!reducedMotion) await until(animates, 'Nodes did not animate open')
         await until(
-            () => !submenu.inert && submenu.getBoundingClientRect().height > 0 && !animates(),
+            () =>
+                !required(submenu).inert &&
+                required(submenu).getBoundingClientRect().height > 0 &&
+                !animates(),
             'Nodes submenu did not finish opening'
         )
         nodesToggle.click()
         if (!reducedMotion) await until(animates, 'Nodes did not animate closed')
         await until(
-            () => submenu.inert && submenu.getBoundingClientRect().height === 0,
+            () => required(submenu).inert && required(submenu).getBoundingClientRect().height === 0,
             'Nodes submenu did not finish closing'
         )
-        select('nav a[href$="/management/plugins"]').click()
+        get<HTMLAnchorElement>('nav a[href$="/management/plugins"]').click()
         const openLists = await until(
             () => findButton('Shared lists'),
             'Shared lists button did not load'
         )
         openLists.click()
         const folder = await until(
-            () => select('dialog[open]') && findButton('Network · 2', select('dialog[open]')),
+            () =>
+                select<HTMLDialogElement>('dialog[open]') &&
+                findButton('Network · 2', select<HTMLDialogElement>('dialog[open]')),
             'Shared list folder did not load'
         )
         folder.click()
@@ -1608,49 +1807,52 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         if (!listEntry.textContent.includes('ext:Network/'))
             throw new Error('Shared list did not show its full plugin reference')
-        findButton('Close', select('dialog[open]')).click()
-        await until(() => !select('dialog[open]'), 'Shared lists did not close')
-        select('main a[href*="/management/plugins/"]').click()
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        await until(() => !select<HTMLDialogElement>('dialog[open]'), 'Shared lists did not close')
+        get<HTMLAnchorElement>('main a[href*="/management/plugins/"]').click()
         const pluginEditor = await until(
             () => select('.plugin-editor .monaco-editor'),
             'Plugin Monaco input did not mount'
         )
         const editorLine = await until(
-            () => pluginEditor.querySelector('.view-line'),
+            () => pluginEditor.querySelector<HTMLElement>('.view-line'),
             'Plugin Monaco did not render the document'
         )
         editorLine.scrollIntoView({ block: 'center' })
         const { x, y, height } = editorLine.getBoundingClientRect()
-        document.body.dataset.editorInput = JSON.stringify({
+        document.body.dataset['editorInput'] = JSON.stringify({
             text: 'dirty-check',
             x: x + 4,
             y: y + height / 2
         })
         await until(
-            () => pluginEditor.querySelector('.view-lines')?.textContent?.includes('dirty-check'),
+            () =>
+                pluginEditor
+                    .querySelector<HTMLElement>('.view-lines')
+                    ?.textContent?.includes('dirty-check'),
             'Plugin Monaco did not accept browser input'
         )
         const backFromPlugin = findButton('Back')
-        backFromPlugin.click()
+        required(backFromPlugin).click()
         const unsaved = await until(
             () =>
-                [...document.querySelectorAll('dialog[open]')].find((entry) =>
+                [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].find((entry) =>
                     findButton('Stay', entry)
                 ),
             'Unsaved plugin edits did not open a panel confirmation'
         )
-        findButton('Stay', unsaved).click()
+        getButton('Stay', unsaved).click()
         await until(() => !unsaved.isConnected, 'Stay did not close the confirmation')
         if (!select('.plugin-editor')) throw new Error('Stay discarded the editor')
-        backFromPlugin.click()
+        required(backFromPlugin).click()
         const leavePrompt = await until(
             () =>
-                [...document.querySelectorAll('dialog[open]')].find((entry) =>
+                [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].find((entry) =>
                     findButton('Leave', entry)
                 ),
             'Second attempt to leave did not open confirmation'
         )
-        findButton('Leave', leavePrompt).click()
+        getButton('Leave', leavePrompt).click()
         await until(
             () => location.pathname === `${scope}dashboard/management/plugins`,
             'Leave did not complete navigation'
@@ -1661,7 +1863,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         createPlugin.click()
         const pluginName = await until(
-            () => select('dialog[open] input[placeholder="My Node Plugin"]'),
+            () => select<HTMLInputElement>('dialog[open] input[placeholder="My Node Plugin"]'),
             'The plugin creation form did not open'
         )
         if (
@@ -1672,18 +1874,18 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             throw new Error('The plugin name was not focused and required')
         pluginName.value = 'x'
         pluginName.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Create', pluginName.closest('dialog')).click()
+        getButton('Create', pluginName.closest('dialog')).click()
         await until(
             () =>
                 pluginName
                     .closest('dialog')
-                    ?.querySelector('[role=alert]')
+                    ?.querySelector<HTMLElement>('[role=alert]')
                     ?.textContent.includes('at least 2'),
             'An invalid plugin name did not show a readable validation error'
         )
         pluginName.value = 'New plugin'
         pluginName.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Create', pluginName.closest('dialog')).click()
+        getButton('Create', pluginName.closest('dialog')).click()
         await until(
             () =>
                 location.pathname ===
@@ -1694,34 +1896,37 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         await until(() => select('.plugin-editor .view-lines'), 'Plugin editor did not load')
         if (!findButton('Save', select('.plugin-editor'))?.disabled)
             throw new Error('The plugin editor allowed saving an unchanged document')
-        findButton('Back').click()
+        getButton('Back').click()
         await until(
             () => location.pathname === `${scope}dashboard/management/plugins`,
             'The created plugin editor did not return to the list'
         )
         const deviceInspector = await until(
-            () => select('nav.sidebar-navigation a[href$="/tools/hwid-inspector"]'),
+            () =>
+                select<HTMLAnchorElement>(
+                    'nav.sidebar-navigation a[href$="/tools/hwid-inspector"]'
+                ),
             'The sidebar did not expose the HWID Inspector'
         )
         deviceInspector.click()
         const platform = await until(
-            () => select('#hwid-platforms + .platform-grid button'),
+            () => select<HTMLButtonElement>('#hwid-platforms + .platform-grid button'),
             'The device platform card did not render'
         )
         const inspectorPanel = select('.inspector-panel')
         const fullscreenEnabled = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled')
         Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false })
         try {
-            findButton('Fullscreen', inspectorPanel).click()
+            getButton('Fullscreen', inspectorPanel).click()
             await until(
                 () =>
-                    inspectorPanel.classList.contains('table-fullscreen') &&
-                    getComputedStyle(inspectorPanel).position === 'fixed',
+                    required(inspectorPanel).classList.contains('table-fullscreen') &&
+                    getComputedStyle(required(inspectorPanel)).position === 'fixed',
                 'The table did not enter CSS fullscreen without the Fullscreen API'
             )
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
             await until(
-                () => !inspectorPanel.classList.contains('table-fullscreen'),
+                () => !required(inspectorPanel).classList.contains('table-fullscreen'),
                 'Escape did not exit CSS fullscreen'
             )
         } finally {
@@ -1737,19 +1942,19 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }
         platform.click()
         const platformDialog = await until(
-            () => select('dialog[open]'),
+            () => select<HTMLDialogElement>('dialog[open]'),
             'The device app breakdown did not open'
         )
         if (!platformDialog.textContent.includes('Rare client')) {
             throw new Error('The device app breakdown omitted a rare app')
         }
-        findButton('Close', platformDialog).click()
+        getButton('Close', platformDialog).click()
         await until(() => !platformDialog.isConnected, 'The device app breakdown did not close')
         const leaders = await until(
             () => select('section[aria-label="Top users by devices"]:has(.page-range)'),
             'The device leaderboard did not load'
         )
-        const platformBounds = platform.closest('section').getBoundingClientRect()
+        const platformBounds = required(platform.closest('section')).getBoundingClientRect()
         const leadersBounds = leaders.getBoundingClientRect()
         if (
             leadersBounds.top < platformBounds.bottom ||
@@ -1757,86 +1962,95 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         ) {
             throw new Error('The device leaderboard did not span its own row below the platforms')
         }
-        if (leaders.querySelectorAll('tbody tr').length !== 5) {
+        if (leaders.querySelectorAll<HTMLElement>('tbody tr').length !== 5) {
             throw new Error('The device leaderboard did not show five users on the first page')
         }
-        findButton('Next', leaders).click()
+        getButton('Next', leaders).click()
         await until(
             () => leaders.querySelector('tbody')?.textContent.includes('device-user-6'),
             'The device leaderboard did not load the second page'
         )
         await chooseOption('Users per page', '10', leaders)
         await until(
-            () => leaders.querySelectorAll('tbody tr').length === 6,
+            () => leaders.querySelectorAll<HTMLElement>('tbody tr').length === 6,
             'Changing the leaderboard page size did not return to the first page'
         )
         const hwidPath = location.pathname
-        findButton('View user', leaders).click()
+        getButton('View user', leaders).click()
         const leaderProfile = await until(() => {
-            const dialog = select('dialog[open]')
+            const dialog = select<HTMLDialogElement>('dialog[open]')
             return dialog?.textContent.includes('fixture-42') ? dialog : null
         }, 'Opening an HWID leaderboard entry did not open its profile')
         if (location.pathname !== hwidPath)
             throw new Error('The HWID leaderboard navigated away from its page')
-        findButton('Close', leaderProfile).click()
+        getButton('Close', leaderProfile).click()
         await until(
-            () => !leaderProfile.isConnected && leaders.querySelectorAll('tbody tr').length === 6,
+            () =>
+                !leaderProfile.isConnected &&
+                leaders.querySelectorAll<HTMLElement>('tbody tr').length === 6,
             'Closing the user profile lost the leaderboard state'
         )
 
-        select('nav.sidebar-navigation a[href$="/tools/srh-inspector"]').click()
+        get<HTMLAnchorElement>('nav.sidebar-navigation a[href$="/tools/srh-inspector"]').click()
         const hourly = await until(() => {
             const chart = select('#hourly-request-heading + .hourly-chart')
-            return chart?.querySelectorAll('.highcharts-series .highcharts-point').length === 3
+            return chart?.querySelectorAll<HTMLElement>('.highcharts-series .highcharts-point')
+                .length === 3
                 ? chart
                 : null
         }, 'The subscription history chart did not render three hours')
         await until(
             () =>
-                [...hourly.querySelectorAll('.highcharts-axis-title')].some(
+                [...hourly.querySelectorAll<HTMLElement>('.highcharts-axis-title')].some(
                     (title) => title.textContent === 'Requests'
-                ) && hourly.querySelector('.highcharts-root')?.getAttribute('height') === '300',
+                ) &&
+                hourly.querySelector<HTMLElement>('.highcharts-root')?.getAttribute('height') ===
+                    '300',
             'The subscription history chart did not inherit the reference axes and height'
         )
         const historyRow = await until(
             () => select('.inspector-panel tbody tr:has(a[aria-label="IP info"])'),
             'The history row did not offer an IP information link'
         )
-        const historyIp = historyRow.querySelector('a[aria-label="IP info"]')
+        const historyIp = historyRow.querySelector<HTMLAnchorElement>('a[aria-label="IP info"]')
         if (
-            historyIp.href !== 'https://ipinfo.io/2001%3Adb8%3A%3A42' ||
-            historyIp.target !== '_blank' ||
-            !select('.inspector-panel button[aria-label="IP info"]:disabled')
+            required(historyIp).href !== 'https://ipinfo.io/2001%3Adb8%3A%3A42' ||
+            required(historyIp).target !== '_blank' ||
+            !select<HTMLButtonElement>('.inspector-panel button[aria-label="IP info"]:disabled')
         ) {
             throw new Error('Inspector IP controls did not handle IPv6 and missing addresses')
         }
         const historyPath = location.pathname
-        findButton('View user', historyRow).click()
+        getButton('View user', historyRow).click()
         const inspectorUser = await until(() => {
-            const dialog = select('dialog[open]')
+            const dialog = select<HTMLDialogElement>('dialog[open]')
             return dialog?.textContent.includes('fixture-42') ? dialog : null
         }, 'Opening an Inspector row did not load its user profile')
         if (location.pathname !== historyPath || !historyRow.isConnected) {
             throw new Error('The user profile replaced the Inspector page')
         }
-        findButton('Close', inspectorUser).click()
+        getButton('Close', inspectorUser).click()
         await until(() => !inspectorUser.isConnected, 'The Inspector user profile did not close')
 
-        select('nav.sidebar-navigation a[href$="/tools/torrent-blocker-reports"]').click()
+        get<HTMLAnchorElement>(
+            'nav.sidebar-navigation a[href$="/tools/torrent-blocker-reports"]'
+        ).click()
         const rawButton = await until(
             () => findButton('Raw Report'),
             'The Torrent Blocker report did not have a JSON action'
         )
         const reportRow = rawButton.closest('tr')
-        const reportedNode = reportRow.querySelector('button.cell[title="GeoCheck node"]')
-        if (reportedNode?.querySelector('.cell-prefix')?.textContent !== '🇺🇸')
+        const reportedNode = required(reportRow).querySelector<HTMLButtonElement>(
+            'button.cell[title="GeoCheck node"]'
+        )
+        if (reportedNode?.querySelector<HTMLElement>('.cell-prefix')?.textContent !== '🇺🇸')
             throw new Error('The report did not show the node country flag')
-        const nodeName = reportedNode.querySelector('.cell-value')
+        const nodeName = reportedNode.querySelector<HTMLElement>('.cell-value')
         if (nodeName?.textContent !== 'GeoCheck node')
             throw new Error('The report did not render the complete node name')
         if (nodeName.scrollWidth > nodeName.clientWidth)
             throw new Error('The report truncated a short node name beside its country flag')
-        let copiedNode
+        let copiedNode: string | undefined
         const originalClipboard = navigator.clipboard.writeText
         navigator.clipboard.writeText = (value) => {
             copiedNode = value
@@ -1855,9 +2069,9 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('dialog[open] .json-report'),
             'The Torrent Blocker report did not open its JSON dialog'
         )
-        const xrayBranch = [...rawReport.querySelectorAll('details > summary')].find((summary) =>
-            summary.textContent.includes('xrayReport')
-        )?.parentElement
+        const xrayBranch = [...rawReport.querySelectorAll<HTMLElement>('details > summary')]
+            .find((summary) => summary.textContent.includes('xrayReport'))
+            ?.closest('details')
         if (
             !xrayBranch?.open ||
             !xrayBranch.textContent.includes('bittorrent') ||
@@ -1867,21 +2081,23 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 'The JSON report omitted fields or formatted its timestamps incorrectly'
             )
         }
-        xrayBranch.querySelector('summary').click()
+        required(xrayBranch.querySelector('summary')).click()
         if (xrayBranch.open) throw new Error('The JSON report branch did not collapse')
-        findButton('Close', rawReport.closest('dialog')).click()
+        getButton('Close', rawReport.closest('dialog')).click()
         await until(() => !rawReport.isConnected, 'The JSON report did not close')
 
         nodesToggle.click()
         const usageLink = await until(
             () =>
-                select('nav.sidebar-navigation a[href$="/management/stats/nodes"]:not([inert] *)'),
+                select<HTMLAnchorElement>(
+                    'nav.sidebar-navigation a[href$="/management/stats/nodes"]:not([inert] *)'
+                ),
             'The sidebar did not expose node statistics'
         )
         usageLink.click()
         const trafficBar = await until(() => {
             const point = select('.daily .highcharts-series .highcharts-point')
-            return point?.getBoundingClientRect().width > 0 ? point : null
+            return point && point.getBoundingClientRect().width > 0 ? point : null
         }, 'Node traffic statistics did not render the stacked chart')
         trafficBar.scrollIntoView({ block: 'center' })
         const bar = trafficBar.getBoundingClientRect()
@@ -1900,8 +2116,8 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('dialog[open] .details')?.closest('dialog'),
             'Clicking a traffic bar did not open its day'
         )
-        const trafficRows = [...trafficDetails.querySelectorAll('tbody tr')].map((row) =>
-            row.textContent.trim()
+        const trafficRows = [...trafficDetails.querySelectorAll<HTMLElement>('tbody tr')].map(
+            (row) => row.textContent.trim()
         )
         if (
             trafficRows.length !== 2 ||
@@ -1910,7 +2126,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         ) {
             throw new Error('The day breakdown did not include both nodes in the stack')
         }
-        findButton('Close', trafficDetails).click()
+        getButton('Close', trafficDetails).click()
         await until(() => !trafficDetails.isConnected, 'Traffic detail did not close')
 
         const rangeRequests = () =>
@@ -1919,24 +2135,25 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 .map(({ name }) => new URL(name))
                 .filter(({ pathname }) => pathname === '/api/bandwidth-stats/nodes/')
         const selectTrafficRange = async () => {
-            select('.range > button').click()
+            get<HTMLButtonElement>('.range > button').click()
             return await until(
-                () => select('dialog.range-dialog[open]'),
+                () => select<HTMLDialogElement>('dialog.range-dialog[open]'),
                 'The traffic date range did not open its calendar'
             )
         }
         const rangeDialog = await selectTrafficRange()
-        const [earlierDate, laterDate] = rangeDialog.querySelectorAll('[data-date]:enabled')
+        const [earlierDate, laterDate] =
+            rangeDialog.querySelectorAll<HTMLElement>('[data-date]:enabled')
         const requestsBefore = rangeRequests().length
-        laterDate.click()
+        required(laterDate).click()
         await until(
-            () => rangeDialog.open && laterDate.getAttribute('aria-pressed') === 'true',
+            () => rangeDialog.open && required(laterDate).getAttribute('aria-pressed') === 'true',
             'The first calendar click did not mark the start of a draft range'
         )
         if (rangeRequests().length !== requestsBefore) {
             throw new Error('Selecting only the start date submitted a traffic range')
         }
-        earlierDate.click()
+        required(earlierDate).click()
         await until(
             () =>
                 !rangeDialog.open &&
@@ -1944,27 +2161,27 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                     .slice(requestsBefore)
                     .some(
                         ({ searchParams }) =>
-                            searchParams.get('start') === earlierDate.dataset.date &&
-                            searchParams.get('end') === laterDate.dataset.date
+                            searchParams.get('start') === required(earlierDate).dataset['date'] &&
+                            searchParams.get('end') === required(laterDate).dataset['date']
                     ),
             'The traffic calendar did not send the ordered date range'
         )
         const sameDayDialog = await selectTrafficRange()
-        const sameDay = sameDayDialog.querySelector('[data-date]:enabled')
-        sameDay.click()
-        sameDay.click()
+        const sameDay = sameDayDialog.querySelector<HTMLElement>('[data-date]:enabled')
+        required(sameDay).click()
+        required(sameDay).click()
         await until(
             () =>
                 !sameDayDialog.open &&
                 rangeRequests().some(
                     ({ searchParams }) =>
-                        searchParams.get('start') === sameDay.dataset.date &&
-                        searchParams.get('end') === sameDay.dataset.date
+                        searchParams.get('start') === required(sameDay).dataset['date'] &&
+                        searchParams.get('end') === required(sameDay).dataset['date']
                 ),
             'The traffic calendar did not accept a single day'
         )
         const presetDialog = await selectTrafficRange()
-        findButton('Current month', presetDialog).click()
+        getButton('Current month', presetDialog).click()
         const now = new Date()
         const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`
         await until(
@@ -1979,17 +2196,19 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'The current month preset did not apply through today'
         )
 
-        const metricsLink = select('nav.sidebar-navigation a[href$="/management/metrics/nodes"]')
-        metricsLink.click()
+        const metricsLink = select<HTMLAnchorElement>(
+            'nav.sidebar-navigation a[href$="/management/metrics/nodes"]'
+        )
+        required(metricsLink).click()
         const metricsCards = await until(() => {
-            const cards = [...document.querySelectorAll('main.metrics-page article')]
+            const cards = [...document.querySelectorAll<HTMLElement>('main.metrics-page article')]
             return cards.length === 3 && cards
         }, 'Node Metrics did not render the fixture nodes')
         const [geoMetrics, panelMetrics, legacyMetrics] = metricsCards
         await until(() => {
-            const first = geoMetrics.getBoundingClientRect()
-            const second = panelMetrics.getBoundingClientRect()
-            const third = legacyMetrics.getBoundingClientRect()
+            const first = required(geoMetrics).getBoundingClientRect()
+            const second = required(panelMetrics).getBoundingClientRect()
+            const third = required(legacyMetrics).getBoundingClientRect()
             return matchMedia('(width > 64em)').matches
                 ? first.top === second.top &&
                       first.left < second.left &&
@@ -2002,52 +2221,58 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }, 'Node Metrics did not use the expected card layout')
         const metricsSource = select('.metrics-source')
         const metricsInfo = findButton('Additional Information', metricsSource)
-        metricsInfo.click()
+        required(metricsInfo).click()
         await until(
             () =>
-                getComputedStyle(metricsSource.querySelector('[role=tooltip]')).visibility ===
-                    'visible' && metricsSource.textContent.includes('Node startup'),
+                getComputedStyle(
+                    required(required(metricsSource).querySelector<HTMLElement>('[role=tooltip]'))
+                ).visibility === 'visible' &&
+                required(metricsSource).textContent.includes('Node startup'),
             'The Prometheus tooltip did not open'
         )
-        const inboundTraffic = geoMetrics.querySelector('[aria-label="Inbound Traffic"]')
-        const outbound = geoMetrics.querySelector('[aria-label="Outbound Traffic"]')
+        const inboundTraffic = required(geoMetrics).querySelector<HTMLElement>(
+            '[aria-label="Inbound Traffic"]'
+        )
+        const outbound = required(geoMetrics).querySelector<HTMLElement>(
+            '[aria-label="Outbound Traffic"]'
+        )
         if (
-            !geoMetrics.textContent.includes('Fixture Hosting') ||
-            !inboundTraffic.textContent.includes('12.5 MiB') ||
-            inboundTraffic.textContent.includes('idle-inbound') ||
-            !outbound.textContent.includes('4 KiB') ||
-            !panelMetrics.textContent.includes('No inbound traffic data')
+            !required(geoMetrics).textContent.includes('Fixture Hosting') ||
+            !required(inboundTraffic).textContent.includes('12.5 MiB') ||
+            required(inboundTraffic).textContent.includes('idle-inbound') ||
+            !required(outbound).textContent.includes('4 KiB') ||
+            !required(panelMetrics).textContent.includes('No inbound traffic data')
         ) {
             throw new Error('The metrics cards omitted traffic, provider or empty state details')
         }
-        findButton('Show zero values', geoMetrics).click()
+        getButton('Show zero values', geoMetrics).click()
         await until(
             () =>
-                inboundTraffic.textContent.includes('idle-inbound') &&
-                inboundTraffic.textContent.includes('0 B'),
+                required(inboundTraffic).textContent.includes('idle-inbound') &&
+                required(inboundTraffic).textContent.includes('0 B'),
             'The zero-value control did not reveal the idle inbound'
         )
-        findButton('Hide zero values', geoMetrics).click()
+        getButton('Hide zero values', geoMetrics).click()
         await until(
-            () => !inboundTraffic.textContent.includes('idle-inbound'),
+            () => !required(inboundTraffic).textContent.includes('idle-inbound'),
             'The zero-value control did not hide the idle inbound'
         )
         const metricsPath = location.pathname
-        findButton('GeoCheck node', geoMetrics).click()
+        getButton('GeoCheck node', geoMetrics).click()
         const metricsNodeDialog = await until(
-            () => select('dialog.node-details[open]'),
+            () => select<HTMLDialogElement>('dialog.node-details[open]'),
             'The metrics card did not open the node dialog'
         )
-        findButton('Close', metricsNodeDialog).click()
+        getButton('Close', metricsNodeDialog).click()
         await until(
             () =>
                 !metricsNodeDialog.open &&
                 location.pathname === metricsPath &&
-                geoMetrics.isConnected,
+                required(geoMetrics).isConnected,
             'Closing the node dialog did not return to the metrics cards'
         )
 
-        select('nav.sidebar-navigation a[href$="/crm/infra-billing"]').click()
+        get<HTMLAnchorElement>('nav.sidebar-navigation a[href$="/crm/infra-billing"]').click()
         const billingDate = await until(
             () => select('section[aria-labelledby=billing-nodes] .billing-date'),
             'The billing node card did not load'
@@ -2064,33 +2289,37 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         billingDate.click()
         const dateInput = await until(
-            () => select('dialog[open] input[name=date]'),
+            () => select<HTMLInputElement>('dialog[open] input[name=date]'),
             'The billing date did not open its editor'
         )
         if (dateInput.value !== '2025-05-02') {
             throw new Error('The billing date editor opened on the wrong day')
         }
         const billingDialog = dateInput.closest('dialog')
-        findButton('Next month', billingDialog).click()
+        getButton('Next month', billingDialog).click()
         await until(
             () =>
                 dateInput.value === '2025-06-02' &&
-                billingDialog
-                    .querySelector('[data-date="2025-06-02"]')
+                required(billingDialog)
+                    .querySelector<HTMLElement>('[data-date="2025-06-02"]')
                     ?.getAttribute('aria-pressed') === 'true' &&
-                billingDialog.querySelector('input[name=currentDate]').value === '2 May 2025',
+                required(
+                    required(billingDialog).querySelector<HTMLInputElement>(
+                        'input[name=currentDate]'
+                    )
+                ).value === '2 May 2025',
             'The next month preset did not update the selection and retain the current date'
         )
-        findButton('Update', billingDialog).click()
+        getButton('Update', billingDialog).click()
         await until(
             () =>
-                !select('dialog[open]') &&
+                !select<HTMLDialogElement>('dialog[open]') &&
                 select('.billing-date')?.textContent.includes('2 June 2025'),
             'The calendar did not save the new billing day and refresh the card'
         )
-        findButton('Bill record').click()
+        getButton('Bill record').click()
         const providerSearch = await until(
-            () => select('dialog[open] [role=combobox]'),
+            () => select<HTMLInputElement>('dialog[open] [role=combobox]'),
             'The bill record editor did not show the provider search'
         )
         providerSearch.click()
@@ -2102,89 +2331,116 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         providerOption.click()
         await until(
-            () => providerSearch.closest('dialog').querySelector('input[name=provider]').value,
+            () =>
+                required(
+                    required(providerSearch.closest('dialog')).querySelector<HTMLInputElement>(
+                        'input[name=provider]'
+                    )
+                ).value,
             'Choosing a billing provider did not set its UUID'
         )
-        findButton('Close', providerSearch.closest('dialog')).click()
-        await until(() => !select('dialog[open]'), 'The bill record editor did not close')
+        getButton('Close', providerSearch.closest('dialog')).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'The bill record editor did not close'
+        )
 
-        select('nav.sidebar-navigation a[href$="/management/subscription-settings"]').click()
+        get<HTMLAnchorElement>(
+            'nav.sidebar-navigation a[href$="/management/subscription-settings"]'
+        ).click()
         const toggle = await until(
-            () => select('input[role=switch][name=randomizeHosts]'),
+            () => select<HTMLInputElement>('input[role=switch][name=randomizeHosts]'),
             'Subscription settings did not load'
         )
-        toggle.labels[0].click()
+        required(required(toggle.labels)[0]).click()
         await until(
             () => toggle.checked && toggle.getAttribute('aria-checked') === 'true',
             'The visible label did not activate the subscription switch'
         )
-        const tabs = [...document.querySelectorAll('main [role=tab]')]
-        tabs[0].focus()
-        tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-        const panelFor = (tab) => document.getElementById(tab.getAttribute('aria-controls'))
+        const tabs = [...document.querySelectorAll<HTMLElement>('main [role=tab]')]
+        required(tabs[0]).focus()
+        required(tabs[0]).dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        )
+        const panelFor = (tab: Element) =>
+            document.getElementById(tab.getAttribute('aria-controls') ?? '')
         await until(
-            () => document.activeElement === tabs[1] && !panelFor(tabs[1]).hidden,
+            () => document.activeElement === tabs[1] && !required(panelFor(tabs[1])).hidden,
             'ArrowRight did not activate the next subscription tab'
         )
-        const remarks = panelFor(tabs[1])
-        const firstCategory = remarks.querySelector('.remark-groups section')
-        findButton('Add', firstCategory).click()
+        const remarks = panelFor(required(tabs[1]))
+        const firstCategory = required(remarks).querySelector<HTMLElement>('.remark-groups section')
+        getButton('Add', firstCategory).click()
         await until(
-            () => firstCategory.querySelectorAll('input[name=HWIDMaxDevicesExceeded]').length === 2,
+            () =>
+                required(firstCategory).querySelectorAll<HTMLInputElement>(
+                    'input[name=HWIDMaxDevicesExceeded]'
+                ).length === 2,
             'Adding a remark did not extend its category'
         )
-        tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
-        const headers = panelFor(tabs[2])
+        required(tabs[1]).dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        const headers = panelFor(required(tabs[2]))
         await until(
-            () => document.activeElement === tabs[2] && !headers.hidden,
+            () => document.activeElement === tabs[2] && !required(headers).hidden,
             'End did not activate the response headers tab'
         )
-        findButton('Add header', headers).click()
+        getButton('Add header', headers).click()
         await until(
-            () => headers.querySelector('input[name=headerName]'),
+            () => required(headers).querySelector<HTMLInputElement>('input[name=headerName]'),
             'Adding a response header from the footer did not create a field'
         )
-        tabs[0].click()
+        required(tabs[0]).click()
         await until(
-            () => !panelFor(tabs[0]).hidden && remarks.hidden && headers.hidden && toggle.checked,
+            () =>
+                !required(panelFor(required(tabs[0]))).hidden &&
+                required(remarks).hidden &&
+                required(headers).hidden &&
+                toggle.checked,
             'Switching tabs discarded the subscription draft'
         )
 
-        select('nav.sidebar-navigation a[href$="/management/users"]').click()
+        get<HTMLAnchorElement>('nav.sidebar-navigation a[href$="/management/users"]').click()
         await until(
             () => select('.users-panel .user-row'),
             'The users table did not replace the initial loading state'
         )
         const refreshUsers = findButton('Update', select('.users-panel .table-title'))
-        await until(() => !refreshUsers.disabled, 'The users table did not settle before refresh')
-        refreshUsers.click()
         await until(
-            () => refreshUsers.disabled && refreshUsers.getAttribute('aria-busy') === 'true',
+            () => !required(refreshUsers).disabled,
+            'The users table did not settle before refresh'
+        )
+        required(refreshUsers).click()
+        await until(
+            () =>
+                required(refreshUsers).disabled &&
+                required(refreshUsers).getAttribute('aria-busy') === 'true',
             'Refreshing users did not show a busy button'
         )
-        await until(() => !refreshUsers.disabled, 'The refresh button remained busy')
+        await until(() => !required(refreshUsers).disabled, 'The refresh button remained busy')
         const bulkEdit = await until(() => findButton('Bulk edit'), 'User bulk edit did not load')
         bulkEdit.click()
         const bulkDialog = await until(
-            () => select('dialog.bulk-edit[open]'),
+            () => select<HTMLDialogElement>('dialog.bulk-edit[open]'),
             'User bulk edit did not open'
         )
         if (
-            bulkDialog.querySelector('h2')?.textContent !== 'Update users' ||
-            bulkDialog.querySelectorAll('.form-card').length !== 4 ||
-            !bulkDialog.querySelector('input[name=trafficLimitBytes]')
+            bulkDialog.querySelector<HTMLElement>('h2')?.textContent !== 'Update users' ||
+            bulkDialog.querySelectorAll<HTMLElement>('.form-card').length !== 4 ||
+            !bulkDialog.querySelector<HTMLInputElement>('input[name=trafficLimitBytes]')
         ) {
             throw new Error('The user bulk edit shortcut did not open the edit form')
         }
-        bulkDialog.querySelector('input[name=trafficLimitBytes]').value = '1.5'
+        required(
+            bulkDialog.querySelector<HTMLInputElement>('input[name=trafficLimitBytes]')
+        ).value = '1.5'
         await chooseOption('Traffic unit', 'MiB', bulkDialog)
         const clearEmail = findButton('Clear Email', bulkDialog)
-        clearEmail.click()
+        required(clearEmail).click()
         await until(
-            () => clearEmail.getAttribute('aria-pressed') === 'true',
+            () => required(clearEmail).getAttribute('aria-pressed') === 'true',
             'The edit form did not keep an explicit clear'
         )
-        findButton('Update', bulkDialog).click()
+        getButton('Update', bulkDialog).click()
         await confirmAction()
         await until(() => !bulkDialog.isConnected, 'A successful bulk edit did not close')
 
@@ -2198,203 +2454,218 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => select('[role=menu][aria-label="Column actions for Username"]:popover-open'),
             'Username column actions did not open'
         )
-        findButton('Sort by Username ascending', columnActions).click()
+        getButton('Sort by Username ascending', columnActions).click()
         await until(
-            () => usernameHeader.getAttribute('aria-sort') === 'ascending',
+            () => required(usernameHeader).getAttribute('aria-sort') === 'ascending',
             'Sorting from the column menu did not update the header'
         )
 
-        const width = usernameHeader.getBoundingClientRect().width
+        const width = required(usernameHeader).getBoundingClientRect().width
         const resize = findButton('Resize Username', usernameHeader)
-        resize.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+        required(resize).dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+        )
         await until(
-            () => usernameHeader.getBoundingClientRect().width === width + 16,
+            () => required(usernameHeader).getBoundingClientRect().width === width + 16,
             'Resizing did not change the column width'
         )
-        if (
-            JSON.parse(localStorage.getItem('x-rmnw-users-table'))?.state?.columnSize?.username !==
-            width + 16
-        ) {
+        const readUserTable = () =>
+            readStorage<{
+                columnSize?: { username?: number }
+                columnFilter?: { id: string; value: unknown }[]
+            }>('x-rmnw-users-table')?.state
+        if (readUserTable()?.columnSize?.username !== width + 16) {
             throw new Error('The column width was not persisted')
         }
 
-        const status = select('thead #user-filter-status')
-        status.click()
+        const status = select<HTMLInputElement>('thead #user-filter-status')
+        required(status).click()
         const statusOptions = await until(
             () => select('[role=listbox][aria-label="Filter Status"]:popover-open'),
             'Status options did not open above the scrollable table'
         )
-        const statusOrder = Array.from(statusOptions.querySelectorAll('[role=option]'), (option) =>
-            option.textContent.trim()
+        const statusOrder = Array.from(
+            statusOptions.querySelectorAll<HTMLElement>('[role=option]'),
+            (option) => option.textContent.trim()
         )
         if (statusOrder.join(',') !== 'ACTIVE,DISABLED,EXPIRED,LIMITED') {
             throw new Error(`Unexpected status option order: ${statusOrder}`)
         }
-        status.focus()
-        const press = (element, key) =>
+        required(status).focus()
+        const press = (element: Element, key: string) =>
             element.dispatchEvent(
                 new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true })
             )
-        press(status, 'ArrowDown')
+        press(required(status), 'ArrowDown')
         await until(() => {
-            const active = document.getElementById(status.getAttribute('aria-activedescendant'))
+            const active = document.getElementById(
+                required(status).getAttribute('aria-activedescendant') ?? ''
+            )
             return document.activeElement === status && active?.textContent.trim() === 'ACTIVE'
         }, 'The status combobox did not retain input focus and highlight Active')
-        press(status, 'Enter')
+        press(required(status), 'Enter')
         await until(
-            () => status.value === 'ACTIVE' && !statusOptions.isConnected,
+            () => required(status).value === 'ACTIVE' && !statusOptions.isConnected,
             'Selecting a status did not apply and close the filter'
         )
         if (
-            !JSON.parse(localStorage.getItem('x-rmnw-users-table'))?.state?.columnFilter?.some(
+            !readUserTable()?.columnFilter?.some(
                 ({ id, value }) => id === 'status' && value === 'ACTIVE'
             )
         ) {
             throw new Error('The status filter was not persisted')
         }
 
-        const userPageSize = select('input[aria-label="Rows per page"]')
-        userPageSize.focus()
-        userPageSize.click()
+        const userPageSize = select<HTMLInputElement>('input[aria-label="Rows per page"]')
+        required(userPageSize).focus()
+        required(userPageSize).click()
         const sizes = await until(
-            () => document.getElementById(userPageSize.getAttribute('aria-controls')),
+            () =>
+                document.getElementById(required(userPageSize).getAttribute('aria-controls') ?? ''),
             'Rows per page options did not open'
         )
         if (
-            Array.from(sizes.querySelectorAll('[role=option]'), (option) =>
+            Array.from(sizes.querySelectorAll<HTMLElement>('[role=option]'), (option) =>
                 option.textContent.trim()
             ).join(',') !== '5,10,15,20,25,30,50,100'
         ) {
             throw new Error('Rows per page did not expose the React page sizes')
         }
-        press(userPageSize, 'ArrowDown')
-        press(userPageSize, 'ArrowDown')
-        press(userPageSize, 'Enter')
+        press(required(userPageSize), 'ArrowDown')
+        press(required(userPageSize), 'ArrowDown')
+        press(required(userPageSize), 'Enter')
         await until(
-            () => userPageSize.value === '50' && document.activeElement === userPageSize,
+            () => required(userPageSize).value === '50' && document.activeElement === userPageSize,
             'Keyboard pagination did not change 25 to 50 and retain focus'
         )
-        userPageSize.click()
+        required(userPageSize).click()
         await until(
-            () => userPageSize.getAttribute('aria-expanded') === 'true',
+            () => required(userPageSize).getAttribute('aria-expanded') === 'true',
             'Page size did not reopen'
         )
-        press(userPageSize, 'ArrowUp')
-        press(userPageSize, 'ArrowUp')
-        press(userPageSize, 'Enter')
-        await until(() => userPageSize.value === '25', 'Page size did not return to 25')
+        press(required(userPageSize), 'ArrowUp')
+        press(required(userPageSize), 'ArrowUp')
+        press(required(userPageSize), 'Enter')
+        await until(() => required(userPageSize).value === '25', 'Page size did not return to 25')
 
         const columns = findButton('Show/Hide columns')
-        columns.click()
+        required(columns).click()
         const columnList = await until(
             () => select('[role=menu][aria-label="Show/Hide columns"]:popover-open'),
             'Column visibility controls did not open'
         )
         if (document.activeElement !== columnList)
             throw new Error('Column visibility did not focus its menu')
-        findButton('Hide all', columnList).click()
+        getButton('Hide all', columnList).click()
         await until(
-            () => !usernameHeader.isConnected && select('thead input[type=checkbox]'),
+            () =>
+                !required(usernameHeader).isConnected &&
+                select<HTMLInputElement>('thead input[type=checkbox]'),
             'Hiding data columns removed the selection control'
         )
-        findButton('Show all', columnList).click()
+        getButton('Show all', columnList).click()
         await until(
             () => findButton('Column actions for Status'),
             'Show all did not restore Status'
         )
-        columns.click()
-        const restoredStatus = select('thead #user-filter-status')
+        required(columns).click()
+        const restoredStatus = select<HTMLInputElement>('thead #user-filter-status')
 
         const templatesButton = findButton('Templates', select('.table-title'))
         const findTemplates = () => select('[role=menu][aria-label=Templates]:popover-open')
-        templatesButton.click()
+        required(templatesButton).click()
         const templateMenu = await until(findTemplates, 'Templates menu did not open')
-        findButton('Save', templateMenu).click()
+        getButton('Save', templateMenu).click()
         const saveView = await until(
-            () => select('dialog.save-user-view[open]'),
+            () => select<HTMLDialogElement>('dialog.save-user-view[open]'),
             'Save template did not open'
         )
         const templateName = saveView.querySelector('input')
-        if (document.activeElement !== templateName || !findButton('Save', saveView).disabled) {
+        if (document.activeElement !== templateName || !getButton('Save', saveView).disabled) {
             throw new Error('The template dialog did not focus its required name')
         }
         templateName.value = '  Active users  '
         templateName.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('teal', saveView).click()
-        await until(() => !findButton('Save', saveView).disabled, 'Template name was not accepted')
-        findButton('Save', saveView).click()
+        getButton('teal', saveView).click()
+        await until(() => !getButton('Save', saveView).disabled, 'Template name was not accepted')
+        getButton('Save', saveView).click()
         await until(() => !saveView.isConnected, 'Saving a template did not dismiss the modal')
         const readTemplates = () =>
-            JSON.parse(localStorage.getItem('x-rmnw-users-table-templates'))?.state?.templates
+            readStorage<{ templates?: { name: string; color: string }[] }>(
+                'x-rmnw-users-table-templates'
+            )?.state?.templates
         const [savedView] = readTemplates() ?? []
         if (savedView?.name !== 'Active users' || savedView.color !== 'teal') {
             throw new Error('The template did not persist the trimmed name and selected color')
         }
-        findButton('Clear filter status').click()
-        await until(() => !restoredStatus.value, 'Status did not clear')
-        templatesButton.click()
+        getButton('Clear filter status').click()
+        await until(() => !required(restoredStatus).value, 'Status did not clear')
+        required(templatesButton).click()
         const applyView = await until(
             () => findTemplates() && findButton('Active users', findTemplates()),
             'Saved template was missing from the menu'
         )
         applyView.click()
         await until(
-            () => restoredStatus.value === 'ACTIVE' && !findTemplates(),
+            () => required(restoredStatus).value === 'ACTIVE' && !findTemplates(),
             'Applying the template did not restore its filter'
         )
-        templatesButton.click()
+        required(templatesButton).click()
         const deleteView = await until(
             () => findTemplates() && findButton('Delete Active users', findTemplates()),
             'Template deletion control did not appear'
         )
         deleteView.click()
         await until(() => readTemplates()?.length === 0, 'Deleting the template did not persist')
-        templatesButton.click()
+        required(templatesButton).click()
 
-        const firstUser = select('tbody input[aria-label="Toggle select row"]')
-        firstUser.click()
+        const firstUser = select<HTMLInputElement>('tbody input[aria-label="Toggle select row"]')
+        required(firstUser).click()
         const selected = await until(
             () => select('.selection-summary'),
             'Selecting a user did not show the selection toolbar'
         )
-        findButton('Select all', selected).click()
+        getButton('Select all', selected).click()
         await until(
-            () => selected.querySelector('[role=status]').textContent.trim() === 'Selected: 2',
+            () =>
+                required(
+                    selected.querySelector<HTMLElement>('[role=status]')
+                ).textContent.trim() === 'Selected: 2',
             'Select all did not add the other row'
         )
-        findButton('Clear selection', selected).click()
+        getButton('Clear selection', selected).click()
         await until(
-            () => !selected.isConnected && !firstUser.checked,
+            () => !selected.isConnected && !required(firstUser).checked,
             'Clear selection did not clear the rows'
         )
-        firstUser.click()
+        required(firstUser).click()
         const actions = await until(
             () => findButton('Actions', select('.users-panel')),
             'Selected actions did not appear'
         )
         actions.click()
         const actionDialog = await until(
-            () => select('dialog.bulk-users[open]'),
+            () => select<HTMLDialogElement>('dialog.bulk-users[open]'),
             'Selected bulk actions did not open'
         )
-        findButton('Reset traffic', actionDialog).click()
+        getButton('Reset traffic', actionDialog).click()
         await until(
-            () => findButton('Reset traffic', actionDialog).getAttribute('aria-pressed') === 'true',
+            () => getButton('Reset traffic', actionDialog).getAttribute('aria-pressed') === 'true',
             'Reset traffic skipped the confirmation state'
         )
-        findButton('Extend expiration date', actionDialog).click()
+        getButton('Extend expiration date', actionDialog).click()
         const extend = await until(
-            () => select('dialog[open] input[name=extendDays]'),
+            () => select<HTMLInputElement>('dialog[open] input[name=extendDays]'),
             'Extend expiration did not ask for a day count'
         )
         extend.value = '3'
-        findButton('Extend', extend.closest('dialog')).click()
+        getButton('Extend', extend.closest('dialog')).click()
         await until(
-            () => !actionDialog.isConnected && !firstUser.checked,
+            () => !actionDialog.isConnected && !required(firstUser).checked,
             'A successful selected action did not clear the selection'
         )
 
-        function openPanelRoute(path) {
+        function openPanelRoute(path: string) {
             const link = document.createElement('a')
             link.href = scope + path
             document.body.append(link)
@@ -2428,7 +2699,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             ['dashboard/templates/mihomo', 'dashboard/home'],
             ['dashboard/templates/unknown', 'dashboard/home']
         ]) {
-            openPanelRoute(path)
+            openPanelRoute(required(path))
             await until(() => location.pathname === scope + expected, `Wrong redirect for ${path}`)
         }
         for (const entity of ['nodes', 'hosts']) {
@@ -2437,7 +2708,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 () => select('main h1')?.textContent === 'Nothing to see here',
                 `A standalone create route still exists for ${entity}`
             )
-            findButton('Take me back to home page').click()
+            getButton('Take me back to home page').click()
             await until(
                 () => location.pathname === `${scope}dashboard/home`,
                 'Could not return home'
@@ -2453,7 +2724,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         createTemplate.click()
         const newTemplateName = await until(
-            () => select('dialog[open] input[placeholder="My Mihomo template"]'),
+            () => select<HTMLInputElement>('dialog[open] input[placeholder="My Mihomo template"]'),
             'The template creation form did not open'
         )
         if (
@@ -2464,7 +2735,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             throw new Error('The template name was not focused and required')
         newTemplateName.value = 'New template'
         newTemplateName.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Create', newTemplateName.closest('dialog')).click()
+        getButton('Create', newTemplateName.closest('dialog')).click()
         await until(
             () =>
                 location.pathname === `${scope}dashboard/templates/MIHOMO/${mihomoUuid}` &&
@@ -2477,7 +2748,8 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             await until(() => location.pathname === scope + path, `Did not open ${type} template`)
             await until(
                 () => {
-                    const diagnostics = document.querySelectorAll('.editor-diagnostics li')
+                    const diagnostics =
+                        document.querySelectorAll<HTMLElement>('.editor-diagnostics li')
                     return [...diagnostics].some((item) => {
                         if (syntaxError) return !item.classList.contains('warning')
                         const expected = type === 'SINGBOX' ? 'warn' : '65535'
@@ -2502,29 +2774,29 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         createInternal.click()
         const internalName = await until(
-            () => select('dialog[open] input[name=name]'),
+            () => select<HTMLInputElement>('dialog[open] input[name=name]'),
             'The internal squad creation form did not open'
         )
-        if (!findButton('Create', internalName.closest('dialog')).disabled)
+        if (!getButton('Create', internalName.closest('dialog')).disabled)
             throw new Error('An empty internal squad name was accepted')
         internalName.value = 'Invalid!'
         internalName.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
-            () => findButton('Create', internalName.closest('dialog')).disabled,
+            () => getButton('Create', internalName.closest('dialog')).disabled,
             'An invalid internal squad name was accepted'
         )
         internalName.value = 'New internal squad'
         internalName.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
-            () => !findButton('Create', internalName.closest('dialog')).disabled,
+            () => !getButton('Create', internalName.closest('dialog')).disabled,
             'Internal squad name was rejected'
         )
-        findButton('Create', internalName.closest('dialog')).click()
+        getButton('Create', internalName.closest('dialog')).click()
         const createdInternal = await until(
-            () => select('dialog.squad-inbounds[open]'),
+            () => select<HTMLDialogElement>('dialog.squad-inbounds[open]'),
             'Creating an internal squad did not open inbound selection'
         )
-        findButton('Close', createdInternal).click()
+        getButton('Close', createdInternal).click()
         await until(() => !createdInternal.isConnected, 'Internal squad editor did not close')
 
         openPanelRoute('dashboard/management/external-squads')
@@ -2540,20 +2812,20 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         createExternal.click()
         const externalName = await until(
-            () => select('dialog[open] input[name=name]'),
+            () => select<HTMLInputElement>('dialog[open] input[name=name]'),
             'The external squad creation form did not open'
         )
         externalName.value = 'New external squad'
         externalName.dispatchEvent(new Event('input', { bubbles: true }))
         await until(
-            () => !findButton('Create', externalName.closest('dialog')).disabled,
+            () => !getButton('Create', externalName.closest('dialog')).disabled,
             'External squad name was rejected'
         )
-        findButton('Create', externalName.closest('dialog')).click()
+        getButton('Create', externalName.closest('dialog')).click()
         await until(
             () =>
                 location.pathname === `${scope}dashboard/open/external-squad/${externalUuid}` &&
-                select('dialog.external-squad-drawer[open]'),
+                select<HTMLDialogElement>('dialog.external-squad-drawer[open]'),
             'Creating an external squad did not open its editor'
         )
 
@@ -2563,40 +2835,45 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'Hosts did not load'
         )
         const [firstHost, secondHost] = await until(() => {
-            const cards = document.querySelectorAll('.host-card')
+            const cards = document.querySelectorAll<HTMLElement>('.host-card')
             return cards.length === 2 && cards
         }, 'Host cards did not load')
-        const originalTop = firstHost.getBoundingClientRect().top
-        firstHost.querySelector('input[type=checkbox]').click()
+        const originalTop = required(firstHost).getBoundingClientRect().top
+        required(
+            required(firstHost).querySelector<HTMLInputElement>('input[type=checkbox]')
+        ).click()
         const selectionPanel = await until(
             () => select('.selection-panel'),
             'Selecting a host did not open the floating actions'
         )
         if (
             getComputedStyle(selectionPanel).position !== 'fixed' ||
-            firstHost.getBoundingClientRect().top !== originalTop
+            required(firstHost).getBoundingClientRect().top !== originalTop
         ) {
             throw new Error('Selecting a host moved the list')
         }
-        findButton('Select all', selectionPanel).click()
+        getButton('Select all', selectionPanel).click()
         await until(
-            () => secondHost.querySelector('input[type=checkbox]').checked,
+            () =>
+                required(
+                    required(secondHost).querySelector<HTMLInputElement>('input[type=checkbox]')
+                ).checked,
             'Select all did not include the second host'
         )
-        findButton('Clear selection', selectionPanel).click()
+        getButton('Clear selection', selectionPanel).click()
         await until(() => !selectionPanel.isConnected, 'Clearing selection did not close actions')
 
-        const grip = firstHost.querySelector('.grip')
-        const handle = grip.getBoundingClientRect()
-        const firstBox = firstHost.getBoundingClientRect()
-        const secondBox = secondHost.getBoundingClientRect()
+        const grip = required(firstHost).querySelector<HTMLElement>('.grip')
+        const handle = required(grip).getBoundingClientRect()
+        const firstBox = required(firstHost).getBoundingClientRect()
+        const secondBox = required(secondHost).getBoundingClientRect()
         const fromY = handle.top + handle.height / 2
         const toY = fromY + secondBox.top - firstBox.top
         let captured = false
-        grip.setPointerCapture = () => {
+        required(grip).setPointerCapture = () => {
             captured = true
         }
-        const pointer = (type, clientY) =>
+        const pointer = (type: string, clientY: number) =>
             new PointerEvent(type, {
                 bubbles: true,
                 pointerId: 1,
@@ -2604,35 +2881,40 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 clientX: handle.left + handle.width / 2,
                 clientY
             })
-        grip.dispatchEvent(pointer('pointerdown', fromY))
+        required(grip).dispatchEvent(pointer('pointerdown', fromY))
         if (!captured) throw new Error('The host grip did not capture the pointer')
-        grip.dispatchEvent(pointer('pointermove', toY))
+        required(grip).dispatchEvent(pointer('pointermove', toY))
         await until(
             () =>
-                firstHost.classList.contains('dragging') &&
-                secondHost.style.getPropertyValue('--host-offset') === '0px',
+                required(firstHost).classList.contains('dragging') &&
+                required(secondHost).style.getPropertyValue('--host-offset') === '0px',
             'The cards did not rearrange during the drag'
         )
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
         await until(
             () =>
-                !firstHost.classList.contains('dragging') &&
-                firstHost.style.getPropertyValue('--host-offset') === '0px',
+                !required(firstHost).classList.contains('dragging') &&
+                required(firstHost).style.getPropertyValue('--host-offset') === '0px',
             'Cancelling the drag did not restore the original order'
         )
-        const afterHosts = firstHost.parentElement.getBoundingClientRect().bottom + 16
-        grip.dispatchEvent(pointer('pointerdown', fromY))
-        grip.dispatchEvent(pointer('pointermove', afterHosts))
-        grip.dispatchEvent(pointer('pointerup', afterHosts))
+        const afterHosts =
+            required(required(firstHost).parentElement).getBoundingClientRect().bottom + 16
+        required(grip).dispatchEvent(pointer('pointerdown', fromY))
+        required(grip).dispatchEvent(pointer('pointermove', afterHosts))
+        required(grip).dispatchEvent(pointer('pointerup', afterHosts))
         await until(
-            () => select('.host-card') === secondHost && secondHost.querySelector('.grip:enabled'),
+            () =>
+                select('.host-card') === secondHost &&
+                secondHost.querySelector<HTMLElement>('.grip:enabled'),
             'Dropping past the last host card did not persist the order'
         )
 
         const hostView = findButton('Toggle view mode', select('main.hosts-page'))
-        hostView.click()
+        required(hostView).click()
         const hostHeaders = await until(() => {
-            const headers = document.querySelectorAll('.hosts-page thead th[aria-sort] button')
+            const headers = document.querySelectorAll<HTMLButtonElement>(
+                '.hosts-page thead th[aria-sort] button'
+            )
             return headers.length > 0 && headers
         }, 'Sortable host columns did not load')
         for (const button of hostHeaders) {
@@ -2642,40 +2924,47 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         }
         const [sortHost] = hostHeaders
         for (const direction of ['ascending', 'descending', 'none']) {
-            sortHost.click()
+            required(sortHost).click()
             await until(
-                () => sortHost.closest('th').getAttribute('aria-sort') === direction,
+                () =>
+                    required(required(sortHost).closest('th')).getAttribute('aria-sort') ===
+                    direction,
                 `Host column did not cycle to ${direction}`
             )
         }
-        const hostFilter = select('main.hosts-page input[aria-label="Filter by Remark"]')
-        setValue(hostFilter, 'Second host')
+        const hostFilter = select<HTMLInputElement>(
+            'main.hosts-page input[aria-label="Filter by Remark"]'
+        )
+        setValue(required(hostFilter), 'Second host')
         await until(
             () =>
                 select('main.hosts-page .table-summary [role=status]')?.textContent.trim() ===
                 '1 / 2',
             'The inline host filter did not reduce the results'
         )
-        findButton('Reset', select('main.hosts-page .table-summary')).click()
+        getButton('Reset', select('main.hosts-page .table-summary')).click()
         await until(
             () =>
-                !hostFilter.value &&
+                !required(hostFilter).value &&
                 select('main.hosts-page .table-summary [role=status]')?.textContent.trim() ===
                     '2 / 2',
             'The host table reset did not restore the complete results'
         )
-        hostView.click()
+        required(hostView).click()
         await until(() => select('.host-card'), 'Host cards did not return')
 
         createHost.click()
-        const hostEditor = await until(() => select('dialog[open]'), 'Host editor did not open')
-        if (hostEditor.querySelector('.option-group:not([hidden])')) {
+        const hostEditor = await until(
+            () => select<HTMLDialogElement>('dialog[open]'),
+            'Host editor did not open'
+        )
+        if (hostEditor.querySelector<HTMLElement>('.option-group:not([hidden])')) {
             throw new Error('A blank host editor displayed empty option groups')
         }
         const addOption = findButton('Add', hostEditor)
-        addOption.click()
+        required(addOption).click()
         const hostSearch = await until(
-            () => hostEditor.querySelector('.option-picker [role=combobox]'),
+            () => hostEditor.querySelector<HTMLInputElement>('.option-picker [role=combobox]'),
             'Host option search did not open'
         )
         if (document.activeElement !== hostSearch)
@@ -2685,7 +2974,7 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         await until(
             () =>
                 hostEditor
-                    .querySelector('.option-picker [role=option]')
+                    .querySelector<HTMLElement>('.option-picker [role=option]')
                     ?.textContent.includes('Security layer'),
             'Host option search did not filter the options'
         )
@@ -2696,29 +2985,30 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
         hostSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         await until(() => !hostSearch.isConnected, 'Enter did not select the highlighted option')
-        const visibleGroups = [...hostEditor.querySelectorAll('.option-group')].filter(
+        const visibleGroups = [...hostEditor.querySelectorAll<HTMLElement>('.option-group')].filter(
             (group) => getComputedStyle(group).display !== 'none'
         )
         if (
             visibleGroups.length !== 1 ||
-            visibleGroups[0].querySelector('.option-label')?.textContent !== 'Security'
+            required(visibleGroups[0]).querySelector<HTMLElement>('.option-label')?.textContent !==
+                'Security'
         ) {
             throw new Error('Adding an option did not reveal only its group')
         }
         if (document.activeElement !== addOption) throw new Error('Focus did not return to Add')
 
-        async function addHostOption(label) {
-            addOption.click()
+        async function addHostOption(label: string) {
+            required(addOption).click()
             const search = await until(
-                () => hostEditor.querySelector('.option-picker [role=combobox]'),
+                () => hostEditor.querySelector<HTMLInputElement>('.option-picker [role=combobox]'),
                 'Host option search did not open'
             )
             setValue(search, label)
             const option = await until(
                 () =>
-                    [...hostEditor.querySelectorAll('.option-picker [role=option]')].find(
-                        (item) => item.textContent.trim() === label
-                    ),
+                    [
+                        ...hostEditor.querySelectorAll<HTMLElement>('.option-picker [role=option]')
+                    ].find((item) => item.textContent.trim() === label),
                 `Host option ${label} was not available`
             )
             option.click()
@@ -2728,213 +3018,274 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         await addHostOption('Mihomo IP version')
         if (hostEditor.querySelector('select, datalist'))
             throw new Error('The host form still contains a browser-native picker')
-        const ipValue = hostEditor.querySelector('input[type=hidden][name=mihomoIpVersion]')
-        const ipControl = ipValue.parentElement.querySelector('[role=combobox]')
-        ipControl.focus()
-        ipControl.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+        const ipValue = hostEditor.querySelector<HTMLInputElement>(
+            'input[type=hidden][name=mihomoIpVersion]'
+        )
+        const ipControl = required(required(ipValue).parentElement).querySelector<HTMLInputElement>(
+            '[role=combobox]'
+        )
+        required(ipControl).focus()
+        required(ipControl).dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
         const ipv6 = await until(
             () =>
-                [...hostEditor.querySelectorAll('[popover]:popover-open [role=option]')].find(
-                    (item) => item.textContent.trim() === 'ipv6'
-                ),
+                [
+                    ...hostEditor.querySelectorAll<HTMLElement>(
+                        '[popover]:popover-open [role=option]'
+                    )
+                ].find((item) => item.textContent.trim() === 'ipv6'),
             'Mihomo IP version did not open a panel list'
         )
         ipv6.click()
-        await until(() => ipValue.value === 'ipv6', 'The chosen IP version did not reach the form')
-        findButton('Clear', ipValue.parentElement).click()
-        await until(() => ipValue.value === '', 'Clearing the IP version did not reach the form')
+        await until(
+            () => required(ipValue).value === 'ipv6',
+            'The chosen IP version did not reach the form'
+        )
+        getButton('Clear', required(ipValue).parentElement).click()
+        await until(
+            () => required(ipValue).value === '',
+            'Clearing the IP version did not reach the form'
+        )
 
         await addHostOption('Tags')
-        const tagControl = hostEditor.querySelector('.tags-control [role=combobox]')
-        tagControl.focus()
+        const tagControl = hostEditor.querySelector<HTMLElement>('.tags-control [role=combobox]')
+        required(tagControl).focus()
         const fixtureTag = await until(
             () =>
-                [...hostEditor.querySelectorAll('[popover]:popover-open [role=option]')].find(
-                    (item) => item.textContent.trim() === 'FIXTURE'
-                ),
+                [
+                    ...hostEditor.querySelectorAll<HTMLElement>(
+                        '[popover]:popover-open [role=option]'
+                    )
+                ].find((item) => item.textContent.trim() === 'FIXTURE'),
             'Host tag suggestions did not open a panel list'
         )
         fixtureTag.click()
         await until(
-            () => hostEditor.querySelector('input[type=hidden][name=tags]').value === 'FIXTURE',
+            () =>
+                required(
+                    hostEditor.querySelector<HTMLInputElement>('input[type=hidden][name=tags]')
+                ).value === 'FIXTURE',
             'Selecting a suggested tag did not update the host form'
         )
 
-        const openPreview = (editor) => {
-            findButton('Preview', editor).click()
+        const openPreview = (editor: HTMLDialogElement) => {
+            getButton('Preview', editor).click()
             return until(() => {
-                const preview = [...document.querySelectorAll('dialog[open]')].at(-1)
+                const preview = [
+                    ...document.querySelectorAll<HTMLDialogElement>('dialog[open]')
+                ].at(-1)
                 return preview !== editor && preview
             }, 'Host preview did not open')
         }
         await until(
-            () => hostEditor.querySelector('.inbound-select:enabled'),
+            () => hostEditor.querySelector<HTMLElement>('.inbound-select:enabled'),
             'Host inbound selector did not load'
         ).then((button) => button.click())
         const picker = await until(
             () => select('dialog[open] .profile-toggle')?.closest('dialog'),
             'Host inbound picker did not open'
         )
-        picker.querySelector('.profile-toggle').click()
-        await until(() => picker.querySelector('li input'), 'No inbound was available').then(
-            (input) => input.click()
-        )
-        findButton('Save', picker).click()
+        required(picker.querySelector<HTMLElement>('.profile-toggle')).click()
+        await until(
+            () => picker.querySelector<HTMLInputElement>('li input'),
+            'No inbound was available'
+        ).then((input) => input.click())
+        getButton('Save', picker).click()
         await until(() => !picker.isConnected, 'Host inbound selection did not close')
-        setValue(hostEditor.querySelector('[name=remark]'), 'Draft preview host')
-        setValue(hostEditor.querySelector('[name=address]'), 'draft.example.test')
-        setValue(hostEditor.querySelector('[name=port]'), '8443')
+        setValue(
+            required(hostEditor.querySelector<HTMLInputElement>('[name=remark]')),
+            'Draft preview host'
+        )
+        setValue(
+            required(hostEditor.querySelector<HTMLInputElement>('[name=address]')),
+            'draft.example.test'
+        )
+        setValue(required(hostEditor.querySelector<HTMLInputElement>('[name=port]')), '8443')
         const draftPreview = await openPreview(hostEditor)
-        const draftHeaders = draftPreview.querySelector('textarea:not([readonly])')
-        const draftUserAgent = draftPreview.querySelector('input[placeholder^=ClashMeta]')
+        const draftHeaders = draftPreview.querySelector<HTMLTextAreaElement>(
+            'textarea:not([readonly])'
+        )
+        const draftUserAgent = draftPreview.querySelector<HTMLInputElement>(
+            'input[placeholder^=ClashMeta]'
+        )
         if (
             Math.abs(
-                draftUserAgent.getBoundingClientRect().top -
-                    draftHeaders.getBoundingClientRect().top
+                required(draftUserAgent).getBoundingClientRect().top -
+                    required(draftHeaders).getBoundingClientRect().top
             ) > 1
         ) {
             throw new Error('The host preview fields are vertically misaligned')
         }
         const headersHelp = findButton('Which headers should I enter?', draftPreview)
-        const headersGuide = document.getElementById(headersHelp.getAttribute('aria-controls'))
-        setValue(draftHeaders, 'X-Preview-Mode: draft:config')
-        headersHelp.click()
+        const headersGuide = document.getElementById(
+            required(headersHelp).getAttribute('aria-controls') ?? ''
+        )
+        setValue(required(draftHeaders), 'X-Preview-Mode: draft:config')
+        required(headersHelp).click()
         await until(
-            () => !headersGuide.hidden && headersHelp.getAttribute('aria-expanded') === 'true',
+            () =>
+                !required(headersGuide).hidden &&
+                required(headersHelp).getAttribute('aria-expanded') === 'true',
             'The request headers guide did not open'
         )
         if (
-            !headersGuide.textContent.includes('X-HWID: demo-device-001') ||
-            !headersGuide.textContent.includes('x-hwid-not-supported: true') ||
-            !headersGuide.textContent.includes('Accept: text/html') ||
-            draftHeaders.value !== 'X-Preview-Mode: draft:config'
+            !required(headersGuide).textContent.includes('X-HWID: demo-device-001') ||
+            !required(headersGuide).textContent.includes('x-hwid-not-supported: true') ||
+            !required(headersGuide).textContent.includes('Accept: text/html') ||
+            required(draftHeaders).value !== 'X-Preview-Mode: draft:config'
         ) {
             throw new Error('The request headers guide was incomplete or changed the request')
         }
-        headersHelp.click()
-        await until(() => headersGuide.hidden, 'The request headers guide did not close')
-        setValue(draftHeaders, 'invalid header')
-        findButton('Generate preview', draftPreview).click()
-        await until(
-            () => draftPreview.querySelector('[role=alert]')?.textContent.includes('Name: value'),
-            'Malformed request headers did not show a validation error'
-        )
-        setValue(draftHeaders, 'X-Preview-Mode: draft:config')
-        draftPreview.querySelector('input[type=checkbox]').click()
-        findButton('Generate preview', draftPreview).click()
+        required(headersHelp).click()
+        await until(() => required(headersGuide).hidden, 'The request headers guide did not close')
+        setValue(required(draftHeaders), 'invalid header')
+        getButton('Generate preview', draftPreview).click()
         await until(
             () =>
-                draftPreview.querySelector('.body pre')?.textContent === 'draft.example.test:8443',
+                draftPreview
+                    .querySelector<HTMLElement>('[role=alert]')
+                    ?.textContent.includes('Name: value'),
+            'Malformed request headers did not show a validation error'
+        )
+        setValue(required(draftHeaders), 'X-Preview-Mode: draft:config')
+        required(draftPreview.querySelector<HTMLInputElement>('input[type=checkbox]')).click()
+        getButton('Generate preview', draftPreview).click()
+        await until(
+            () =>
+                draftPreview.querySelector<HTMLElement>('.body pre')?.textContent ===
+                'draft.example.test:8443',
             'Preview did not send the draft host, selected inbound, and custom header'
         )
-        findButton('Close', draftPreview).click()
+        getButton('Close', draftPreview).click()
         await until(
             () => !draftPreview.isConnected && hostEditor.open,
             'Closing the preview did not return to the draft'
         )
-        findButton('Close', hostEditor).click()
+        getButton('Close', hostEditor).click()
         expectDialogExit(hostEditor, 'slide')
         await until(() => !hostEditor.isConnected, 'The host editor did not close')
 
         openPanelRoute(`dashboard/open/host/${hostUuid}`)
         const savedHost = await until(
-            () => select('.host-details[open] input[name=address]')?.closest('dialog'),
+            () =>
+                select<HTMLInputElement>('.host-details[open] input[name=address]')?.closest(
+                    'dialog'
+                ),
             'Saved host editor did not open'
         )
-        savedHost.querySelector('[aria-label="Delete"]').click()
+        required(savedHost.querySelector<HTMLElement>('[aria-label="Delete"]')).click()
         const deleteConfirmation = await until(
             () =>
-                [...document.querySelectorAll('dialog[open]')].find(
+                [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].find(
                     (dialog) =>
-                        dialog !== savedHost && dialog.querySelector('h2')?.textContent === 'Delete'
+                        dialog !== savedHost &&
+                        dialog.querySelector<HTMLElement>('h2')?.textContent === 'Delete'
                 ),
             'Deleting a host did not open the panel confirmation'
         )
-        findButton('Cancel', deleteConfirmation).click()
+        getButton('Cancel', deleteConfirmation).click()
         await until(
             () => !deleteConfirmation.isConnected && savedHost.open,
             'Cancelling deletion did not return to the host editor'
         )
-        setValue(savedHost.querySelector('input[name=address]'), 'unsaved.example.test')
+        setValue(
+            required(savedHost.querySelector<HTMLInputElement>('input[name=address]')),
+            'unsaved.example.test'
+        )
         const savedPreview = await openPreview(savedHost)
-        setValue(savedPreview.querySelector('input:not([type=checkbox])'), 'v2rayN/7.0.0')
-        setValue(savedPreview.querySelector('textarea:not([readonly])'), 'X-Preview-Mode: saved')
-        savedPreview.querySelector('input[type=checkbox]').click()
-        findButton('Generate preview', savedPreview).click()
+        setValue(
+            required(savedPreview.querySelector<HTMLInputElement>('input:not([type=checkbox])')),
+            'v2rayN/7.0.0'
+        )
+        setValue(
+            required(savedPreview.querySelector<HTMLTextAreaElement>('textarea:not([readonly])')),
+            'X-Preview-Mode: saved'
+        )
+        required(savedPreview.querySelector<HTMLInputElement>('input[type=checkbox]')).click()
+        getButton('Generate preview', savedPreview).click()
         const previewStatus = await until(() => {
-            const error = savedPreview.querySelector('[role=alert]')
+            const error = savedPreview.querySelector<HTMLElement>('[role=alert]')
             if (error) throw new Error(`Saved host preview failed: ${error.textContent}`)
-            return savedPreview.querySelector('[role=status]')
+            return savedPreview.querySelector<HTMLElement>('[role=status]')
         }, 'Saved host preview did not return a response')
         if (
             !/HTTP 200\s*·\s*XRAY_JSON/.test(previewStatus.textContent) ||
             !previewStatus.textContent.includes('Matched rule: Saved host rule') ||
-            !savedPreview.querySelector('.headers pre')?.textContent.includes('X-Preview: saved') ||
-            savedPreview.querySelector('.body pre')?.textContent !==
+            !savedPreview
+                .querySelector<HTMLElement>('.headers pre')
+                ?.textContent.includes('X-Preview: saved') ||
+            savedPreview.querySelector<HTMLElement>('.body pre')?.textContent !==
                 '{\n  "address": "saved.example.test:443"\n}'
         ) {
             throw new Error(`Unexpected saved host preview: ${previewStatus.textContent}`)
         }
-        setValue(savedPreview.querySelector('textarea:not([readonly])'), 'X-Preview-Mode: drop')
-        findButton('Generate preview', savedPreview).click()
+        setValue(
+            required(savedPreview.querySelector<HTMLTextAreaElement>('textarea:not([readonly])')),
+            'X-Preview-Mode: drop'
+        )
+        getButton('Generate preview', savedPreview).click()
         await until(
             () => savedPreview.textContent.includes('Connection closed without a response'),
             'Socket drop did not clear the response and show its status'
         )
         if (savedPreview.querySelector('.headers, .body') || findButton('Copy', savedPreview))
             throw new Error('Socket drop displayed an empty response section')
-        findButton('Close', savedPreview).click()
+        getButton('Close', savedPreview).click()
         await until(() => !savedPreview.isConnected, 'Saved preview did not close')
-        const sni = savedHost.querySelector('input[name=sni]')
+        const sni = savedHost.querySelector<HTMLInputElement>('input[name=sni]')
         if (sni?.value !== 'saved-sni.example.test') throw new Error('Missing saved SNI')
-        findButton('Remove', sni.closest('.optional-field')).click()
+        getButton('Remove', sni.closest<HTMLElement>('.optional-field')).click()
         await until(() => !sni.isConnected, 'The SNI reset did not remove its option')
-        findButton('Add', savedHost).click()
+        getButton('Add', savedHost).click()
         const sniOption = await until(
             () =>
-                [...savedHost.querySelectorAll('.option-picker [role=option]')].find(
+                [...savedHost.querySelectorAll<HTMLElement>('.option-picker [role=option]')].find(
                     (option) => option.textContent.trim() === 'SNI'
                 ),
             'The removed SNI option did not return to Add'
         )
         sniOption.click()
         const emptySni = await until(
-            () => savedHost.querySelector('input[name=sni]'),
+            () => savedHost.querySelector<HTMLInputElement>('input[name=sni]'),
             'SNI could not be added again'
         )
         if (emptySni.value) throw new Error('Re-adding SNI restored its removed value')
-        findButton('Remove', emptySni.closest('.optional-field')).click()
-        findButton('Save', savedHost).click()
+        getButton('Remove', emptySni.closest<HTMLElement>('.optional-field')).click()
+        getButton('Save', savedHost).click()
         await until(() => !savedHost.isConnected, 'Saving the SNI reset did not close the editor')
         openPanelRoute(`dashboard/open/host/${hostUuid}`)
         const reopenedHost = await until(
-            () => select('.host-details[open] input[name=address]')?.closest('dialog'),
+            () =>
+                select<HTMLInputElement>('.host-details[open] input[name=address]')?.closest(
+                    'dialog'
+                ),
             'The host did not reopen after the reset'
         )
-        if (reopenedHost.querySelector('input[name=sni]')) throw new Error('SNI was not cleared')
+        if (reopenedHost.querySelector<HTMLInputElement>('input[name=sni]'))
+            throw new Error('SNI was not cleared')
         reopenedHost.dispatchEvent(new Event('cancel', { cancelable: true }))
         expectDialogExit(reopenedHost, 'slide')
         await until(() => !reopenedHost.isConnected, 'The host editor did not close on Escape')
 
         openPanelRoute(`dashboard/open/internal-squad/${squadUuid}`)
         const directSquad = await until(
-            () => select('dialog.squad-inbounds[open]'),
+            () => select<HTMLDialogElement>('dialog.squad-inbounds[open]'),
             'The generic entity route shadowed the internal squad drawer'
         )
-        findButton('Close', directSquad).click()
+        getButton('Close', directSquad).click()
         await until(() => !directSquad.isConnected, 'The internal squad drawer did not close')
 
         openPanelRoute('dashboard/subpage/00000000-0000-0000-0000-000000000000')
         const ios = await until(
             () =>
-                [...document.querySelectorAll('.platform-card')].find(
-                    (card) => card.querySelector('summary strong')?.textContent === 'iOS'
+                [...document.querySelectorAll<HTMLElement>('.platform-card')].find(
+                    (card) =>
+                        card.querySelector<HTMLElement>('summary strong')?.textContent === 'iOS'
                 ),
             'The subpage editor did not mount its iOS platform'
         )
-        const connectionKeys = [...document.querySelectorAll('label.option')]
+        const connectionKeys = [...document.querySelectorAll<HTMLLabelElement>('label.option')]
             .find((label) => label.textContent.includes('Show connection keys'))
-            ?.querySelector('input[type=checkbox]')
+            ?.querySelector<HTMLInputElement>('input[type=checkbox]')
         if (!connectionKeys) throw new Error('The connection keys checkbox did not render')
         if (!connectionKeys.checked) connectionKeys.click()
         await until(() => connectionKeys.checked, 'The connection keys checkbox did not toggle')
@@ -2945,9 +3296,9 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         )
             throw new Error('The selected option must render a filled checkbox with one mark')
         const platformHeader = ios.querySelector('summary')
-        platformHeader.click()
+        required(platformHeader).click()
         const iconPicker = await until(
-            () => ios.querySelector('button.choose'),
+            () => ios.querySelector<HTMLButtonElement>('button.choose'),
             'iOS did not expand'
         )
         iconPicker.click()
@@ -2960,47 +3311,52 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             () => iconPicker.textContent.trim() === 'TV',
             'The platform icon did not update'
         )
-        ios.querySelector('button.localized').click()
+        required(ios.querySelector<HTMLButtonElement>('button.localized')).click()
         const translation = await until(
-            () => select('dialog[open] .translations input'),
+            () => select<HTMLInputElement>('dialog[open] .translations input'),
             'The localized platform name did not open its editor'
         )
         translation.value = 'Edited iOS'
         translation.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Close', translation.closest('dialog')).click()
-        platformHeader.click()
+        getButton('Close', translation.closest('dialog')).click()
+        required(platformHeader).click()
         await until(() => !iconPicker.isConnected, 'iOS did not collapse')
-        platformHeader.click()
+        required(platformHeader).click()
         await until(
-            () => ios.querySelector('button.localized')?.textContent.includes('Edited iOS'),
+            () =>
+                ios
+                    .querySelector<HTMLButtonElement>('button.localized')
+                    ?.textContent.includes('Edited iOS'),
             'Collapsing the platform discarded its translation draft'
         )
 
-        findButton('Happ', ios).click()
+        getButton('Happ', ios).click()
         const appEditor = await until(
-            () => select('dialog.app-editor-overlay[open]'),
+            () => select<HTMLDialogElement>('dialog.app-editor-overlay[open]'),
             'App editor did not open'
         )
-        const blockRows = appEditor.querySelectorAll('.block-row')
-        blockRows[0].querySelector('.block-edit').click()
+        const blockRows = appEditor.querySelectorAll<HTMLElement>('.block-row')
+        required(required(blockRows[0]).querySelector<HTMLElement>('.block-edit')).click()
         const blockEditor = await until(
-            () => select('dialog.modal[open]'),
+            () => select<HTMLDialogElement>('dialog.modal[open]'),
             'Clicking a block did not open its editor'
         )
-        const buttonCount = blockEditor.querySelectorAll('.button-card').length
-        findButton('Add button', blockEditor).click()
+        const buttonCount = blockEditor.querySelectorAll<HTMLElement>('.button-card').length
+        getButton('Add button', blockEditor).click()
         const addedButton = await until(
-            () => blockEditor.querySelectorAll('.button-card')[buttonCount],
+            () => blockEditor.querySelectorAll<HTMLElement>('.button-card')[buttonCount],
             'Adding a button did not create a collapsed row'
         )
         const buttonDetails = addedButton.querySelector('details')
-        if (buttonDetails.open) throw new Error('The new button opened automatically')
-        buttonDetails.querySelector('summary').click()
-        findButton('Template variables', addedButton).click()
+        if (required(buttonDetails).open) throw new Error('The new button opened automatically')
+        required(required(buttonDetails).querySelector('summary')).click()
+        getButton('Template variables', addedButton).click()
         const variableHelp = await until(
             () =>
-                [...document.querySelectorAll('dialog[open]')].find(
-                    (dialog) => dialog.querySelector('h2')?.textContent === 'Template variables'
+                [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].find(
+                    (dialog) =>
+                        dialog.querySelector<HTMLElement>('h2')?.textContent ===
+                        'Template variables'
                 ),
             'The button link did not open the template variables'
         )
@@ -3010,26 +3366,30 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             )
         )
             throw new Error('The link helper omitted the subscription page variables')
-        findButton('Close', variableHelp).click()
+        getButton('Close', variableHelp).click()
         await until(() => !variableHelp.isConnected, 'Template variables did not close')
-        const link = addedButton.querySelector('input[placeholder="https:// or app://"]')
-        link.value = 'https://example.test'
-        link.dispatchEvent(new Event('input', { bubbles: true }))
-        buttonDetails.querySelector('summary').click()
-        buttonDetails.querySelector('summary').click()
-        if (link.value !== 'https://example.test')
+        const link = addedButton.querySelector<HTMLInputElement>(
+            'input[placeholder="https:// or app://"]'
+        )
+        required(link).value = 'https://example.test'
+        required(link).dispatchEvent(new Event('input', { bubbles: true }))
+        required(required(buttonDetails).querySelector('summary')).click()
+        required(required(buttonDetails).querySelector('summary')).click()
+        if (required(link).value !== 'https://example.test')
             throw new Error('Collapsing discarded the button link')
-        findButton('Remove', addedButton).click()
+        getButton('Remove', addedButton).click()
         await until(() => !addedButton.isConnected, 'Removing a button left it in the editor')
-        findButton('Close', blockEditor).click()
+        getButton('Close', blockEditor).click()
         await until(() => !blockEditor.isConnected, 'The block editor did not close')
         if (!appEditor.open) throw new Error('Closing a block closed the app editor')
-        blockRows[0].querySelector('[aria-label="Move block down"]').click()
+        required(
+            required(blockRows[0]).querySelector<HTMLElement>('[aria-label="Move block down"]')
+        ).click()
         await until(
-            () => appEditor.querySelector('.block-row') === blockRows[1],
+            () => appEditor.querySelector<HTMLElement>('.block-row') === blockRows[1],
             'Moving a block did not update the app editor order'
         )
-        findButton('Close', appEditor).click()
+        getButton('Close', appEditor).click()
         await until(() => !appEditor.isConnected, 'The app editor did not close')
 
         openPanelRoute('dashboard/subpage')
@@ -3041,7 +3401,10 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         const createSubpage = await until(() => findButton('Create'), 'Subpages did not load')
         createSubpage.click()
         const subpageName = await until(
-            () => select('dialog[open] input[placeholder="My Subscription Page Config"]'),
+            () =>
+                select<HTMLInputElement>(
+                    'dialog[open] input[placeholder="My Subscription Page Config"]'
+                ),
             'The create form did not open'
         )
         if (document.activeElement !== subpageName) throw new Error('The name was not focused')
@@ -3049,13 +3412,13 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             throw new Error('The subpage name was not required')
         subpageName.value = 'Smoke subscription'
         subpageName.dispatchEvent(new Event('input', { bubbles: true }))
-        findButton('Create', subpageName.closest('dialog')).click()
+        getButton('Create', subpageName.closest('dialog')).click()
         await until(
             () =>
                 location.pathname ===
                     `${scope}dashboard/subpage/41414141-4141-4141-8141-414141414141` &&
                 document.title.includes('Smoke subscription') &&
-                !select('dialog[open]'),
+                !select<HTMLDialogElement>('dialog[open]'),
             'Creating a subpage did not open the new editor'
         )
 
@@ -3072,13 +3435,16 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'The scan did not show progress and active nodes'
         )
         const animationStage = select('main .scan .animation')
-        if (animationStage.querySelector('svg') || !animationStage.querySelector('span')) {
+        if (
+            required(animationStage).querySelector('svg') ||
+            !required(animationStage).querySelector('span')
+        ) {
             throw new Error('The scan displayed the legacy globe while its animation was loading')
         }
         await until(
             () =>
-                animationStage.querySelector('canvas.ready') &&
-                !animationStage.querySelector('span') &&
+                required(animationStage).querySelector<HTMLCanvasElement>('canvas.ready') &&
+                !required(animationStage).querySelector('span') &&
                 performance
                     .getEntriesByType('resource')
                     .some(({ name }) =>
@@ -3087,22 +3453,26 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             'The scan did not load a bundled progress animation under the panel base path'
         )
         const searchIp = await until(
-            () => select('main input[type="search"]'),
+            () => select<HTMLInputElement>('main input[type="search"]'),
             'The scan did not display results and IP search'
         )
         const explorer = searchIp.closest('main')
         if (
-            !findButton('Restart scan', explorer.querySelector('header')) ||
-            !findButton('Clear results', explorer.querySelector('header')) ||
-            !explorer.querySelector('a[aria-label="IP Info: 192.0.2.11"]') ||
+            !findButton('Restart scan', required(explorer).querySelector('header')) ||
+            !findButton('Clear results', required(explorer).querySelector('header')) ||
+            !required(explorer).querySelector<HTMLAnchorElement>(
+                'a[aria-label="IP Info: 192.0.2.11"]'
+            ) ||
             !findButton('Copy 192.0.2.11', explorer)
         )
             throw new Error('The session results omitted header actions or IP actions')
-        const resultHeader = explorer.querySelector('article header')
-        const copyWrapper = explorer.querySelector('.ip-copy-wrap .input-wrapper')
+        const resultHeader = required(explorer).querySelector<HTMLElement>('article header')
+        const copyWrapper = required(explorer).querySelector<HTMLElement>(
+            '.ip-copy-wrap .input-wrapper'
+        )
         if (
-            getComputedStyle(resultHeader).borderBlockEndWidth !== '0px' ||
-            getComputedStyle(copyWrapper, '::after').content !== 'none'
+            getComputedStyle(required(resultHeader)).borderBlockEndWidth !== '0px' ||
+            getComputedStyle(required(copyWrapper), '::after').content !== 'none'
         ) {
             throw new Error('The session cards still have the dividers or IP field overlay')
         }
@@ -3112,30 +3482,267 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
                 findButton('Copy 192.0.2.12', explorer) && !findButton('Copy 192.0.2.11', explorer),
             'IP search did not narrow the user cards'
         )
-        findButton('Clear results', explorer).click()
+        getButton('Clear results', explorer).click()
         await until(() => findButton('Start exploring'), 'Clearing results did not reset the scan')
 
-        findButton('Sign out', select('header')).click()
+        async function viewport(width: number, height: number) {
+            document.body.dataset['viewport'] = JSON.stringify({ width, height })
+            await until(() => innerWidth === width, `The browser did not resize to ${width}px`)
+        }
+
+        function assertFits(element: Element, label: string) {
+            const bounds = element.getBoundingClientRect()
+            if (!bounds.width || bounds.left < -1 || bounds.right > innerWidth + 1) {
+                throw new Error(`${label} extends beyond the ${innerWidth}px viewport`)
+            }
+        }
+
+        await viewport(320, 640)
+        openPanelRoute('dashboard/management/users')
+        const mobileUser = await until(
+            () => select<HTMLAnchorElement>('.mobile-user-list a'),
+            'Users did not open in the compact list'
+        )
+        const shellMenu = findButton('More actions', select('.dashboard-header'))
+        assertFits(required(shellMenu), 'Dashboard menu')
+        const mobileNav = findButton('Navigation', select('.dashboard-header'))
+        required(mobileNav).click()
+        const firstNavIcon = await until(
+            () => select('.dashboard-sidebar.nav-open .sidebar-icon :is(svg, img)'),
+            'The compact navigation did not open'
+        )
+        if (Number.parseFloat(getComputedStyle(firstNavIcon).width) > 16) {
+            throw new Error('The compact navigation used a large icon')
+        }
+        getButton('Close navigation', select('.dashboard-sidebar')).click()
+        assertFits(mobileUser, 'User row')
+        const summary = await until(
+            () =>
+                select('.mobile-user-summary dd strong')?.textContent.trim() === '2' &&
+                select('.mobile-user-summary'),
+            'The mobile users summary did not load the fixture counts'
+        )
+        assertFits(summary, 'User summary')
+        const summaryRows = () =>
+            new Set(
+                [...summary.querySelectorAll<HTMLElement>(':scope > *')].map(
+                    (cell) => cell.offsetTop
+                )
+            ).size
+        await until(
+            () => summary.querySelectorAll('dd').length === 5 && summaryRows() === 2,
+            'The phone did not group all five user counters in two rows'
+        )
+
+        await viewport(580, 800)
+        await until(() => summaryRows() === 1, 'The five counters did not fit on one line')
+        const statusBadge = mobileUser.querySelector<HTMLElement>('.user-status')
+        const compactPagination = select('.users-panel .pagination')
+        if (
+            required(statusBadge).getBoundingClientRect().width > 100 ||
+            required(compactPagination).querySelector<HTMLElement>('.page-size > span')
+        ) {
+            throw new Error('The compact user layout lost its proportions at a wider viewport')
+        }
+        await viewport(320, 640)
+        if (
+            Number.parseFloat(
+                getComputedStyle(
+                    required(mobileUser.querySelector<HTMLElement>('.mobile-user-expiry'))
+                ).fontSize
+            ) < 13
+        ) {
+            throw new Error('The mobile user list used undersized details')
+        }
+        if (
+            select<HTMLDialogElement>('dialog[open]') ||
+            mobileUser.getBoundingClientRect().bottom > innerHeight
+        ) {
+            throw new Error('A mobile user is not visible on entry')
+        }
+        required(shellMenu).click()
+        await until(
+            () => select('.action-menu:popover-open [role=menuitem]'),
+            'Dashboard menu did not open'
+        )
+        const signOut = [
+            ...document.querySelectorAll<HTMLElement>('.action-menu [role=menuitem]')
+        ].find((item) => item.textContent.trim() === 'Sign out')
+        if (!signOut) throw new Error('Dashboard menu omitted sign out')
+        assertFits(signOut, 'Sign out')
+        required(shellMenu).click()
+        getButton('Filters', select('.users-panel')).click()
+        await until(() => select('dialog[open] .mobile-filter-list'), 'Mobile filters did not open')
+        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'Mobile filters did not close'
+        )
+        mobileUser.click()
+        const editorSave = await until(
+            () => select<HTMLButtonElement>('dialog[open] .user-footer button[type=submit]'),
+            'The mobile user editor did not open'
+        )
+        assertFits(editorSave, 'Save user')
+        const saveLabel = editorSave.querySelector<HTMLElement>('.mantine-Button-label')
+        if (required(saveLabel).scrollWidth > required(saveLabel).clientWidth + 1) {
+            throw new Error('The mobile editor clipped the save label')
+        }
+        getButton('Close', editorSave.closest('dialog')).click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'The mobile user editor did not close'
+        )
+        const mobileUserMenu = findButton('More actions', select('.users-panel'))
+        required(mobileUserMenu).click()
+        await until(
+            () => findButton('Full table', select('.users-panel')),
+            'Full table is unavailable'
+        )
+        getButton('Full table', select('.users-panel')).click()
+        await until(() => select('.users-panel table'), 'The full users table did not render')
+
+        await viewport(390, 844)
+        openPanelRoute('dashboard/management/nodes')
+        const mobileNode = await until(() => select('.node-item'), 'The mobile nodes did not load')
+        const mobileMetric = select('.nodes-page .metric-card')
+        if (
+            Number.parseFloat(
+                getComputedStyle(
+                    required(required(mobileMetric).querySelector<HTMLElement>('.metric-value'))
+                ).fontSize
+            ) > 16 ||
+            getComputedStyle(
+                required(required(mobileMetric).querySelector<HTMLElement>('.mobile-label'))
+            ).whiteSpace !== 'normal'
+        ) {
+            throw new Error('The mobile summary did not keep numbers and labels in proportion')
+        }
+        const nodeHeader = select('.nodes-page .page-header')
+        const nodeBadge = required(nodeHeader).querySelector<HTMLElement>('.theme-icon')
+        const nodeCreate = findButton('Create', nodeHeader)
+        if (
+            required(nodeBadge).getBoundingClientRect().width > 24 ||
+            required(required(nodeBadge).querySelector('svg')).getBoundingClientRect().width > 16 ||
+            required(required(nodeCreate).querySelector('svg')).getBoundingClientRect().width >
+                16 ||
+            Number.parseFloat(getComputedStyle(required(nodeCreate), '::before').width) > 28 ||
+            required(nodeCreate).getBoundingClientRect().width < 44
+        ) {
+            throw new Error(
+                'The mobile node header did not separate compact icons from touch targets'
+            )
+        }
+        required(mobileNode.querySelector<HTMLElement>('.handle')).click()
+        const mobileNodeCheckbox = await until(
+            () => mobileNode.querySelector<HTMLInputElement>('input[type=checkbox]'),
+            'The mobile node menu did not open'
+        )
+        mobileNodeCheckbox.click()
+        const selection = await until(
+            () => select('.nodes-page .selection-toolbar'),
+            'Selecting a node did not open the compact actions'
+        )
+        getButton('Bulk actions', selection).click()
+        await until(() => findButton('Bulk edit', selection), 'Bulk edit was missing on mobile')
+        if (
+            selection.getBoundingClientRect().height > 56 ||
+            mobileNode.getBoundingClientRect().top >= innerHeight
+        ) {
+            throw new Error('The mobile selection actions pushed the nodes out of view')
+        }
+        getButton('Bulk actions', selection).click()
+        getButton('Clear selection', selection).click()
+
+        openPanelRoute('dashboard/management/hosts')
+        await until(() => select('.hosts-page .scroll'), 'The mobile hosts did not load')
+        if (!select('.host-card')) {
+            getButton('More actions', select('.hosts-page')).click()
+            await until(() => findButton('View', select('.hosts-page')), 'Host view is unavailable')
+            getButton('View', select('.hosts-page')).click()
+        }
+        const mobileHost = await until(
+            () => select('.host-card'),
+            'The mobile host cards did not load'
+        )
+        assertFits(mobileHost, 'Host card')
+        required(mobileHost.querySelector<HTMLInputElement>('input[type=checkbox]')).click()
+        const hostSelection = await until(
+            () => select('.mobile-host-selection .selection-toolbar'),
+            'Selecting a host did not open the compact actions'
+        )
+        assertFits(hostSelection, 'Host selection actions')
+        getButton('Clear selection', hostSelection).click()
+
+        openPanelRoute('dashboard/management/subscription-settings')
+        const sectionPicker = await until(
+            () => select('main .section-picker [role=combobox]'),
+            'Subscription sections did not render the mobile picker'
+        )
+        assertFits(sectionPicker, 'Subscription section picker')
+        sectionPicker.click()
+        const remarksOption = await until(
+            () =>
+                document
+                    .getElementById(sectionPicker.getAttribute('aria-controls') ?? '')
+                    ?.querySelectorAll<HTMLElement>('[role=option]')[1],
+            'The mobile picker did not offer subscription sections'
+        )
+        remarksOption.click()
+        await until(
+            () => select('main [role=tabpanel]:not([hidden])')?.id.endsWith('-remarks'),
+            'The mobile picker did not switch sections'
+        )
+
+        await viewport(430, 932)
+        assertFits(sectionPicker, 'Large phone section picker')
+
+        openPanelRoute('dashboard/tools/srh-inspector')
+        await until(() => {
+            const chart = select('.hourly-chart .highcharts-container')
+            return (
+                chart?.querySelector<HTMLElement>('.highcharts-root')?.getAttribute('height') ===
+                    '192' && chart.getBoundingClientRect().height <= 200
+            )
+        }, 'The mobile history chart did not render at its compact height')
+        const historyNotice = select<HTMLButtonElement>('dialog[open] .modal-copy button')
+        historyNotice?.click()
+        await until(
+            () => !select<HTMLDialogElement>('dialog[open]'),
+            'The request history notice did not close'
+        )
+
+        await viewport(768, 1024)
+        assertFits(getButton('More actions', select('.dashboard-header')), 'Tablet menu')
+        await viewport(1440, 900)
+        await until(
+            () => findButton('Sign out', select('header')),
+            'Desktop controls did not return'
+        )
+
+        getButton('Sign out', select('header')).click()
         await until(
             () => location.pathname === `${scope}auth/login`,
             'Sign out lost the panel base path'
         )
-        if (JSON.parse(localStorage.getItem('sessionStore'))?.state?.token !== '') {
+        if (readStorage<{ token?: string }>('sessionStore')?.state?.token !== '') {
             throw new Error('Sign out did not clear the session')
         }
         await until(
-            () => select('main input[name=username]') && select('main input[name=password]'),
+            () =>
+                select<HTMLInputElement>('main input[name=username]') &&
+                select<HTMLInputElement>('main input[name=password]'),
             'Login did not display credential fields'
         )
 
-        const username = select('main input[name=username]')
-        const password = select('main input[name=password]')
-        username.value = 'admin'
-        password.value = 'wrong-password'
+        const username = select<HTMLInputElement>('main input[name=username]')
+        const password = select<HTMLInputElement>('main input[name=password]')
+        required(username).value = 'admin'
+        required(password).value = 'wrong-password'
         for (const input of [username, password]) {
-            input.dispatchEvent(new Event('input', { bubbles: true }))
+            required(input).dispatchEvent(new Event('input', { bubbles: true }))
         }
-        findButton('Sign in', select('main')).click()
+        getButton('Sign in', select('main')).click()
         await until(
             () => select('[role=alert] strong')?.textContent === 'Login',
             'Login failure did not raise a notification'
@@ -3153,8 +3760,8 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
             await until(
                 () =>
                     location.pathname === `${scope}auth/login` &&
-                    [...document.querySelectorAll('[role=alert]')].some((alert) =>
-                        alert.textContent.includes(message)
+                    [...document.querySelectorAll<HTMLElement>('[role=alert]')].some((alert) =>
+                        alert.textContent.includes(required(message))
                     ),
                 'The failed OAuth callback did not return to login and explain the failure'
             )
@@ -3162,18 +3769,18 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
         openPanelRoute('oauth2/callback/generic?code=00123&state=00042')
         await until(
             () =>
-                [...document.querySelectorAll('[role=alert]')].some((alert) =>
+                [...document.querySelectorAll<HTMLElement>('[role=alert]')].some((alert) =>
                     alert.textContent.includes('Opaque callback verified')
                 ),
             'The callback did not submit the original code and state'
         )
 
-        document.body.dataset.result = 'passed'
+        document.body.dataset['result'] = 'passed'
     } catch (error) {
-        document.body.dataset.result = 'failed'
+        document.body.dataset['result'] = 'failed'
         const message = document.createElement('pre')
         const detail = error instanceof Error ? (error.stack ?? error.message) : String(error)
-        const controls = [...document.querySelectorAll('main button')].map(
+        const controls = [...document.querySelectorAll<HTMLButtonElement>('main button')].map(
             (button) => `${button.textContent.trim()}${button.disabled ? ' (disabled)' : ''}`
         )
         message.textContent = `${detail} | ${controls.join(', ')} | ${select('main [role=alert]')?.textContent ?? ''} | ${location.pathname} | ${browserErrors.join(' | ')}`
@@ -3181,8 +3788,38 @@ async function verify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateV
     }
 }
 
-export function startSvelteFixture(output) {
-    const defaultSubpageConfig = JSON.parse(
+// Serialized into the HTML to seed storage before the app mounts.
+function seedBrowserStorage(sessionToken: string) {
+    if (sessionStorage.getItem('fixture-seeded')) return
+    sessionStorage.setItem('fixture-seeded', '1')
+    localStorage.setItem('i18nextLng', 'en')
+    localStorage.setItem(
+        'sessionStore',
+        JSON.stringify({ version: 0, state: { token: sessionToken } })
+    )
+    localStorage.setItem(
+        'viewPreferencesStore',
+        JSON.stringify({
+            version: 2,
+            state: {
+                experimental: { sshTerminal: true, nodeIntegrations: true, quickLauncher: true },
+                quickLinks: [],
+                launcherColumns: 3,
+                launcherPosition: null
+            }
+        })
+    )
+}
+
+function readBody<T>(request: Request): Promise<T> {
+    return request.json() as Promise<T>
+}
+
+type ReorderItem = { uuid: string; viewPosition: number }
+type TagsPatch = { uuid: string; tags: string[] }
+
+export function startSvelteFixture(output: string) {
+    const defaultSubpageConfig: unknown = JSON.parse(
         readFileSync(
             new URL('../../backend/internal/database/default_subpage_config.json', import.meta.url),
             'utf8'
@@ -3195,33 +3832,30 @@ export function startSvelteFixture(output) {
         tags: [],
         config: defaultSubpageConfig
     }
-    let createdSubpage
-    let createdTemplate
+    let createdSubpage: typeof defaultSubpage | undefined
+    let createdTemplate:
+        | {
+              uuid: string
+              viewPosition: number
+              name: string
+              tags: string[]
+              templateType: string
+              templateJson: null
+              encodedTemplateYaml: null
+          }
+        | undefined
     const entry = readFileSync(join(output, 'index.html'), 'utf8')
         .replace(/<base[^>]*data-gowave-base[^>]*>/, `<base href="${panel}" data-gowave-base>`)
         .replace(
             '</head>',
-            `<script>if (!sessionStorage.getItem('fixture-seeded')) {
-                sessionStorage.setItem('fixture-seeded', '1');
-                localStorage.setItem('i18nextLng', 'en');
-                localStorage.setItem('sessionStore', ${JSON.stringify(JSON.stringify({ version: 0, state: { token } }))});
-                localStorage.setItem('viewPreferencesStore', JSON.stringify({
-                    version: 2,
-                    state: {
-                        experimental: { sshTerminal: true, nodeIntegrations: true, quickLauncher: true },
-                        quickLinks: [],
-                        launcherColumns: 3,
-                        launcherPosition: null
-                    }
-                }));
-            }</script></head>`
+            `<script>(${seedBrowserStorage.toString()})(${JSON.stringify(token)});</script></head>`
         )
         .replace('</body>', `<script type="module" src="${panel}__verify.js"></script></body>`)
     let membersCount = 2
     let nextBillingDate = '2025-05-02T00:00:00Z'
-    let tags = []
+    let tags: string[] = []
     const userDate = '2026-05-01T11:00:00Z'
-    const users = [42, 43].map((id) => ({
+    const fixtureUser = (id: number) => ({
         id,
         shortUuid: `user-${id}`,
         username: `fixture-${id}`,
@@ -3252,18 +3886,37 @@ export function startSvelteFixture(output) {
             firstConnectedAt: null,
             lastConnectedNodeUuid: null
         }
-    }))
-    const profiles = ['First profile', 'Second profile'].map((name, viewPosition) => ({
+    })
+    const users: [ReturnType<typeof fixtureUser>, ReturnType<typeof fixtureUser>] = [
+        fixtureUser(42),
+        fixtureUser(43)
+    ]
+    type ProfileInbound = {
+        uuid: string
+        profileUuid: string
+        tag: string
+        type: string
+        network: string
+        security: string | null
+        port: number
+        rawInbound: { tag: string; protocol: string }
+        activeSquads: string[]
+    }
+    const fixtureProfile = (name: string, viewPosition: number) => ({
         uuid: `44444444-4444-4444-8444-44444444444${viewPosition}`,
         name,
         viewPosition,
-        tags: [],
+        tags: [] as string[],
         config: {},
-        inbounds: [],
-        nodes: [],
+        inbounds: [] as ProfileInbound[],
+        nodes: [] as { uuid: string; name: string; countryCode: string }[],
         createdAt: '2025-05-01T11:00:00Z',
         updatedAt: '2025-05-01T11:00:00Z'
-    }))
+    })
+    const profiles: [ReturnType<typeof fixtureProfile>, ReturnType<typeof fixtureProfile>] = [
+        fixtureProfile('First profile', 0),
+        fixtureProfile('Second profile', 1)
+    ]
     const snippetName = 'Demo snippet'
     const fragments = [{ name: snippetName, snippet: [{ log: { loglevel: 'debug' } }] }]
     const profileList = () => result({ total: profiles.length, configProfiles: profiles })
@@ -3357,8 +4010,8 @@ export function startSvelteFixture(output) {
     }))
     let configSaveAttempts = 0
     let applyPolls = 0
-    let configSavedAt
-    const restartModes = []
+    let configSavedAt: string | undefined
+    const restartModes: boolean[] = []
     const setupNode = {
         ...geoNode,
         uuid: '55555555-5555-4555-8555-555555555558',
@@ -3451,7 +4104,7 @@ export function startSvelteFixture(output) {
         tags: [],
         info: { membersCount: 2 },
         templates: [{ templateType: 'XRAY_BASE64', templateUuid: base64Uuid }],
-        subscriptionSettings: null,
+        subscriptionSettings: null as { randomizeHosts?: boolean } | null,
         hostOverrides: null,
         responseHeadersAdd: {},
         responseHeadersRemove: [],
@@ -3474,7 +4127,11 @@ export function startSvelteFixture(output) {
             if (pathname === '/api/auth/login' && request.method === 'POST')
                 return Response.json({ message: 'Forbidden' }, { status: 403 })
             if (pathname === '/api/auth/oauth2/callback' && request.method === 'POST') {
-                const { provider, code, state } = await request.json()
+                const { provider, code, state } = await readBody<{
+                    provider: string
+                    code: string
+                    state: string
+                }>(request)
                 const valid = provider === 'generic' && code === '00123' && state === '00042'
                 return Response.json(
                     { message: valid ? 'Opaque callback verified' : 'Incorrect callback values' },
@@ -3506,7 +4163,9 @@ export function startSvelteFixture(output) {
                 if (request.headers.get('Authorization') !== `Bearer ${token}`)
                     return new Response(null, { status: 401 })
                 if (pathname.replace(/\/$/, '') === '/api/hosts' && request.method === 'PATCH') {
-                    const patch = await request.json()
+                    const patch = await readBody<
+                        Partial<Omit<typeof savedHost, 'sni'>> & { sni?: string | null }
+                    >(request)
                     if (
                         patch.uuid !== hostUuid ||
                         patch.sni !== null ||
@@ -3517,12 +4176,12 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/hosts/' && request.method === 'GET') return result(hosts)
                 if (pathname === '/api/hosts/actions/reorder' && request.method === 'POST') {
-                    const { hosts: order } = await request.json()
+                    const { hosts: order } = await readBody<{ hosts: ReorderItem[] }>(request)
                     if (
                         order.length !== 2 ||
-                        order[0].uuid !== secondHost.uuid ||
+                        order[0]?.uuid !== secondHost.uuid ||
                         order[0].viewPosition !== 1 ||
-                        order[1].uuid !== hostUuid ||
+                        order[1]?.uuid !== hostUuid ||
                         order[1].viewPosition !== 2
                     )
                         return new Response(null, { status: 400 })
@@ -3538,13 +4197,22 @@ export function startSvelteFixture(output) {
                         userAgent,
                         requestHeaders,
                         previewAsEnabled
-                    } = await request.json()
+                    } = await readBody<{
+                        host?: Pick<
+                            typeof savedHost,
+                            'remark' | 'address' | 'port' | 'isDisabled' | 'inbound'
+                        > | null
+                        hostUuid?: string | null
+                        userAgent: string
+                        requestHeaders: { name: string; value: string }[]
+                        previewAsEnabled: boolean
+                    }>(request)
                     const mode = requestHeaders[0]?.value
                     const badRequest = () =>
                         Response.json({ message: 'Invalid preview input' }, { status: 400 })
                     if (
                         requestHeaders.length !== 1 ||
-                        requestHeaders[0].name !== 'X-Preview-Mode' ||
+                        requestHeaders[0]?.name !== 'X-Preview-Mode' ||
                         !previewAsEnabled
                     )
                         return badRequest()
@@ -3600,7 +4268,7 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/subscription-page-configs/') {
                     if (request.method === 'POST') {
-                        const { name } = await request.json()
+                        const { name } = await readBody<{ name: string }>(request)
                         createdSubpage = {
                             ...defaultSubpage,
                             name,
@@ -3662,7 +4330,7 @@ export function startSvelteFixture(output) {
                     })
                 }
                 if (pathname === '/api/system/stats') {
-                    if (++homeStatsRequests > 1)
+                    if (++homeStatsRequests === 2)
                         return Response.json({ message: 'Temporary failure' }, { status: 500 })
                     return result({
                         cpu: { cores: 2 },
@@ -3720,7 +4388,13 @@ export function startSvelteFixture(output) {
                     return result({ total: users.length, users })
                 }
                 if (pathname.replace(/\/$/, '') === '/api/users' && request.method === 'PATCH') {
-                    const body = await request.json()
+                    const body = await readBody<{
+                        id: number
+                        email?: string | null
+                        trafficLimitBytes?: number
+                        description?: string | null
+                        tag?: string | null
+                    }>(request)
                     const valid =
                         body.id === 43 &&
                         body.email === 'edited@example.test' &&
@@ -3748,7 +4422,10 @@ export function startSvelteFixture(output) {
                     }
                 }
                 if (pathname === '/api/users/bulk/all/update' && request.method === 'POST') {
-                    const body = await request.json()
+                    const body = await readBody<{
+                        trafficLimitBytes?: number
+                        email?: string | null
+                    }>(request)
                     if (
                         body.trafficLimitBytes !== 1_572_864 ||
                         body.email !== null ||
@@ -3765,7 +4442,7 @@ export function startSvelteFixture(output) {
                     pathname === '/api/users/bulk/extend-expiration-date' &&
                     request.method === 'POST'
                 ) {
-                    const body = await request.json()
+                    const body = await readBody<{ extendDays: number; userIds?: number[] }>(request)
                     if (
                         body.extendDays !== 3 ||
                         body.userIds?.length !== 1 ||
@@ -3891,7 +4568,10 @@ export function startSvelteFixture(output) {
                     }
                     if (pathname === '/api/infra-billing/nodes') {
                         if (request.method === 'PATCH') {
-                            const body = await request.json()
+                            const body = await readBody<{
+                                nextBillingAt: string
+                                uuids?: string[]
+                            }>(request)
                             if (
                                 body.nextBillingAt !== '2025-06-02T00:00:00.000Z' ||
                                 body.uuids?.join() !== '23232323-2323-4232-8232-232323232323'
@@ -4000,7 +4680,7 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/subscription-templates/') {
                     if (request.method === 'POST') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string; templateType: string }>(request)
                         if (body.name !== 'New template' || body.templateType !== 'MIHOMO')
                             return new Response(null, { status: 400 })
                         createdTemplate = {
@@ -4066,13 +4746,17 @@ export function startSvelteFixture(output) {
                 if (pathname === GetApiTokensCommand.TSQ_url) return result({ tokens: [] })
                 if (pathname === '/api/external-squads/') {
                     if (request.method === 'POST') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string }>(request)
                         if (body.name !== 'New external squad')
                             return new Response(null, { status: 400 })
                         return result(externalSquad)
                     }
                     if (request.method === 'PATCH') {
-                        const { uuid, templates, subscriptionSettings } = await request.json()
+                        const { uuid, templates, subscriptionSettings } = await readBody<{
+                            uuid: string
+                            templates?: { templateType: string; templateUuid: string }[]
+                            subscriptionSettings?: { randomizeHosts?: boolean }
+                        }>(request)
                         const preservesTemplates =
                             templates?.length === 2 &&
                             templates.some(
@@ -4101,7 +4785,7 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/internal-squads/' || pathname === '/api/internal-squads') {
                     if (request.method === 'POST') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string; inbounds: string[] }>(request)
                         if (
                             body.name !== 'New internal squad' ||
                             JSON.stringify(body.inbounds) !== '[]'
@@ -4110,7 +4794,11 @@ export function startSvelteFixture(output) {
                         return result(savedSquad())
                     }
                     if (request.method === 'PATCH') {
-                        const { uuid, inbounds, name } = await request.json()
+                        const { uuid, inbounds, name } = await readBody<{
+                            uuid: string
+                            inbounds?: string[]
+                            name?: string
+                        }>(request)
                         if (
                             uuid !== squadUuid ||
                             name !== undefined ||
@@ -4128,7 +4816,10 @@ export function startSvelteFixture(output) {
                 if (pathname === `/api/internal-squads/${squadUuid}`) return result(savedSquad())
                 if (pathname === '/api/config-profiles/' || pathname === '/api/config-profiles') {
                     if (request.method === 'POST') {
-                        const { name, config } = await request.json()
+                        const { name, config } = await readBody<{
+                            name: string
+                            config?: { inbounds?: { protocol: string }[]; outbounds?: unknown[] }
+                        }>(request)
                         if (
                             name !== 'New profile' ||
                             config?.inbounds?.[0]?.protocol !== 'shadowsocks' ||
@@ -4138,7 +4829,11 @@ export function startSvelteFixture(output) {
                         return result(profiles.find(({ uuid }) => uuid === inbound.profileUuid))
                     }
                     if (request.method === 'PATCH') {
-                        const { uuid, name, config } = await request.json()
+                        const { uuid, name, config } = await readBody<{
+                            uuid: string
+                            name?: string
+                            config?: Record<string, unknown>
+                        }>(request)
                         if (config && configSaveAttempts++ === 0) {
                             return Response.json(
                                 { message: 'duplicate inbound tag "fixture-inbound"' },
@@ -4178,11 +4873,11 @@ export function startSvelteFixture(output) {
                     pathname === '/api/config-profiles/actions/reorder' &&
                     request.method === 'POST'
                 ) {
-                    const { items } = await request.json()
+                    const { items } = await readBody<{ items: ReorderItem[] }>(request)
                     if (
                         items.length !== 2 ||
-                        items[0].uuid !== profiles[1].uuid ||
-                        items[1].uuid !== profiles[0].uuid ||
+                        items[0]?.uuid !== profiles[1].uuid ||
+                        items[1]?.uuid !== profiles[0].uuid ||
                         items[0].viewPosition !== 0 ||
                         items[1].viewPosition !== 1
                     ) {
@@ -4194,7 +4889,7 @@ export function startSvelteFixture(output) {
                     return profileList()
                 }
                 if (pathname === '/api/config-profiles/tags' && request.method === 'PATCH') {
-                    const body = await request.json()
+                    const body = await readBody<TagsPatch>(request)
                     if (
                         body.uuid !== profiles[0].uuid ||
                         JSON.stringify(body.tags) !== '["STAGE"]'
@@ -4206,12 +4901,12 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/snippets/' || pathname === '/api/snippets') {
                     if (request.method === 'PATCH') {
-                        const body = await request.json()
+                        const body = await readBody<unknown>(request)
                         if (JSON.stringify(body) !== JSON.stringify(fragments[0])) {
                             return new Response(null, { status: 400 })
                         }
                     } else if (request.method === 'DELETE') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string }>(request)
                         if (body.name !== fragments[0]?.name)
                             return new Response(null, { status: 400 })
                         fragments.pop()
@@ -4222,13 +4917,13 @@ export function startSvelteFixture(output) {
                     return result({ total: fragments.length, snippets: fragments })
                 }
                 if (pathname === '/api/snippets/actions/sync' && request.method === 'POST') {
-                    const body = await request.json()
+                    const body = await readBody<{ name: string }>(request)
                     return new Response(null, {
                         status: body.name === snippetName ? 204 : 400
                     })
                 }
                 if (pathname === '/api/internal-squads/tags' && request.method === 'PATCH') {
-                    const body = await request.json()
+                    const body = await readBody<TagsPatch>(request)
                     if (body.uuid !== squadUuid || JSON.stringify(body.tags) !== '["DEMO"]') {
                         return new Response(null, { status: 400 })
                     }
@@ -4312,7 +5007,7 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/node-plugins/' || pathname === '/api/node-plugins') {
                     if (request.method === 'POST') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string }>(request)
                         if (body.name !== 'New plugin') return new Response(null, { status: 400 })
                         return result(fixturePlugin)
                     }
@@ -4347,7 +5042,7 @@ export function startSvelteFixture(output) {
                 }
                 if (pathname === '/api/nodes' || pathname === '/api/nodes/') {
                     if (request.method === 'POST') {
-                        const body = await request.json()
+                        const body = await readBody<{ name: string; address: string }>(request)
                         return body.name === setupNode.name && body.address === setupNode.address
                             ? Response.json({ response: setupNode }, { status: 201 })
                             : new Response(null, { status: 400 })
@@ -4382,7 +5077,7 @@ export function startSvelteFixture(output) {
                     return result(nodes)
                 }
                 if (pathname === '/api/nodes/actions/restart-all' && request.method === 'POST') {
-                    const { forceRestart } = await request.json()
+                    const { forceRestart } = await readBody<{ forceRestart?: boolean }>(request)
                     if (typeof forceRestart !== 'boolean')
                         return new Response(null, { status: 400 })
                     restartModes.push(forceRestart)
@@ -4399,9 +5094,10 @@ export function startSvelteFixture(output) {
                     })
                 }
                 if (pathname === '/api/nodes/actions/reorder' && request.method === 'POST') {
-                    const { nodes: order } = await request.json()
+                    const { nodes: order } = await readBody<{ nodes: ReorderItem[] }>(request)
                     const reordered = order.map(({ uuid, viewPosition }) => {
                         const node = nodes.find((item) => item.uuid === uuid)
+                        if (!node) throw new Error(`Unknown fixture node ${uuid}`)
                         node.viewPosition = viewPosition
                         return node
                     })
@@ -4417,7 +5113,7 @@ export function startSvelteFixture(output) {
                     pathname.startsWith(`/api/nodes/${uuid}/updates`)
                 )
                 if (updateNode && pathname.endsWith('/apply') && request.method === 'POST') {
-                    const body = await request.json()
+                    const body = await readBody<{ type: string }>(request)
                     if (updateNode === legacyNode && body.type === 'core') {
                         return Response.json({ errorCode: 'GW_NODE_LOCAL_CORE' }, { status: 409 })
                     }
@@ -4464,7 +5160,7 @@ export function startSvelteFixture(output) {
                     pathname === `/api/connections/geocheck/${geoNode.uuid}` &&
                     request.method === 'POST'
                 ) {
-                    const body = await request.json()
+                    const body = await readBody<{ ip?: string; interface?: string }>(request)
                     if (!body.ip && !body.interface) return result({ jobId: 'browser-geo-failed' })
                     if (body.ip !== geoNode.address) return new Response(null, { status: 400 })
                     return result({ jobId: 'browser-geo' })

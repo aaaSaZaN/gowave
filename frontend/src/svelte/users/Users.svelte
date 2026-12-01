@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { formatInt } from '@shared/utils/misc/number'
+    import { getExpirationTextUtil } from '@shared/utils/time-utils'
     import { createQuery } from '@tanstack/svelte-query'
     import { tick, untrack } from 'svelte'
     import { MediaQuery } from 'svelte/reactivity'
@@ -7,12 +9,17 @@
     import { flag } from '../nodes/analytics'
     import { nodesQuery } from '../nodes/queries'
     import RouteLoading from '../RouteLoading.svelte'
+    import { p } from '../router'
     import { systemStatsQuery, userMetrics } from '../system-stats'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
     import MetricCard from '../ui/MetricCard.svelte'
+    import Overlay from '../ui/Overlay.svelte'
+    import SelectionToolbar from '../ui/SelectionToolbar.svelte'
     import Switch from '../ui/Switch.svelte'
     import TablePagination from '../ui/TablePagination.svelte'
     import TablePopup from '../ui/TablePopup.svelte'
@@ -20,7 +27,6 @@
     import TableToolbar from '../ui/TableToolbar.svelte'
     import BulkUserActions from './BulkUserActions.svelte'
     import { orderUserColumns, userColumns, visibleUserColumns } from './columns'
-    import MobileTableNotice from './MobileTableNotice.svelte'
     import { usersQuery, userTagsQuery } from './queries'
     import { togglePageSelection, userSelection } from './selection.svelte'
     import {
@@ -37,8 +43,10 @@
     import UserDialog from './UserDialog.svelte'
     import UserForm from './UserForm.svelte'
     import UserRows from './UserRows.svelte'
+    import UserStatusBadge from './UserStatusBadge.svelte'
     import UserTableChoice from './UserTableChoice.svelte'
     import UserTableViews from './UserTableViews.svelte'
+    import UserTrafficCell from './UserTrafficCell.svelte'
 
     let storage: Storage | undefined
     try {
@@ -47,7 +55,9 @@
         /* Browser storage is optional. */
     }
 
-    const narrow = new MediaQuery('(max-width: 500px)')
+    const narrow = new MediaQuery('(max-width: 48em)')
+    let fullTable = $state(false)
+    let filtersOpen = $state(false)
     const initialModes = { hwidDeviceLimit: 'equals', tag: 'equals', trafficLimitBytes: 'between' }
     const pageSizes = [5, 10, 15, 20, 25, 30, 50, 100]
     let tableState = $state.raw(readUserTable(storage))
@@ -78,6 +88,7 @@
     let editing = $state.raw<{ id: number }>()
     let bulk = $state<{ scope: 'selected' | 'all'; ids: number[]; editOnly?: boolean }>()
     let fullscreen = $state(false)
+    const compact = $derived(narrow.current && !fullTable && !fullscreen)
     let showColumnList = $state(false)
     let panel = $state<HTMLDivElement>()
     let t = $derived(locale.t)
@@ -283,7 +294,7 @@
 
 <svelte:head><title>{t('constants.users')} | Gowave</title></svelte:head>
 
-{#snippet headerFilter(column: (typeof shown)[number])}
+{#snippet headerFilter(column: (typeof columns)[number], mobileSearch = false)}
     {@const id = `user-filter-${column.id}`}
     {@const selected = filterFor(column.id)}
     {#if column.filter === 'status' || column.filter === 'tag' || column.filter === 'node'}
@@ -302,8 +313,8 @@
                 class="mantine-Input-input"
                 {id}
                 type="search"
-                aria-label={`Filter ${column.label}`}
-                placeholder="Filter by..."
+                aria-label={mobileSearch ? t('mobile-ui.user-search') : `Filter ${column.label}`}
+                placeholder={mobileSearch ? t('mobile-ui.user-search') : 'Filter by...'}
                 value={selected[0] ?? ''}
                 onchange={(event) => changeFilter(column.id, event.currentTarget.value.trim())}
             >
@@ -311,7 +322,7 @@
                 <ActionIcon
                     icon="TbFilterCog"
                     label="Change username filter mode"
-                    size={25}
+                    size={mobileSearch ? 44 : 25}
                     iconSize={21}
                     subtle
                     aria-haspopup="menu"
@@ -465,163 +476,245 @@
 {/if}
 
 <main class="users-page">
-    {#if narrow.current}
-        <MobileTableNotice />
-    {/if}
-    {#if metrics.length}
+    {#if !compact && metrics.length}
         <div class="metrics" aria-busy={stats.isPending}>
             {#each metrics as metric (metric.label)}
-                <MetricCard {...metric} />
+                <MetricCard {...metric} mobileLabel={metric.label} />
             {/each}
         </div>
     {/if}
-    <div class="users-panel" bind:this={panel}>
+    <div class="users-panel" class:compact bind:this={panel}>
         <TableTitle title={t('constants.users')} icon="PiUsersDuotone">
-            <div class="action-group">
-                <UserTableViews
-                    {templates}
-                    onsave={saveTemplate}
-                    onapply={loadTemplate}
-                    onremove={removeTemplate}
-                />
-                <ActionIcon
-                    icon="TbFilterOff"
-                    tone="gray"
-                    label={t('action-group.feature.clear-filters')}
-                    disabled={users.isFetching}
-                    onclick={() => setFilters([])}
-                />
-                <ActionIcon
-                    icon="TbRestore"
-                    tone="gray"
-                    label={t('action-group.feature.reset-table')}
-                    disabled={users.isFetching}
-                    onclick={() => {
-                        tableState = readUserTable()
-                        modes = { ...initialModes }
-                        storeTable()
-                    }}
-                />
-            </div>
-            <div class="action-group">
-                <ActionIcon
-                    icon="TbRefresh"
-                    tone="cyan"
-                    label={t('common.action.update')}
-                    onclick={() => void users.refetch()}
-                    pending={users.isFetching && !users.isPending}
-                    disabled={users.isPending}
-                />
+            {#if narrow.current}
+                <ActionMenu
+                    label={t('common.action.more-actions')}
+                    size={44}
+                    hover={false}
+                    width={260}
+                >
+                    <ActionMenuItem
+                        icon={compact ? 'TbTable' : 'TbListCheck'}
+                        onclick={() => (fullTable = compact)}
+                    >
+                        {t(compact ? 'mobile-ui.full-table' : 'mobile-ui.list')}
+                    </ActionMenuItem>
+                    {#if compact}
+                        <ActionMenuItem
+                            icon="TbRefresh"
+                            disabled={users.isFetching}
+                            onclick={() => void users.refetch()}
+                        >
+                            {t('common.action.refresh')}
+                        </ActionMenuItem>
+                        <ActionMenuItem
+                            icon="TbBolt"
+                            onclick={() => (bulk = { scope: 'all', ids: [] })}
+                        >
+                            {t('common.action.bulk-actions')}
+                        </ActionMenuItem>
+                        <ActionMenuItem
+                            icon="TbEdit"
+                            onclick={() => (bulk = { scope: 'all', ids: [], editOnly: true })}
+                        >
+                            {t('common.action.bulk-edit')}
+                        </ActionMenuItem>
+                    {/if}
+                </ActionMenu>
+            {/if}
+            {#if !compact}
+                <div class="action-group">
+                    <UserTableViews
+                        {templates}
+                        onsave={saveTemplate}
+                        onapply={loadTemplate}
+                        onremove={removeTemplate}
+                    />
+                    <ActionIcon
+                        icon="TbFilterOff"
+                        tone="gray"
+                        label={t('action-group.feature.clear-filters')}
+                        disabled={users.isFetching}
+                        onclick={() => setFilters([])}
+                    />
+                    <ActionIcon
+                        icon="TbRestore"
+                        tone="gray"
+                        label={t('action-group.feature.reset-table')}
+                        disabled={users.isFetching}
+                        onclick={() => {
+                            tableState = readUserTable()
+                            modes = { ...initialModes }
+                            storeTable()
+                        }}
+                    />
+                </div>
+                <div class="action-group">
+                    <ActionIcon
+                        icon="TbRefresh"
+                        tone="cyan"
+                        label={t('common.action.update')}
+                        onclick={() => void users.refetch()}
+                        pending={users.isFetching && !users.isPending}
+                        disabled={users.isPending}
+                    />
+                    <ActionIcon
+                        icon="TbPlus"
+                        tone="teal"
+                        label={t('common.action.create')}
+                        onclick={() => (creating = true)}
+                        disabled={fullscreen}
+                    />
+                </div>
+            {:else}
                 <ActionIcon
                     icon="TbPlus"
+                    size={44}
                     tone="teal"
                     label={t('common.action.create')}
                     onclick={() => (creating = true)}
                     disabled={fullscreen}
                 />
-            </div>
+            {/if}
         </TableTitle>
-        <div class="table-controls">
+        {#if compact}
+            {@const username = columns.find(({ id }) => id === 'username')}
+            <div class="mobile-user-filters">
+                {#if username}
+                    {@render headerFilter(username, true)}
+                {/if}
+                <ActionIcon
+                    icon="TbAdjustmentsHorizontal"
+                    label={t('mobile-ui.filters')}
+                    size={44}
+                    subtle
+                    onclick={() => (filtersOpen = true)}
+                />
+            </div>
             {#if userSelection.size}
-                <div class="selection-summary">
-                    <div class="selection-tools">
-                        <span class="selected-count mantine-Badge-root" role="status">
-                            {t('common.message.selected', { count: userSelection.size })}
-                        </span>
-                        <div class="selection-shortcuts">
-                            <ActionIcon
-                                icon="TbSelectAll"
-                                label={t('common.action.select-all')}
-                                size={34}
-                                iconSize={20}
-                                subtle
-                                disabled={users.isPlaceholderData || rows.length === 0}
-                                onclick={() => togglePageSelection(rows)}
-                            />
-                            <ActionIcon
-                                icon="TbX"
-                                label={t('common.action.clear-selection')}
-                                size={28}
-                                iconSize={23}
-                                subtle
-                                onclick={() => userSelection.clear()}
-                            />
+                <SelectionToolbar count={userSelection.size} clear={() => userSelection.clear()}>
+                    <ActionMenuItem
+                        icon="TbSelectAll"
+                        disabled={users.isPlaceholderData || !rows.length}
+                        onclick={() => togglePageSelection(rows)}
+                        >{t('common.action.select-all')}</ActionMenuItem
+                    >
+                    <ActionMenuItem
+                        icon="TbBolt"
+                        onclick={() => (bulk = { scope: 'selected', ids: [...userSelection] })}
+                        >{t('common.action.actions')}</ActionMenuItem
+                    >
+                    <ActionMenuItem
+                        icon="TbEdit"
+                        onclick={() =>
+                            (bulk = { scope: 'selected', ids: [...userSelection], editOnly: true })}
+                        >{t('common.action.bulk-edit')}</ActionMenuItem
+                    >
+                </SelectionToolbar>
+            {/if}
+        {:else}
+            <div class="table-controls">
+                {#if userSelection.size}
+                    <div class="selection-summary">
+                        <div class="selection-tools">
+                            <span class="selected-count mantine-Badge-root" role="status">
+                                {t('common.message.selected', { count: userSelection.size })}
+                            </span>
+                            <div class="selection-shortcuts">
+                                <ActionIcon
+                                    icon="TbSelectAll"
+                                    label={t('common.action.select-all')}
+                                    size={34}
+                                    iconSize={20}
+                                    subtle
+                                    disabled={users.isPlaceholderData || rows.length === 0}
+                                    onclick={() => togglePageSelection(rows)}
+                                />
+                                <ActionIcon
+                                    icon="TbX"
+                                    label={t('common.action.clear-selection')}
+                                    size={28}
+                                    iconSize={23}
+                                    subtle
+                                    onclick={() => userSelection.clear()}
+                                />
+                            </div>
+                        </div>
+                        <div class="selection-actions">
+                            <Button
+                                variant="soft"
+                                color="green"
+                                icon="TbBolt"
+                                disabled={fullscreen}
+                                onclick={() =>
+                                    (bulk = { scope: 'selected', ids: [...userSelection] })}
+                                >{t('common.action.actions')}</Button
+                            >
+                            <Button
+                                variant="soft"
+                                color="red"
+                                icon="TbEdit"
+                                disabled={fullscreen}
+                                onclick={() =>
+                                    (bulk = {
+                                        scope: 'selected',
+                                        ids: [...userSelection],
+                                        editOnly: true
+                                    })}
+                                >{t('common.action.update')}</Button
+                            >
                         </div>
                     </div>
-                    <div class="selection-actions">
-                        <Button
-                            variant="soft"
-                            color="green"
-                            icon="TbBolt"
-                            disabled={fullscreen}
-                            onclick={() => (bulk = { scope: 'selected', ids: [...userSelection] })}
-                            >{t('common.action.actions')}</Button
-                        >
-                        <Button
-                            variant="soft"
-                            color="red"
-                            icon="TbEdit"
-                            disabled={fullscreen}
-                            onclick={() =>
-                                (bulk = {
-                                    scope: 'selected',
-                                    ids: [...userSelection],
-                                    editOnly: true
-                                })}
-                            >{t('common.action.update')}</Button
-                        >
-                    </div>
-                </div>
-            {/if}
-            <TableToolbar
-                {panel}
-                bind:fullscreen
-                layered
-                density={{
-                    icon: densityIcons[density],
-                    label: 'Adjust row spacing density',
-                    onclick: () => {
-                        density =
-                            tableDensities[
-                                (tableDensities.indexOf(density) + 1) % tableDensities.length
-                            ] ?? 'xxs'
-                    }
-                }}
-                columns={{
-                    label: 'Show/Hide columns',
-                    expanded: showColumnList,
-                    controls: `${popupId}-columns`,
-                    onclick: (event) => {
-                        columnsAnchor = event.currentTarget
-                        showColumnList = !showColumnList
-                    }
-                }}
-            >
-                {#snippet actions()}
-                    <div class="action-group">
-                        <ActionIcon
-                            icon="TbBolt"
-                            size={34}
-                            iconSize={20}
-                            tone="green"
-                            label="Bulk actions for all users"
-                            onclick={() => (bulk = { scope: 'all', ids: [] })}
-                            disabled={fullscreen}
-                        />
-                        <ActionIcon
-                            icon="TbEdit"
-                            size={34}
-                            iconSize={20}
-                            tone="red"
-                            label={t('common.action.bulk-edit')}
-                            onclick={() => (bulk = { scope: 'all', ids: [], editOnly: true })}
-                            disabled={fullscreen}
-                        />
-                    </div>
-                {/snippet}
-            </TableToolbar>
-        </div>
-        {#if showColumnList && columnsAnchor}
+                {/if}
+                <TableToolbar
+                    {panel}
+                    bind:fullscreen
+                    layered
+                    density={{
+                        icon: densityIcons[density],
+                        label: 'Adjust row spacing density',
+                        onclick: () => {
+                            density =
+                                tableDensities[
+                                    (tableDensities.indexOf(density) + 1) % tableDensities.length
+                                ] ?? 'xxs'
+                        }
+                    }}
+                    columns={{
+                        label: 'Show/Hide columns',
+                        expanded: showColumnList,
+                        controls: `${popupId}-columns`,
+                        onclick: (event) => {
+                            columnsAnchor = event.currentTarget
+                            showColumnList = !showColumnList
+                        }
+                    }}
+                >
+                    {#snippet actions()}
+                        <div class="action-group">
+                            <ActionIcon
+                                icon="TbBolt"
+                                size={34}
+                                iconSize={20}
+                                tone="green"
+                                label="Bulk actions for all users"
+                                onclick={() => (bulk = { scope: 'all', ids: [] })}
+                                disabled={fullscreen}
+                            />
+                            <ActionIcon
+                                icon="TbEdit"
+                                size={34}
+                                iconSize={20}
+                                tone="red"
+                                label={t('common.action.bulk-edit')}
+                                onclick={() => (bulk = { scope: 'all', ids: [], editOnly: true })}
+                                disabled={fullscreen}
+                            />
+                        </div>
+                    {/snippet}
+                </TableToolbar>
+            </div>
+        {/if}
+        {#if !compact && showColumnList && columnsAnchor}
             <TablePopup
                 anchor={columnsAnchor}
                 label="Show/Hide columns"
@@ -760,25 +853,68 @@
                 {t('common.action.try-again')}
             </Button>
         {:else}
-            <UserRows
-                {rows}
-                columns={shown}
-                sorting={tableState.sorting}
-                busy={users.isPlaceholderData}
-                {rowsKey}
-                {density}
-                onsort={changeSort}
-                onopen={(id) => (editing = { id })}
-                oncolumn={(id, anchor) => {
-                    const column = columns.find((item) => item.id === id)
-                    columnMenu =
-                        column && columnMenu?.column.id !== id ? { column, anchor } : undefined
-                }}
-                onresize={resizeColumn}
-                activeColumn={columnMenu?.column.id}
-                columnMenuId={`${popupId}-column`}
-                headerFilter={tableState.showColumnFilters ? headerFilter : undefined}
-            />
+            {#if compact}
+                <ul class="mobile-user-list" aria-busy={users.isPlaceholderData}>
+                    {#each rows as user (user.id)}
+                        <li>
+                            <label class="mobile-user-select">
+                                <input
+                                    type="checkbox"
+                                    class="mantine-Checkbox-input"
+                                    aria-label={`${t('common.action.select')} ${user.username}`}
+                                    checked={userSelection.has(user.id)}
+                                    disabled={users.isPlaceholderData}
+                                    onchange={() => togglePageSelection([user])}
+                                >
+                            </label>
+                            <a
+                                class="mobile-user-link"
+                                href={p('/dashboard/open/user/:id', {
+                                    params: { id: String(user.id) }
+                                })}
+                                onclick={(event) => {
+                                    if (
+                                        event.altKey ||
+                                        event.ctrlKey ||
+                                        event.metaKey ||
+                                        event.shiftKey
+                                    )
+                                        return
+                                    event.preventDefault()
+                                    editing = { id: user.id }
+                                }}
+                            >
+                                <span class="mobile-user-name">{user.username}</span>
+                                <UserStatusBadge status={user.status} />
+                                <span class="mobile-user-expiry"
+                                    >{getExpirationTextUtil(user.expireAt, t, locale)}</span
+                                >
+                                <UserTrafficCell {user} compact />
+                            </a>
+                        </li>
+                    {/each}
+                </ul>
+            {:else}
+                <UserRows
+                    {rows}
+                    columns={shown}
+                    sorting={tableState.sorting}
+                    busy={users.isPlaceholderData}
+                    {rowsKey}
+                    {density}
+                    onsort={changeSort}
+                    onopen={(id) => (editing = { id })}
+                    oncolumn={(id, anchor) => {
+                        const column = columns.find((item) => item.id === id)
+                        columnMenu =
+                            column && columnMenu?.column.id !== id ? { column, anchor } : undefined
+                    }}
+                    onresize={resizeColumn}
+                    activeColumn={columnMenu?.column.id}
+                    columnMenuId={`${popupId}-column`}
+                    headerFilter={tableState.showColumnFilters ? headerFilter : undefined}
+                />
+            {/if}
             {#if !rows.length}
                 <p class="table-message">{t('common.message.nothing-found')}</p>
             {/if}
@@ -788,12 +924,54 @@
                 sizes={pageSizes}
                 {total}
                 paused={users.isPlaceholderData}
+                {compact}
                 onpage={goToPage}
                 onsize={changePageSize}
             />
         {/if}
+        {#if compact && metrics.length}
+            <dl class="mobile-user-summary" aria-busy={stats.isPending}>
+                {#each metrics as metric (metric.label)}
+                    <div>
+                        <dt>{metric.label}</dt>
+                        <dd>
+                            <Icon
+                                name={metric.icon}
+                                size={14}
+                                color={`var(--mantine-color-${metric.color}-4)`}
+                            />
+                            <strong
+                                >{typeof metric.value === 'number'
+                                    ? formatInt(metric.value)
+                                    : metric.value}</strong
+                            >
+                        </dd>
+                    </div>
+                {/each}
+            </dl>
+        {/if}
     </div>
 </main>
+
+{#if filtersOpen && compact}
+    <Overlay
+        title={t('mobile-ui.filters')}
+        icon="TbAdjustmentsHorizontal"
+        close={() => (filtersOpen = false)}
+    >
+        <div class="mobile-filter-list">
+            {#each columns.filter(
+                ({ id, filter }) => id !== 'username' && filter
+            ) as column (column.id)}
+                <label for={`user-filter-${column.id}`}>{column.label}</label>
+                {@render headerFilter(column)}
+            {/each}
+            <Button variant="light" disabled={users.isFetching} onclick={() => setFilters([])}
+                >{t('action-group.feature.clear-filters')}</Button
+            >
+        </div>
+    </Overlay>
+{/if}
 
 {#key editing}
     <!-- A native close event can arrive after another editor opens. -->
@@ -839,6 +1017,13 @@
         gap: var(--mantine-spacing-xs);
     }
 
+    @media (max-width: 48em) {
+        .metrics {
+            order: 1;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
     @media (min-width: 30em) {
         .metrics {
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -851,12 +1036,142 @@
         }
     }
 
+    .mobile-user-filters {
+        display: flex;
+        align-items: center;
+        gap: 0;
+        margin: 0 8px 6px;
+        padding-inline-start: 8px;
+        border: 1px solid var(--gw-border);
+        border-radius: var(--mantine-radius-md);
+        background: var(--gw-raised-bg);
+    }
+
+    .mobile-user-list {
+        margin: 0;
+        padding: 0 8px;
+        list-style: none;
+    }
+
+    .mobile-user-list li {
+        display: flex;
+        align-items: stretch;
+        border-block-start: 1px solid var(--gw-border);
+    }
+
+    .mobile-user-select {
+        display: grid;
+        flex: 0 0 44px;
+        place-items: center;
+    }
+
+    .mobile-user-link {
+        display: grid;
+        flex: 1;
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 3px 8px;
+        padding: 7px 2px;
+        color: var(--mantine-color-text);
+        text-decoration: none;
+    }
+
+    .mobile-user-link :global(.user-status) {
+        justify-self: end;
+        height: 22px;
+        gap: 4px;
+        padding-inline: 6px;
+        font-size: var(--mantine-font-size-xs);
+        font-weight: 600;
+        letter-spacing: normal;
+    }
+
+    .mobile-user-link :global(.user-status svg) {
+        width: 14px;
+        height: 14px;
+    }
+
+    .mobile-user-name {
+        overflow-wrap: anywhere;
+        font-weight: 600;
+    }
+
+    .mobile-user-expiry {
+        color: var(--mantine-color-dimmed);
+        font-size: var(--gw-mobile-caption);
+        line-height: 1.4;
+    }
+
+    .mobile-user-summary {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 4px 8px;
+        margin: 0;
+        padding: 8px;
+        border-block-start: 1px solid var(--gw-border);
+        background: var(--gw-raised-bg);
+    }
+
+    .mobile-user-summary > div {
+        display: grid;
+        grid-column: span 2;
+        align-content: center;
+        justify-items: center;
+        gap: 2px;
+        min-width: 0;
+        padding: 2px;
+        text-align: center;
+    }
+
+    .mobile-user-summary > div:nth-last-child(-n + 2) {
+        grid-column: span 3;
+    }
+
+    @media (min-width: 29em) {
+        .mobile-user-summary {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+
+        .mobile-user-summary > div,
+        .mobile-user-summary > div:nth-last-child(-n + 2) {
+            grid-column: auto;
+        }
+    }
+
+    .mobile-user-summary dt {
+        color: var(--mantine-color-dimmed);
+        font-size: var(--gw-mobile-caption);
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+    }
+
+    .mobile-user-summary dd {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin: 0;
+        color: var(--mantine-color-bright);
+        font-size: 1rem;
+        line-height: 1.25;
+    }
+
+    .mobile-filter-list {
+        display: grid;
+        gap: 8px;
+    }
+
     .users-panel {
         position: relative;
         min-width: 0;
         border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
+    }
+
+    .users-panel.compact :global(.table-title) {
+        gap: 6px;
+        padding: 4px 8px;
     }
 
     .users-panel:fullscreen {
@@ -1009,6 +1324,15 @@
         font-weight: 400;
     }
 
+    .mobile-user-filters .filter-text {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .mobile-filter-list .filter-text {
+        border-bottom: 1px solid var(--gw-border);
+    }
+
     .filter-text input {
         width: 100%;
         min-width: 0;
@@ -1022,6 +1346,11 @@
         background: transparent;
         color: var(--mantine-color-text);
         font-size: var(--mantine-font-size-sm);
+    }
+
+    .mobile-user-filters .filter-text input {
+        padding: 0;
+        border: 0;
     }
 
     .filter-text input::placeholder {

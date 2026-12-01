@@ -164,4 +164,16 @@
     :global(.action-menu [role="menuitem"][data-tone="red"]) {
         color: var(--mantine-color-red-4);
     }
+    @media (max-width: 48em) {
+        :global(.action-menu [role="menuitem"] svg) {
+            max-inline-size: var(--gw-compact-icon);
+            max-block-size: var(--gw-compact-icon);
+        }
+    }
+
+    @media (pointer: coarse) {
+        :global(.action-menu [role="menuitem"]) {
+            min-height: 44px;
+        }
+    }
 </style>

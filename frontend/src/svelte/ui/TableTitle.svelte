@@ -66,9 +66,34 @@
     @media (max-width: 40em) {
         .table-title {
             flex-wrap: wrap;
+            gap: 6px;
+            padding: 8px;
+        }
+
+        .table-heading {
+            min-width: 0;
+            gap: 6px;
+        }
+
+        .heading-icon {
+            width: var(--gw-compact-badge);
+            height: var(--gw-compact-badge);
+            border-radius: 6px;
+        }
+
+        .heading-icon :global(svg) {
+            width: var(--gw-compact-icon);
+            height: var(--gw-compact-icon);
+        }
+
+        .table-heading h1 {
+            font-size: var(--mantine-font-size-md);
         }
 
         .heading-actions {
+            max-width: 100%;
+            flex-wrap: wrap;
+            gap: 4px;
             margin-inline-start: auto;
         }
     }

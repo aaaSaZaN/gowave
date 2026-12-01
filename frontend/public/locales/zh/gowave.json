@@ -1,4 +1,10 @@
 {
+  "telegram-banner": {
+    "title": "Gowave 的 Telegram 频道",
+    "description": "版本发布公告和重要项目动态。",
+    "open": "打开频道",
+    "dismiss": "不再显示"
+  },
   "constants": {
     "home": "首页",
     "hosts": "主机",

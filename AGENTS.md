@@ -15,6 +15,8 @@ Gowave combines a Go backend with a Svelte 5 frontend. Compatibility with `@remn
 - `scripts/` contains contract export/validation, subscription differential fixtures, and a node migration installer.
 - Root `README.md` links to the external project documentation and Ansible repository. For defaults, consult executable configuration (`backend/config/config.go`); the default SQLite filename is `gowave.db`.
 
+JavaScript source files (`.js`, `.mjs`, `.cjs`, and `.jsx`) are prohibited in this project. Use TypeScript for application code, scripts, and tests, and use `lang="ts"` in Svelte script blocks. Generated bundles and third-party runtime assets such as `wasm_exec.js` may be JavaScript.
+
 ## Commands and verification
 
 ### Backend (working directory: `backend`)
@@ -51,7 +53,7 @@ bun run check
 - Commit dependency changes together with `bun.lock`; use `bun install` to update it. Biome is pinned in `package.json` and configured in `biome.json`.
 - `build` runs only `vite build`; it does **not** typecheck. CI runs `typecheck` separately. `dev` runs the Go backend and Vite together with Bun parallel scripts; `dev:frontend` and `dev:backend` run either component separately. Backend setup requires a private `APP_SECRET` in the root/backend `.env`.
 - `check` runs Biome lint, formatting and import checks and fails on warnings. `fix` applies safe fixes. CI runs `check`, unit tests, typecheck, build and contract checks.
-- `typecheck` verifies generated CSS declarations and runs svelte-check on the application and TypeScript on the Vite configuration under the shared strict options in `tsconfig.base.json`. Run `bun run css:types` after changing CSS class names; commit the generated `*.module.d.css.ts` files. `skipLibCheck` remains enabled for incompatible upstream declarations; application code is still checked strictly.
+- `typecheck` verifies generated CSS declarations and runs svelte-check on the application and TypeScript on the Vite configuration, tooling, and browser tests under the shared strict options in `tsconfig.base.json`. Run `bun run css:types` after changing CSS class names; commit the generated `*.module.d.css.ts` files. `skipLibCheck` remains enabled for incompatible upstream declarations; application code is still checked strictly.
 - `bun run test` runs frontend unit and crypto interoperability tests with Bun's built-in test runner. `bun run test:browser` runs UI smoke checks using a local Chromium executable (`CHROMIUM_BIN` overrides its path). Backend tests and schema probes cover API compatibility.
 - Vite listens on `0.0.0.0:3333` with `strictPort`; `/api` proxies to `127.0.0.1:3000`. `preview` serves an existing build on loopback port 3333 and proxies `/api` to the same backend; start the API separately.
 - `bun run editor:download` fetches the hash-pinned Xray validator WASM, `wasm_exec.js`, and Xray, Sing-box, and Mihomo editor schemas into `public/assets/`. Run it before a local build if you need those editor features. After the build, `bun run editor:compress` writes `.gz` siblings into `dist` and keeps `main.wasm` only as `main.wasm.gz`. Release and Docker builds run both. Monaco and the validator load lazily in the administrator's browser. See the asset-serving caveat below before changing their paths.
@@ -61,9 +63,9 @@ bun run check
 After frontend dependencies are installed, run from the repository root:
 
 ```sh
-bun scripts/export-contract.cjs > /tmp/commands.json
+bun scripts/export-contract.ts > /tmp/commands.json
 diff -u backend/internal/contracts/commands.json /tmp/commands.json
-bun scripts/export-contract.cjs --openapi > /tmp/openapi.json
+bun scripts/export-contract.ts --openapi > /tmp/openapi.json
 cmp backend/internal/contracts/openapi.json /tmp/openapi.json
 ```
 
@@ -73,8 +75,8 @@ To capture and validate live handler responses:
 # From backend:
 GOWAVE_PROBE_OUT=/tmp/probe.json go test ./internal/server -run Probe -count=1
 # From the repository root:
-bun scripts/validate-contract.cjs /tmp/probe.json
-bun scripts/validate-contract.cjs /tmp/probe-mutations.json
+bun scripts/validate-contract.ts /tmp/probe.json
+bun scripts/validate-contract.ts /tmp/probe-mutations.json
 ```
 
 CI performs these checks for SQLite and PostgreSQL. The exporter and validator resolve the contract from `frontend/node_modules`; they do not require a root package install. When updating the pinned contract, regenerate the committed `commands.json` and `openapi.json` using the exporter and inspect parity tests and scope registries as well.
@@ -122,9 +124,9 @@ Use `internal/httpx` for upstream-compatible JSON: success is commonly `{"respon
 
 Backend tests live beside their packages. `internal/server` includes route parity, response probes, mutation probes, and review/security behavior tests. Use `testdb.Open(t)` for migrated isolated databases and `server.NewApp`/HTTP test helpers for router behavior.
 
-Subscription parity tests compare output against committed upstream fixtures under `internal/subtpl/testdata` and `internal/subscription`. The scripts in `scripts/subscription-diff` explain how to generate matrix, golden, crypto, YAML, and JavaScript vectors. Ordinary Go tests use committed fixtures without requiring upstream Node code.
+Subscription parity tests compare output against committed upstream fixtures under `internal/subtpl/testdata` and `internal/subscription`. The TypeScript scripts in `scripts/subscription-diff` explain how to generate matrix, golden, crypto, YAML, and JavaScript vectors. Ordinary Go tests use the committed fixtures.
 
-Fixture regeneration has a separate runtime requirement: `setup-upstream.sh <work-dir>` extracts a pinned upstream commit from `UPSTREAM_REPO` (legacy local checkout path), installs dependencies with Bun, and downloads Node **24.21.0** solely for executing the upstream reference backend. Its comment notes Node 26 breaks the upstream x25519 helper. Rendering pins time and randomness; preserve `TZ=UTC` and the documented generator invocation when refreshing golden outputs.
+For fixture regeneration, `setup-upstream.sh <work-dir>` extracts a pinned upstream commit from `UPSTREAM_REPO` (or the default local checkout), migrates its `package-lock.json` with `bun pm migrate`, installs from the migrated lock with `--frozen-lockfile`, and generates the Prisma client. Use the printed `UPSTREAM_DIR` with the documented Bun generator commands. Rendering pins time and randomness, so preserve `TZ=UTC` when refreshing golden outputs.
 
 ## Runtime and deployment gotchas
 
@@ -139,4 +141,4 @@ Fixture regeneration has a separate runtime requirement: `setup-upstream.sh <wor
 
 ## Branding and dashboard location
 
-Use Gowave for project-owned names. Preserve dependency identifiers, license attribution, and the exact legacy protocol/database/migration identifiers recorded in `scripts/branding-allowlist.json`; run `bun scripts/check-branding.cjs` after changes. `PANEL_BASE_PATH` moves only dashboard routes and static assets; API and public subscription URLs remain unchanged.
+Use Gowave for project-owned names. Preserve dependency identifiers, license attribution, and the exact legacy protocol/database/migration identifiers recorded in `scripts/branding-allowlist.json`; run `bun scripts/check-branding.ts` after changes. `PANEL_BASE_PATH` moves only dashboard routes and static assets; API and public subscription URLs remain unchanged.

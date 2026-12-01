@@ -11,7 +11,7 @@ import (
 )
 
 // Apart from the display label, seeded defaults must equal upstream DEFAULT_TEMPLATE_* (copied
-// into testdata/matrix.json by scripts/subscription-diff/matrix.mjs).
+// into testdata/matrix.json by scripts/subscription-diff/matrix.ts).
 func TestSeededTemplatesMatchUpstream(t *testing.T) {
 	data, err := os.ReadFile("testdata/matrix.json")
 	if err != nil {
