@@ -630,6 +630,11 @@
         border-inline-end: 1px solid var(--mantine-color-default-border);
         text-align: start;
     }
+    td {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
     :is(th, td):last-child {
         border-inline-end: 0;
     }
@@ -652,9 +657,6 @@
     th:global([data-reorder-active]) {
         z-index: 3;
     }
-    td:global([data-reorder-moving]) {
-        background: var(--mantine-color-body);
-    }
     .column {
         display: flex;
         align-items: center;
@@ -674,26 +676,24 @@
     .resize:hover {
         background: var(--mantine-color-cyan-light);
     }
-    .spacer td:first-child {
-        position: static;
-        padding: 0;
-        border: 0;
-        box-shadow: none;
-    }
     .heading {
         flex: 1;
         font-weight: 700;
-    }
-    td {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
     tr:nth-child(even) td {
         background: var(--gw-raised-bg);
     }
     tr:hover td {
         background: var(--mantine-color-default-hover);
+    }
+    td:global([data-reorder-moving]) {
+        background: var(--mantine-color-body);
+    }
+    .spacer td:first-child {
+        position: static;
+        padding: 0;
+        border: 0;
+        box-shadow: none;
     }
     td a,
     time {

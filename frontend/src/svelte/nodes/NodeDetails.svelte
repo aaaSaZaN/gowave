@@ -758,8 +758,7 @@
     .connection-status,
     .uptime,
     .detail-actions,
-    .detail-actions > div,
-    .traffic-card > div:first-child {
+    .detail-actions > div {
         display: flex;
         align-items: center;
         gap: var(--mantine-spacing-xs);
@@ -792,10 +791,6 @@
         border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
         color: var(--mantine-color-dimmed);
         font-size: var(--mantine-font-size-xs);
-    }
-    .traffic-card > div:first-child {
-        justify-content: space-between;
-        margin-block-end: 6px;
     }
     .traffic-note {
         display: flex;
@@ -1106,5 +1101,12 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
         }
+    }
+    .traffic-card > div:first-child {
+        display: flex;
+        align-items: center;
+        gap: var(--mantine-spacing-xs);
+        justify-content: space-between;
+        margin-block-end: 6px;
     }
 </style>

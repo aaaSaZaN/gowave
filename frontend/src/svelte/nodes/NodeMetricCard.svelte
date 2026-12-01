@@ -144,9 +144,9 @@
         font-weight: 600;
     }
 
-    h2 span:last-child,
     .identity p,
-    .tag span {
+    .tag span,
+    h2 span:last-child {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;

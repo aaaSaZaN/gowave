@@ -158,9 +158,6 @@
         font-weight: 700;
         text-transform: uppercase;
     }
-    .active-nodes li span:empty {
-        display: none;
-    }
     .description .failed {
         color: var(--mantine-color-red-light-color);
     }
@@ -218,6 +215,9 @@
                 rgb(255 255 255 / 0.25) 7px 14px
             )
             var(--mantine-color-teal-8);
+    }
+    .active-nodes li span:empty {
+        display: none;
     }
     .explorer .progress {
         width: 100%;

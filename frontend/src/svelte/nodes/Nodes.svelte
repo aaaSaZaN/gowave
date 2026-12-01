@@ -821,11 +821,11 @@
         background: var(--gw-raised-bg);
         color: var(--mantine-color-text);
     }
-    .restart-option:hover:not(:disabled) {
-        background: var(--mantine-color-default-hover);
-    }
     .restart-option:disabled {
         opacity: 0.5;
+    }
+    .restart-option:hover:not(:disabled) {
+        background: var(--mantine-color-default-hover);
     }
     .restart-option :is(strong, small) {
         display: block;

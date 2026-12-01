@@ -98,6 +98,11 @@
         font-weight: 600;
     }
 
+    button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
     button:not(:disabled):hover {
         background: var(--mantine-color-default-hover);
     }
@@ -126,10 +131,5 @@
             min-height: 44px;
             font-size: 1rem;
         }
-    }
-
-    button:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
     }
 </style>

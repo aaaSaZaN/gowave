@@ -1120,14 +1120,8 @@
         font-size: var(--mantine-font-size-sm);
         font-weight: 500;
     }
-    .essential-fields label:has(.input-with-icon) {
-        gap: 0;
-    }
-    .essential-fields label > span:first-child:not([hidden], .input-with-icon),
     .remark-field > label {
         min-height: calc(var(--mantine-font-size-md) * var(--mantine-line-height-md));
-    }
-    .remark-field > label {
         display: block;
         font-weight: 600;
     }
@@ -1170,13 +1164,6 @@
     }
     .address-input input {
         padding-inline-end: 36px;
-    }
-    :is(label, .remark-field) input:not([type="checkbox"], [type="radio"]) {
-        min-height: 36px;
-        height: 36px;
-        border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-dark-6);
-        font-size: var(--mantine-font-size-sm);
     }
     .essential-fields input::placeholder {
         color: var(--mantine-color-placeholder);
@@ -1378,6 +1365,13 @@
         border-block-end: 1px solid var(--mantine-color-default-border);
         border-radius: 0;
     }
+    :is(label, .remark-field) input:not([type="checkbox"], [type="radio"]) {
+        min-height: 36px;
+        height: 36px;
+        border-radius: var(--mantine-radius-md);
+        background: var(--mantine-color-dark-6);
+        font-size: var(--mantine-font-size-sm);
+    }
     .option-results {
         display: grid;
         max-height: 280px;
@@ -1513,5 +1507,11 @@
         display: flex;
         align-items: center;
         gap: 6px;
+    }
+    .essential-fields label > span:first-child:not([hidden], .input-with-icon) {
+        min-height: calc(var(--mantine-font-size-md) * var(--mantine-line-height-md));
+    }
+    .essential-fields label:has(.input-with-icon) {
+        gap: 0;
     }
 </style>

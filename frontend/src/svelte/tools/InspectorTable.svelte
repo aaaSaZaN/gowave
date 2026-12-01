@@ -641,6 +641,17 @@
     .sorted :global(svg) {
         color: var(--mantine-color-cyan-7);
     }
+    th button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        font: inherit;
+        background: transparent;
+        color: inherit;
+    }
     .column-heading > button:not(.column-options) {
         flex: 1 1 0;
         min-width: 0;
@@ -668,16 +679,6 @@
         --action-custom-border: transparent;
         --action-custom-background: var(--mantine-color-grape-light);
     }
-    th button {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 0;
-        padding: 0;
-        border: 0;
-        font: inherit;
-    }
-    th button,
     .cell {
         background: transparent;
         color: inherit;

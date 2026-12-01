@@ -505,6 +505,13 @@
         padding: 7px 10px;
         text-align: start;
     }
+    th {
+        position: sticky;
+        top: 0;
+        height: 39.7px;
+        border-block-start: 0;
+        background: var(--mantine-color-body);
+    }
     th:first-child {
         width: 0%;
         min-width: 43px;
@@ -515,13 +522,6 @@
     }
     th:nth-child(3) {
         width: 21%;
-    }
-    th {
-        position: sticky;
-        top: 0;
-        height: 39.7px;
-        border-block-start: 0;
-        background: var(--mantine-color-body);
     }
     td:first-child {
         padding-inline: 10px;

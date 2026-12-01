@@ -288,9 +288,6 @@
         color: var(--mantine-color-dimmed);
         opacity: 0.5;
     }
-    .calendar button:not(:disabled):hover {
-        background: var(--mantine-color-default-hover);
-    }
     .calendar button:disabled {
         opacity: 0.5;
         cursor: not-allowed;
@@ -372,6 +369,9 @@
     .range .calendar-header button,
     .range .period-options button {
         min-height: 42px;
+    }
+    .calendar button:not(:disabled):hover {
+        background: var(--mantine-color-default-hover);
     }
     .range .period-label {
         justify-content: end;

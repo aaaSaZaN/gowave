@@ -132,7 +132,7 @@
         class={['user-rows-table', { resizing: resizing !== undefined }]}
     >
         <colgroup>
-            <col style="width:60px">
+            <col style="width: 60px;">
             {#each columns as column (column.id)}
                 <col style:width={`${column.width}px`}>
             {/each}

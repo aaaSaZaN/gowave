@@ -1302,6 +1302,8 @@
         place-items: center;
         color: var(--mantine-color-bright);
         cursor: grab;
+        touch-action: none;
+        user-select: none;
     }
     .grip:hover {
         background: var(--mantine-color-default-hover);
@@ -1457,10 +1459,6 @@
         height: 40px;
         font-size: var(--mantine-font-size-sm);
         box-shadow: inset 0 -1px var(--gw-border);
-    }
-    .grip {
-        touch-action: none;
-        user-select: none;
     }
     .host-card.dragging .grip {
         cursor: grabbing;
