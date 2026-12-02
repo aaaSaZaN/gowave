@@ -17,12 +17,16 @@
         mobile = false,
         version,
         updateAvailable,
+        snowfallEnabled,
+        toggleSnowfall,
         showRecap,
         showBuild
     }: {
         mobile?: boolean
         version: string
         updateAvailable: boolean
+        snowfallEnabled: boolean
+        toggleSnowfall: () => void
         showRecap: () => void
         showBuild: () => void
     } = $props()
@@ -78,6 +82,9 @@
     let languageMenu = $state<HTMLDivElement>()
     let languageError = $state('')
     const nextTheme = $derived(theme.scheme === 'dark' ? 'light' : 'dark')
+    const snowfallAction = $derived(
+        locale.t(snowfallEnabled ? 'header-controls.snowfall-off' : 'header-controls.snowfall-on')
+    )
 
     $effect(() => {
         if (languageOpen) languageMenu?.focus({ preventScroll: true })
@@ -133,6 +140,9 @@
         </ActionMenuItem>
         <ActionMenuItem icon={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} onclick={theme.toggle}>
             {locale.t('header-controls.theme')}
+        </ActionMenuItem>
+        <ActionMenuItem icon="TbSnowflake" onclick={toggleSnowfall}>
+            {snowfallAction}
         </ActionMenuItem>
         <ActionMenuItem icon="TbLanguage" onclick={() => (mobileLanguageOpen = true)}>
             {locale.t('header-controls.language')}
@@ -218,6 +228,17 @@
             title="Telegram"
             ><Icon name="TbBrandTelegram" size={22} /></a
         >
+        <button
+            type="button"
+            class="header-control"
+            class:snowfall-active={snowfallEnabled}
+            aria-label={locale.t('header-controls.snowfall')}
+            aria-pressed={snowfallEnabled}
+            title={snowfallAction}
+            onclick={toggleSnowfall}
+        >
+            <Icon name="TbSnowflake" size={22} />
+        </button>
         <button
             type="button"
             class="header-control"
@@ -360,6 +381,11 @@
     .header-control.logout {
         border-color: light-dark(var(--mantine-color-cyan-7), var(--mantine-color-cyan-4));
         color: light-dark(var(--mantine-color-cyan-7), var(--mantine-color-cyan-4));
+    }
+
+    .header-control.snowfall-active {
+        border-color: light-dark(var(--mantine-color-cyan-5), var(--mantine-color-cyan-7));
+        color: light-dark(var(--mantine-color-cyan-8), var(--mantine-color-cyan-3));
     }
 
     :global([data-mantine-color-scheme="dark"]) .header-control.version.update-available {

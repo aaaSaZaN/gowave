@@ -41,6 +41,9 @@
   },
   "header-controls": {
     "theme": "Theme",
+    "snowfall": "Snowfall",
+    "snowfall-on": "Turn on snowfall",
+    "snowfall-off": "Turn off snowfall",
     "language": "Language",
     "sign-out": "Sign out"
   },

@@ -1250,6 +1250,18 @@ export const dashboardIcons = {
         content:
             '<path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"></path><path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4"></path><path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"></path>'
     },
+    TbSnowflake: {
+        attrs: {
+            fill: 'none',
+            stroke: 'currentColor',
+            'stroke-width': '2',
+            viewBox: '0 0 24 24',
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round'
+        },
+        content:
+            '<path d="M12 3v18"></path><path d="m9 6 3 3 3-3"></path><path d="m9 18 3-3 3 3"></path><path d="m4.2 7.5 15.6 9"></path><path d="m5.3 11.6 4.1-1.1-1.1-4.1"></path><path d="m15.7 17.6-1.1-4.1 4.1-1.1"></path><path d="m4.2 16.5 15.6-9"></path><path d="m8.3 17.6 1.1-4.1-4.1-1.1"></path><path d="m18.7 11.6-4.1-1.1 1.1-4.1"></path>'
+    },
     TbSparkles: {
         attrs: {
             fill: 'none',

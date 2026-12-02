@@ -33,6 +33,11 @@
     "sessions-explorer": "会话管理器",
     "http-stats": "HTTP 状态"
   },
+  "header-controls": {
+    "snowfall": "飘雪效果",
+    "snowfall-on": "开启飘雪效果",
+    "snowfall-off": "关闭飘雪效果"
+  },
   "common": {
     "action": {
       "actions": "操作",

@@ -33,6 +33,11 @@
     "sessions-explorer": "Sessions Explorer",
     "http-stats": "HTTP Stats"
   },
+  "header-controls": {
+    "snowfall": "بارش برف",
+    "snowfall-on": "روشن کردن بارش برف",
+    "snowfall-off": "خاموش کردن بارش برف"
+  },
   "common": {
     "action": {
       "actions": "Actions",

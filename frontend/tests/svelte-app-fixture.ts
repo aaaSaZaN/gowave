@@ -78,6 +78,24 @@ async function verify({
         if (!dialog.open || !exiting) throw new Error(`The dialog did not animate its ${mode} exit`)
     }
 
+    function expectSnowAcrossViewport(snowfall: HTMLElement) {
+        const { top, left, right, bottom } = snowfall.getBoundingClientRect()
+        const { clientWidth, clientHeight } = document.documentElement
+        if (top > 1 || left > 1 || right < clientWidth - 1 || bottom < clientHeight - 1) {
+            throw new Error('The snowfall layer does not cover the viewport')
+        }
+
+        const occupiedThirds = new Set(
+            [...snowfall.children]
+                .map((flake) => flake.getBoundingClientRect())
+                .filter((flake) => flake.bottom > 0 && flake.top < clientHeight)
+                .map((flake) => Math.floor(((flake.left + flake.width / 2) / clientWidth) * 3))
+        )
+        if (!occupiedThirds.has(0) || !occupiedThirds.has(1) || !occupiedThirds.has(2)) {
+            throw new Error('Snow is not falling across the left, center and right of the viewport')
+        }
+    }
+
     function required<T>(
         value: T | null | undefined,
         message = 'Expected fixture value was missing'
@@ -430,17 +448,57 @@ async function verify({
             'a[href="https://github.com/aaaSaZaN/gowave"]'
         )
         const telegram = github?.nextElementSibling
+        const snowfallButton = getButton('Snowfall', header)
+        const recapButton = getButton('Recap', header)
         if (
             telegram?.getAttribute('aria-label') !== 'Telegram' ||
             telegram.getAttribute('target') !== '_blank' ||
             telegram.getAttribute('rel') !== 'noopener noreferrer' ||
-            telegram.nextElementSibling !== findButton('Recap', header) ||
-            !telegram.nextElementSibling?.nextElementSibling
-                ?.getAttribute('aria-label')
-                ?.includes('theme')
+            telegram.nextElementSibling !== snowfallButton ||
+            snowfallButton.nextElementSibling !== recapButton ||
+            !recapButton.nextElementSibling?.getAttribute('aria-label')?.includes('theme')
         ) {
-            throw new Error('Dashboard links and theme controls are out of order')
+            throw new Error('Dashboard links and controls are out of order')
         }
+
+        const reducedSnowMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+        const month = new Date().getMonth()
+        const winter = month === 11 || month < 2
+        if (snowfallButton.getAttribute('aria-pressed') !== String(winter)) {
+            throw new Error('Snowfall did not use the seasonal default')
+        }
+        if (!winter) snowfallButton.click()
+        let desktopFlakeCount = 0
+        if (reducedSnowMotion) {
+            await until(
+                () => snowfallButton.getAttribute('aria-pressed') === 'true',
+                'Snowfall preference could not be enabled with reduced motion'
+            )
+            if (select('.snowfall')) throw new Error('Snowfall ignored reduced motion')
+        } else {
+            const snowfall = await until(
+                () => select('.snowfall'),
+                'Desktop snowfall did not appear'
+            )
+            desktopFlakeCount = snowfall.childElementCount
+            if (
+                getComputedStyle(snowfall).pointerEvents !== 'none' ||
+                snowfall.getAttribute('aria-hidden') !== 'true' ||
+                !snowfall.getAnimations({ subtree: true }).length
+            ) {
+                throw new Error('Desktop snowfall is not an animated, decorative layer')
+            }
+            expectSnowAcrossViewport(snowfall)
+        }
+        snowfallButton.click()
+        await until(
+            () => snowfallButton.getAttribute('aria-pressed') === 'false' && !select('.snowfall'),
+            'The desktop control did not turn off snowfall'
+        )
+        if (localStorage.getItem('gowave-snowfall') !== 'false') {
+            throw new Error('The desktop control did not save the snowfall preference')
+        }
+
         const language = findButton('Language', header)
         required(language).click()
         const languageMenu = await until(
@@ -3503,8 +3561,43 @@ async function verify({
             () => select<HTMLAnchorElement>('.mobile-user-list a'),
             'Users did not open in the compact list'
         )
-        const shellMenu = findButton('More actions', select('.dashboard-header'))
-        assertFits(required(shellMenu), 'Dashboard menu')
+        const shellMenu = getButton('More actions', select('.dashboard-header'))
+        assertFits(shellMenu, 'Dashboard menu')
+        shellMenu.click()
+        const enableSnowfall = await until(
+            () => findButton('Turn on snowfall', select('[role=menu][aria-label="More actions"]')),
+            'Mobile menu did not reflect the desktop snowfall preference'
+        )
+        enableSnowfall.click()
+        await until(
+            () => shellMenu.getAttribute('aria-expanded') === 'false',
+            'The mobile menu did not close after enabling snowfall'
+        )
+        if (localStorage.getItem('gowave-snowfall') !== 'true') {
+            throw new Error('The mobile control did not save the snowfall preference')
+        }
+        if (reducedSnowMotion) {
+            if (select('.snowfall')) throw new Error('Mobile snowfall ignored reduced motion')
+        } else {
+            const snowfall = await until(
+                () => select('.snowfall'),
+                'Mobile snowfall did not appear'
+            )
+            if (!snowfall.childElementCount || snowfall.childElementCount >= desktopFlakeCount) {
+                throw new Error('Mobile snowfall did not reduce the flake count')
+            }
+            expectSnowAcrossViewport(snowfall)
+        }
+        shellMenu.click()
+        const disableSnowfall = await until(
+            () => findButton('Turn off snowfall', select('[role=menu][aria-label="More actions"]')),
+            'Mobile menu did not offer to turn off snowfall'
+        )
+        disableSnowfall.click()
+        await until(() => !select('.snowfall'), 'The mobile control did not turn off snowfall')
+        if (localStorage.getItem('gowave-snowfall') !== 'false') {
+            throw new Error('The mobile control did not remember that snowfall was turned off')
+        }
         const mobileNav = findButton('Navigation', select('.dashboard-header'))
         required(mobileNav).click()
         const firstNavIcon = await until(

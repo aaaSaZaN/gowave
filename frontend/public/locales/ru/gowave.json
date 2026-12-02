@@ -41,6 +41,9 @@
   },
   "header-controls": {
     "theme": "Тема",
+    "snowfall": "Снегопад",
+    "snowfall-on": "Включить снегопад",
+    "snowfall-off": "Выключить снегопад",
     "language": "Язык",
     "sign-out": "Выйти"
   },

@@ -10,6 +10,8 @@
     import HeaderControls from './shell/HeaderControls.svelte'
     import shell from './shell/layout.module.css'
     import Navigation from './shell/Navigation.svelte'
+    import Snowfall from './shell/Snowfall.svelte'
+    import { readSnowfallPreference, SNOWFALL_KEY } from './shell/snowfall-preference'
     import TelegramBanner from './shell/TelegramBanner.svelte'
     import BuildInfo from './updates/BuildInfo.svelte'
     import { metadataQuery, updateCheckQuery } from './updates/queries'
@@ -23,6 +25,7 @@
     let showDesktopNav = $state(true)
     let showBuild = $state(false)
     let showRecap = $state(false)
+    let snowfallEnabled = $state(readSnowfallPreference())
     const navOpen = $derived(mobile.current ? showMobileNav : showDesktopNav)
     const metadata = createQuery(() => metadataQuery)
     const update = createQuery(() => updateCheckQuery())
@@ -42,6 +45,15 @@
     function toggleNavigation(): void {
         if (mobile.current) showMobileNav = !showMobileNav
         else showDesktopNav = !showDesktopNav
+    }
+
+    function toggleSnowfall(): void {
+        snowfallEnabled = !snowfallEnabled
+        try {
+            localStorage.setItem(SNOWFALL_KEY, String(snowfallEnabled))
+        } catch {
+            // The toggle still works for this page when browser storage is disabled.
+        }
     }
 </script>
 
@@ -90,6 +102,8 @@
                 mobile={mobile.current}
                 version={metadata.data?.version ?? ''}
                 updateAvailable={Boolean(update.data?.hasUpdate)}
+                {snowfallEnabled}
+                {toggleSnowfall}
                 showBuild={() => (showBuild = true)}
                 showRecap={() => (showRecap = true)}
             />
@@ -158,6 +172,9 @@
             {@render children()}
         </div>
     </div>
+    {#if snowfallEnabled && !reducedMotion.current}
+        <Snowfall mobile={mobile.current} />
+    {/if}
 </div>
 
 <style>
