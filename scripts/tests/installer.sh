@@ -184,4 +184,14 @@ for kind in missing regular symlink; do
     [ "$("$CLI_PATH" --version)" = 'gowave vtest' ] || fail "$kind CLI could not run"
 done
 
+# Extended mode loads the companion beside a local copy of the installer.
+reset_channel
+parse_args --my-next-install-would-be-manual --stable
+[ "$EXTENDED/$GOWAVE_CHANNEL" = true/stable ] || fail 'extended install flag'
+load_extended_installer
+declare -F extended_finish >/dev/null || fail 'extended installer was not loaded'
+if (parse_args --my-next-install-would-be-manual --update) 2>/dev/null; then
+    fail 'extended install allowed with --update'
+fi
+
 echo 'Installer behavior checks passed.'

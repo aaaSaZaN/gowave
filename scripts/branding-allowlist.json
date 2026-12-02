@@ -261,6 +261,11 @@
       "count": 3,
       "sha256": "07f0971973b85f2354bda93084ab0afddb3d31be8703ed6ac16af40952c8a61a"
     },
+    "install-extended.sh": {
+      "reason": "Upstream subscription-page image and environment contract, and detection of existing nodes to avoid taking them over.",
+      "count": 6,
+      "sha256": "8460e70c27b8a09040ab9ecb6034c819ba8537c7c493605cdb24398f793af803"
+    },
     "scripts/check-branding.ts": {
       "reason": "Scanner patterns recognize dependency identifiers and prohibited legacy branding.",
       "count": 5,

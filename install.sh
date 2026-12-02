@@ -27,6 +27,7 @@ GOWAVE_CHANNEL=${GOWAVE_CHANNEL:-}
 GOWAVE_ACTION=${GOWAVE_ACTION:-}
 GOWAVE_LANG=${GOWAVE_LANG:-}
 NONINTERACTIVE=false
+EXTENDED=false
 INSTALL_DIR=/opt/gowave
 DOCKER_DIR=/opt/gowave-docker
 UNIT_FILE=/etc/systemd/system/gowave.service
@@ -36,6 +37,8 @@ CLI_PATH=/usr/local/bin/gowave
 CADDYFILE=/etc/caddy/Caddyfile
 CADDY_SITE=/etc/caddy/gowave.caddy
 NGINX_SITE=/etc/nginx/conf.d/gowave.conf
+NGINX_MAIN_CONF=/etc/nginx/nginx.conf
+NGINX_STREAM_SITE=/etc/nginx/gowave-stream.conf
 NGINX_RENEW_HOOK=/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh
 ACME_ROOT=/var/www/gowave-acme
 UPSTREAM_DIR=/opt/remnawave
@@ -142,6 +145,11 @@ Usage: install.sh [options]
   --update               Update an existing install without prompts (no terminal needed)
                          Обновить установленную панель без вопросов (терминал не нужен)
   --lang ru|en           Language without asking / Язык без вопроса
+  --my-next-install-would-be-manual
+                         Install SQLite panel, local node and subscription page
+                         with Nginx stream on TCP 443 (three domains required)
+                         Установить панель SQLite, локальную ноду и страницу
+                         подписки с Nginx stream на TCP 443 (нужны три домена)
   -h, --help             This help / Эта справка
 
 Environment: GOWAVE_CHANNEL, GOWAVE_VERSION (latest, dev or v1.2.3),
@@ -169,6 +177,7 @@ parse_args() {
         --version=*) GOWAVE_VERSION=${1#*=} ;;
         --lang=*) GOWAVE_LANG=${1#*=} ;;
         --update) GOWAVE_ACTION=update ;;
+        --my-next-install-would-be-manual) EXTENDED=true ;;
         -h | --help) usage; exit 0 ;;
         *) die "Неизвестный параметр: $1 (см. --help) / Unknown option: $1 (see --help)" ;;
         esac
@@ -177,6 +186,9 @@ parse_args() {
     case $GOWAVE_CHANNEL in '' | stable | dev) ;; *) die "Канал должен быть stable или dev / The channel must be stable or dev" ;; esac
     case $GOWAVE_LANG in '' | ru | en) ;; *) die "Язык должен быть ru или en / The language must be ru or en" ;; esac
     case $GOWAVE_ACTION in '' | update) ;; *) die "GOWAVE_ACTION поддерживает только update / GOWAVE_ACTION supports only update" ;; esac
+    if [ "$EXTENDED" = true ] && [ "$GOWAVE_ACTION" = update ]; then
+        die 'Расширенная установка несовместима с --update. / Extended installation cannot be combined with --update.'
+    fi
     if [ "$GOWAVE_VERSION" = dev ]; then
         [ "$GOWAVE_CHANNEL" != stable ] || die "GOWAVE_VERSION=dev противоречит --stable / GOWAVE_VERSION=dev conflicts with --stable"
         GOWAVE_CHANNEL=dev
@@ -632,8 +644,12 @@ import_notifications() {
 }
 
 write_env() {
-    local metrics_port
+    local metrics_port sub_public_domain=$DOMAIN/api/sub proxy_setting=$PROXY
     metrics_port=$(free_port 3001 "$APP_PORT")
+    if [ "$EXTENDED" = true ]; then
+        sub_public_domain=$SUB_DOMAIN
+        proxy_setting=nginx-stream
+    fi
     (
         umask 077
         cat >"$INSTALL_DIR/.env" <<EOF
@@ -649,8 +665,8 @@ DB_DRIVER=sqlite
 DATABASE_URL=gowave.db
 PANEL_DOMAIN=$DOMAIN
 PANEL_BASE_PATH=$PANEL_BASE_PATH
-SUB_PUBLIC_DOMAIN=$DOMAIN/api/sub
-GOWAVE_PROXY=$PROXY
+SUB_PUBLIC_DOMAIN=$sub_public_domain
+GOWAVE_PROXY=$proxy_setting
 EOF
     )
 }
@@ -862,11 +878,12 @@ install_nginx() {
 version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
 
 nginx_http_block() {
+    local names=${1:-$DOMAIN}
     cat <<EOF
 server {
     listen 80;
 $( [ -f /proc/net/if_inet6 ] && printf '    listen [::]:80;\n')
-    server_name $DOMAIN;
+    server_name $names;
 
     location /.well-known/acme-challenge/ {
         root $ACME_ROOT;
@@ -987,6 +1004,10 @@ configure_nginx() {
 
 remove_nginx_site() {
     [ -f "$NGINX_SITE" ] || return 0
+    if [ -f "$NGINX_STREAM_SITE" ] && grep -qxF '# Managed by Gowave install-extended.sh' "$NGINX_STREAM_SITE"; then
+        sed -i '\#^include /etc/nginx/gowave-stream\.conf;$#d' "$NGINX_MAIN_CONF"
+        rm -f "$NGINX_STREAM_SITE"
+    fi
     rm -f "$NGINX_SITE" "$NGINX_RENEW_HOOK"
     if nginx -t >/dev/null 2>&1; then systemctl reload nginx >/dev/null 2>&1 || true; fi
 }
@@ -1140,31 +1161,36 @@ panel_node_secret() {
     fi
 }
 
-install_local_node() {
-    local installer=$WORK/node-install.sh secret port address
-    port=$(ask "$(t 'Порт новой ноды (существующая нода сохранит свой порт)' 'New node port (existing nodes retain their port)') [2222]: ")
-    port=${port:-2222}
-    if ! [[ $port =~ ^[0-9]{1,5}$ ]] || [ "$((10#$port))" -lt 1 ] || [ "$((10#$port))" -gt 65535 ]; then
-        warn "$(t 'Некорректный порт.' 'Invalid node port.')"; return 0
-    fi
-    port=$((10#$port))
+install_node_for_panel() {
+    local port=$1 installer=$WORK/node-install.sh secret
     if ! secret=$(panel_node_secret) || ! [[ $secret =~ ^[A-Za-z0-9+/=_-]+$ ]]; then
         warn "$(t 'Не удалось получить ключ ноды. Обновите панель и повторите установку ноды через меню.' 'Could not obtain node credentials. Update the panel and retry node installation from the menu.')"
-        return 0
+        return 1
     fi
     if ! curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o "$installer" "$NODE_INSTALL_URL"; then
         unset secret
         warn "$(t 'Не удалось скачать установщик ноды. Повторите через меню; панель продолжает работать.' 'Could not download the node installer. Retry from the menu; the panel remains running.')"
-        return 0
+        return 1
     fi
     # The maintained installer validates port conflicts before touching services,
     # preserves existing credentials/ports, and rolls back failed migrations.
     if ! SECRET_KEY="$secret" NODE_PORT="$port" sh "$installer"; then
         unset secret
         warn "$(t 'Нода не установлена. Повторите через меню; панель продолжает работать.' 'Node installation failed. Retry from the menu; the panel remains running.')"
-        return 0
+        return 1
     fi
     unset secret
+}
+
+install_local_node() {
+    local port address
+    port=$(ask "$(t 'Порт новой ноды (существующая нода сохранит свой порт)' 'New node port (existing nodes retain their port)') [2222]: ")
+    port=${port:-2222}
+    if ! [[ $port =~ ^[0-9]{1,5}$ ]] || [ "$((10#$port))" -lt 1 ] || [ "$((10#$port))" -gt 65535 ]; then
+        warn "$(t 'Некорректный порт.' 'Invalid node port.')"; return 0
+    fi
+    port=$((10#$port))
+    install_node_for_panel "$port" || return 0
     if [ "$MODE" = docker ]; then
         address=$(server_ips | head -n 1)
         address=${address:-SERVER_IP}
@@ -1175,7 +1201,7 @@ install_local_node() {
     info "$(t 'Для существующей ноды используйте сохранённые адрес и порт. Затем назначьте профиль и хост.' 'For an existing node, use its saved address and port. Then assign a configuration profile and host.')"
 }
 
-fresh_install() {
+choose_install_source() {
     detect_old_panels
     local options=() sources=() modes=() pick
     if [ "$HAS_UPSTREAM" = true ]; then
@@ -1204,18 +1230,26 @@ fresh_install() {
     else
         choose_database
     fi
+}
 
-    choose_channel
-    ask_proxy
-    ask_domain
-    ask_panel_path
-    INSTALL_NODE=false
-    confirm "$(t 'Установить Gowave Node на этом сервере после установки панели?' 'Install Gowave Node on this server after the panel is ready?')" && INSTALL_NODE=true
+fresh_install() {
+    if [ "$EXTENDED" = true ]; then
+        DB_MODE=sqlite
+        extended_prepare
+    else
+        choose_install_source
+        choose_channel
+        ask_proxy
+        ask_domain
+        ask_panel_path
+        INSTALL_NODE=false
+        confirm "$(t 'Установить Gowave Node на этом сервере после установки панели?' 'Install Gowave Node on this server after the panel is ready?')" && INSTALL_NODE=true
+    fi
 
     if [ "$PROXY" != external ] && ! check_web_ports true; then
         die "$(t 'Освободите порты 80/443 (или выберите другой прокси) и запустите установщик снова.' 'Free ports 80/443 (or pick another proxy) and run the installer again.')"
     fi
-    APP_PORT=$(free_port 3000)
+    if [ "$EXTENDED" = false ]; then APP_PORT=$(free_port 3000); fi
 
     printf '\n%s\n' "${BOLD}$(t 'Будет установлено:' 'About to install:')${RESET}"
     echo "$(t "  Панель:   https://$DOMAIN$PANEL_BASE_PATH (локально 127.0.0.1:$APP_PORT)" "  Panel:     https://$DOMAIN$PANEL_BASE_PATH (locally 127.0.0.1:$APP_PORT)")"
@@ -1236,7 +1270,9 @@ fresh_install() {
     if [ "$SOURCE" != none ]; then
         echo "$(t "  Перенос:  $SOURCE. Старая панель будет остановлена (контейнеры и данные не удаляются)." "  Migrate:   $SOURCE. The old panel will be stopped (containers and data are not deleted).")"
     fi
+    if [ "$EXTENDED" = true ]; then extended_summary; fi
     confirm "$(t 'Продолжить?' 'Continue?')" || die "$(t 'Отменено.' 'Cancelled.')"
+    if [ "$EXTENDED" = true ]; then extended_preflight; fi
 
     FRESH_ROLLBACK=true
     install_release
@@ -1268,11 +1304,15 @@ fresh_install() {
     if [ "$PROXY" != external ] && ! check_web_ports false; then
         die "$(t "Панель работает на 127.0.0.1:$APP_PORT, но порты 80/443 заняты. Освободите их и запустите установщик снова: пункт «Настроить домен и HTTPS»." "The panel is running on 127.0.0.1:$APP_PORT, but ports 80/443 are taken. Free them and run the installer again: option \"Set up domain and HTTPS\".")"
     fi
-    setup_proxy
-    print_done
     MODE=native
     ENV_FILE=$INSTALL_DIR/.env
     if [ "$DB_MODE" = docker ]; then MODE=docker; ENV_FILE=$DOCKER_DIR/.env; fi
+    if [ "$EXTENDED" = true ]; then
+        extended_finish
+        return
+    fi
+    setup_proxy
+    print_done
     if [ "$INSTALL_NODE" = true ]; then install_local_node; fi
 }
 
@@ -1490,6 +1530,9 @@ panel_version_label() {
 }
 
 configure_domain() {
+    if [ "$(env_get "$ENV_FILE" GOWAVE_PROXY)" = nginx-stream ]; then
+        die "$(t 'Смена доменов этой установки требует перенастроить Nginx stream, REALITY и страницу подписки.' 'Changing domains for this installation requires updating Nginx stream, REALITY, and the subscription page together.')"
+    fi
     APP_PORT=$(env_get "$ENV_FILE" APP_PORT)
     APP_PORT=${APP_PORT:-3000}
     PANEL_BASE_PATH=$(env_get "$ENV_FILE" PANEL_BASE_PATH)
@@ -1587,7 +1630,12 @@ main() {
     trap 'line=$LINENO; printf "%s\n" "${RED}[x] $(t "Неожиданная ошибка (строка $line), лог: $LOG" "Unexpected error (line $line), log: $LOG")${RESET}" >&2' ERR
     ensure_tools
     detect_existing
-    if [ "$GOWAVE_ACTION" = update ]; then
+    if [ "$EXTENDED" = true ]; then
+        PROXY=nginx
+        load_extended_installer
+        extended_open
+        if [ -n "$MODE" ]; then extended_finish; else fresh_install; fi
+    elif [ "$GOWAVE_ACTION" = update ]; then
         [ -n "$MODE" ] || die "$(t 'Gowave не установлена: --update обновляет только существующую установку.' 'Gowave is not installed: --update only updates an existing install.')"
         update_gowave
     elif [ -n "$MODE" ]; then
@@ -1595,6 +1643,21 @@ main() {
     else
         fresh_install
     fi
+}
+
+load_extended_installer() {
+    local script=${BASH_SOURCE[0]:-} installer=$WORK/install-extended.sh
+    if [[ $script == */* ]] && [ -f "${script%/*}/install-extended.sh" ]; then
+        installer=${script%/*}/install-extended.sh
+    elif [ -n "$script" ] && [[ $script != */* ]] && [ -f ./install-extended.sh ]; then
+        installer=./install-extended.sh
+    else
+        curl -fsSL --proto '=https' --connect-timeout 15 --max-time 120 --retry 2 \
+            -o "$installer" "https://raw.githubusercontent.com/$REPO/main/install-extended.sh" ||
+            die "$(t 'Не удалось скачать install-extended.sh.' 'Could not download install-extended.sh.')"
+    fi
+    # shellcheck source=install-extended.sh
+    source "$installer"
 }
 
 # Sourced by scripts/tests/installer.sh. Under `bash -c "$(curl ...)"` there is no
