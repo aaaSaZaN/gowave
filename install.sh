@@ -29,6 +29,7 @@ GOWAVE_LANG=${GOWAVE_LANG:-}
 NONINTERACTIVE=false
 EXTENDED=false
 INSTALL_DIR=/opt/gowave
+SUBPAGE_DIR=/opt/gowave-subpage
 DOCKER_DIR=/opt/gowave-docker
 UNIT_FILE=/etc/systemd/system/gowave.service
 UPDATE_PATH_UNIT=/etc/systemd/system/gowave-update.path
@@ -668,6 +669,9 @@ PANEL_BASE_PATH=$PANEL_BASE_PATH
 SUB_PUBLIC_DOMAIN=$sub_public_domain
 GOWAVE_PROXY=$proxy_setting
 EOF
+        if [ "$EXTENDED" = true ]; then
+            printf 'NODE_DOMAIN=%s\nSUBPAGE_PORT=%s\n' "$NODE_DOMAIN" "$SUB_PORT" >>"$INSTALL_DIR/.env"
+        fi
     )
 }
 
@@ -1129,12 +1133,16 @@ verify_panel_path() {
 }
 
 configure_panel_path() {
-    local previous backup
+    local previous backup node_domain=''
     APP_PORT=$(env_get "$ENV_FILE" APP_PORT); APP_PORT=${APP_PORT:-3000}
     DOMAIN=$(env_get "$ENV_FILE" PANEL_DOMAIN)
     previous=$(env_get "$ENV_FILE" PANEL_BASE_PATH); previous=${previous:-/}
     PANEL_BASE_PATH=$previous
-    if [ -f /opt/gowave-extended/settings ] && [ "$DOMAIN" = "$(env_get /opt/gowave-extended/settings NODE_DOMAIN)" ]; then
+    if [ "$(env_get "$ENV_FILE" GOWAVE_PROXY)" = nginx-stream ]; then
+        node_domain=$(env_get "$ENV_FILE" NODE_DOMAIN)
+        node_domain=${node_domain:-$(env_get /opt/gowave-extended/settings NODE_DOMAIN)}
+    fi
+    if [ -n "$node_domain" ] && [ "$DOMAIN" = "$node_domain" ]; then
         ask_panel_path --cover-at-root
     else
         ask_panel_path
@@ -1577,7 +1585,15 @@ configure_domain() {
 }
 
 uninstall_gowave() {
-    warn "$(t 'Будут удалены панель, её база данных и конфигурация прокси для неё.' 'This removes the panel, its database and its proxy configuration.')"
+    local stop_subpage=false
+    if [ "$MODE" = native ] && [ "$(env_get "$ENV_FILE" GOWAVE_PROXY)" = nginx-stream ] &&
+        [ ! -L "$SUBPAGE_DIR" ] && [ "$(stat -c '%u:%a' "$SUBPAGE_DIR" 2>/dev/null)" = 0:700 ] &&
+        [ -f "$SUBPAGE_DIR/docker-compose.yml" ]; then
+        stop_subpage=true
+        warn "$(t 'Будут удалены панель, база данных, конфигурация прокси и контейнер страницы подписки.' 'This removes the panel, database, proxy configuration and subscription page container.')"
+    else
+        warn "$(t 'Будут удалены панель, её база данных и конфигурация прокси для неё.' 'This removes the panel, its database and its proxy configuration.')"
+    fi
     [ "$(ask "$(t 'Введите yes для подтверждения: ' 'Type yes to confirm: ')")" = yes ] || die "$(t 'Отменено.' 'Cancelled.')"
     if confirm "$(t 'Сохранить резервную копию базы и .env в /root?' 'Save a backup of the database and .env to /root?')"; then
         local backup
@@ -1596,6 +1612,11 @@ uninstall_gowave() {
     fi
     if [ -f "$DOCKER_DIR/docker-compose.yml" ]; then
         (cd "$DOCKER_DIR" && run docker compose down --volumes --remove-orphans)
+    fi
+    if [ "$stop_subpage" = true ]; then
+        (cd "$SUBPAGE_DIR" && run docker compose down)
+        rm -f "$SUBPAGE_DIR/docker-compose.yml" "$SUBPAGE_DIR/.env" "$SUBPAGE_DIR/service.env"
+        rmdir "$SUBPAGE_DIR" 2>/dev/null || true
     fi
     rm -rf "$DOCKER_DIR"
     systemctl disable --now gowave >/dev/null 2>&1 || true

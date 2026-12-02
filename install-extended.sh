@@ -5,42 +5,88 @@ if [[ ${BASH_SOURCE[0]:-$0} = "$0" ]]; then
     exit 2
 fi
 
-EXT_DIR=/opt/gowave-extended
-EXT_SETTINGS=$EXT_DIR/settings
 NODE_PORT=2222
 XRAY_PORT=18443
 STEAL_TLS_PORT=8443
+NODE_FIREWALL_UNIT=/etc/systemd/system/gowave-node.service.d/90-gowave-loopback.conf
 SUB_DOMAIN=''
 NODE_DOMAIN=''
 SUB_PORT=''
 
 extended_open() {
+    local old_dir legacy_dir='' subpage_env=$SUBPAGE_DIR/.env legacy_env=$SUBPAGE_DIR/service.env
     have flock || pkg_install util-linux
     install -d -m 0700 /run/gowave-extended
     exec 9>/run/gowave-extended/install.lock
     flock -n 9 || die "$(t 'Расширенная установка уже запущена.' 'An extended installation is already running.')"
 
-    if [ ! -f "$EXT_SETTINGS" ]; then
-        [ -z "$MODE" ] || die "$(t 'Расширенный режим предназначен для новой установки или её продолжения.' 'Extended mode is for a new installation or resuming one.')"
+    if [ -z "$MODE" ]; then
+        [ ! -e "$SUBPAGE_DIR" ] && [ ! -L "$SUBPAGE_DIR" ] ||
+            die "$(t "Каталог $SUBPAGE_DIR уже занят." "The directory $SUBPAGE_DIR is already in use.")"
         return
     fi
+    [ "$MODE" = native ] && [ "$(env_get "$ENV_FILE" GOWAVE_PROXY)" = nginx-stream ] &&
+        [ "$(env_get "$ENV_FILE" APP_HOST)" = 127.0.0.1 ] ||
+        die "$(t 'Расширенный режим предназначен для новой установки или её продолжения.' 'Extended mode is for a new installation or resuming one.')"
 
-    DOMAIN=$(env_get "$EXT_SETTINGS" PANEL_DOMAIN)
-    SUB_DOMAIN=$(env_get "$EXT_SETTINGS" SUB_DOMAIN)
-    NODE_DOMAIN=$(env_get "$EXT_SETTINGS" NODE_DOMAIN)
-    PANEL_BASE_PATH=$(env_get "$EXT_SETTINGS" PANEL_BASE_PATH)
-    APP_PORT=$(env_get "$EXT_SETTINGS" APP_PORT)
-    SUB_PORT=$(env_get "$EXT_SETTINGS" SUB_PORT)
-    GOWAVE_CHANNEL=$(env_get "$EXT_SETTINGS" GOWAVE_CHANNEL)
-    GOWAVE_VERSION=$(env_get "$EXT_SETTINGS" GOWAVE_VERSION)
-    [[ $MODE != docker ]] && valid_domain "$DOMAIN" && valid_domain "$SUB_DOMAIN" && valid_domain "$NODE_DOMAIN" &&
+    DOMAIN=$(env_get "$ENV_FILE" PANEL_DOMAIN)
+    PANEL_BASE_PATH=$(env_get "$ENV_FILE" PANEL_BASE_PATH)
+    APP_PORT=$(env_get "$ENV_FILE" APP_PORT)
+    SUB_DOMAIN=$(env_get "$ENV_FILE" SUB_PUBLIC_DOMAIN)
+    NODE_DOMAIN=$(env_get "$ENV_FILE" NODE_DOMAIN)
+    SUB_PORT=$(env_get "$ENV_FILE" SUBPAGE_PORT)
+
+    for old_dir in "$INSTALL_DIR/extended" /opt/gowave-extended; do
+        if [ ! -L "$old_dir" ] && [ -f "$old_dir/settings" ] &&
+            [ "$(stat -c '%u:%a' "$old_dir")" = 0:700 ] &&
+            [ "$(env_get "$old_dir/settings" PANEL_DOMAIN)" = "$DOMAIN" ] &&
+            [ "$(env_get "$old_dir/settings" SUB_DOMAIN)" = "$SUB_DOMAIN" ]; then
+            legacy_dir=$old_dir
+            NODE_DOMAIN=${NODE_DOMAIN:-$(env_get "$old_dir/settings" NODE_DOMAIN)}
+            SUB_PORT=${SUB_PORT:-$(env_get "$old_dir/settings" SUB_PORT)}
+            break
+        fi
+    done
+
+    valid_domain "$DOMAIN" && valid_domain "$SUB_DOMAIN" && valid_domain "$NODE_DOMAIN" &&
         [[ $DOMAIN != "$SUB_DOMAIN" && $SUB_DOMAIN != "$NODE_DOMAIN" ]] &&
         [[ $DOMAIN != "$NODE_DOMAIN" || $PANEL_BASE_PATH != / ]] &&
         [[ $APP_PORT =~ ^[0-9]{1,5}$ && $SUB_PORT =~ ^[0-9]{1,5}$ ]] &&
-        [ "$PANEL_BASE_PATH" = "$(normalize_panel_path "$PANEL_BASE_PATH")" ] &&
-        [[ $GOWAVE_CHANNEL = stable || $GOWAVE_CHANNEL = dev ]] &&
-        [[ $GOWAVE_VERSION = latest || $GOWAVE_VERSION = dev || $GOWAVE_VERSION =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] ||
+        [ "$PANEL_BASE_PATH" = "$(normalize_panel_path "$PANEL_BASE_PATH")" ] ||
         die "$(t 'Не удалось прочитать настройки расширенной установки.' 'Could not load the extended installation settings.')"
+
+    if [ -n "$legacy_dir" ]; then
+        env_set "$ENV_FILE" NODE_DOMAIN "$NODE_DOMAIN"
+        env_set "$ENV_FILE" SUBPAGE_PORT "$SUB_PORT"
+        if [ -d "$legacy_dir/subpage" ] && [ ! -L "$legacy_dir/subpage" ] &&
+            [ "$(stat -c '%u:%a' "$legacy_dir/subpage")" = 0:700 ] &&
+            [ ! -e "$SUBPAGE_DIR" ] && [ ! -L "$SUBPAGE_DIR" ]; then
+            mv -T -- "$legacy_dir/subpage" "$SUBPAGE_DIR"
+        fi
+        if [ ! -e "$legacy_dir/subpage" ] && [ ! -L "$legacy_dir/subpage" ]; then
+            rm -f -- "$legacy_dir/settings" "$legacy_dir/complete" "$legacy_dir/node-install-started" "$legacy_dir/subpage-token"
+            rmdir "$legacy_dir" 2>/dev/null || true
+        fi
+    fi
+    if [ -e "$SUBPAGE_DIR" ] || [ -L "$SUBPAGE_DIR" ]; then
+        [ ! -L "$SUBPAGE_DIR" ] && [ "$(stat -c '%u:%a' "$SUBPAGE_DIR")" = 0:700 ] ||
+            die "$(t "Для $SUBPAGE_DIR нужны владелец root и права 0700." "$SUBPAGE_DIR must be owned by root with mode 0700.")"
+        if [ ! -f "$subpage_env" ] && [ -f "$legacy_env" ]; then subpage_env=$legacy_env; fi
+        if [ -f "$subpage_env" ] && [ "$(env_get "$subpage_env" REMNAWAVE_PANEL_URL)" != "https://$DOMAIN" ]; then
+            die "$(t "В $SUBPAGE_DIR настроена другая панель." "A different panel is configured in $SUBPAGE_DIR.")"
+        fi
+        if [ -f "$legacy_env" ]; then
+            if [ "$subpage_env" = "$legacy_env" ]; then
+                extended_save_private "$SUBPAGE_DIR/.env" <"$legacy_env"
+            elif ! cmp -s "$subpage_env" "$legacy_env"; then
+                die "$(t "Файлы .env и service.env в $SUBPAGE_DIR различаются." "The .env and service.env files in $SUBPAGE_DIR differ.")"
+            fi
+            if [ -f "$SUBPAGE_DIR/docker-compose.yml" ]; then
+                sed -i 's/^    env_file: service\.env$/    env_file: .env/' "$SUBPAGE_DIR/docker-compose.yml"
+            fi
+            rm -f -- "$legacy_env"
+        fi
+    fi
 }
 
 extended_ask_domain() {
@@ -60,7 +106,6 @@ extended_ask_domain() {
 
 extended_prepare() {
     # The backend reaches the node's management API through the host's lo.
-    if [ -f "$EXT_SETTINGS" ]; then return; fi
     info "$(t 'Укажите два DNS-имени этого сервера. Для общего домена панели и ноды отключите CDN-прокси.' 'Point two DNS names at this server. Disable CDN proxying for the shared panel and node domain.')"
     choose_channel
     ask_domain
@@ -95,21 +140,6 @@ extended_preflight() {
     if ! docker info >/dev/null 2>&1; then run systemctl start docker; fi
     extended_require_no_node
     have jq || pkg_install jq
-    if [ ! -f "$EXT_SETTINGS" ]; then
-        install -d -m 0700 "$EXT_DIR"
-        cat >"$WORK/settings" <<STATE
-PANEL_DOMAIN=$DOMAIN
-PANEL_BASE_PATH=$PANEL_BASE_PATH
-SUB_DOMAIN=$SUB_DOMAIN
-NODE_DOMAIN=$NODE_DOMAIN
-APP_PORT=$APP_PORT
-SUB_PORT=$SUB_PORT
-GOWAVE_CHANNEL=$GOWAVE_CHANNEL
-GOWAVE_VERSION=$GOWAVE_VERSION
-STATE
-        install -m 0600 "$WORK/settings" "$EXT_SETTINGS.new"
-        mv -f "$EXT_SETTINGS.new" "$EXT_SETTINGS"
-    fi
 }
 
 extended_require_no_node() {
@@ -128,27 +158,22 @@ extended_require_no_node() {
 }
 
 extended_finish() {
-    [ "$MODE" = native ] && [ -f "$EXT_SETTINGS" ] &&
-        [ "$(env_get "$ENV_FILE" PANEL_DOMAIN)" = "$DOMAIN" ] &&
-        [ "$(env_get "$ENV_FILE" APP_PORT)" = "$APP_PORT" ] &&
-        [ "$(env_get "$ENV_FILE" APP_HOST)" = 127.0.0.1 ] &&
-        [ "$(env_get "$ENV_FILE" SUB_PUBLIC_DOMAIN)" = "$SUB_DOMAIN" ] ||
-        die "$(t 'Настройки запущенной панели не совпадают с настройками расширенной установки.' 'The existing panel does not match the extended installation settings.')"
-    PANEL_BASE_PATH=$(env_get "$ENV_FILE" PANEL_BASE_PATH)
     if [ "$DOMAIN" = "$NODE_DOMAIN" ] && [[ -z $PANEL_BASE_PATH || $PANEL_BASE_PATH = / ]]; then
         die "$(t 'Для панели нужен отдельный путь, так как / занят сайтом.' 'The cover site uses /. Configure a separate dashboard path.')"
     fi
 
-    if [ ! -f "$EXT_DIR/complete" ]; then
-        wait_healthy "$APP_PORT" || die "$(t 'Панель не отвечает локально.' 'The panel is not healthy locally.')"
+    wait_healthy "$APP_PORT" || die "$(t 'Панель не отвечает локально.' 'The panel is not healthy locally.')"
+    if ! { [ -f "$NODE_FIREWALL_UNIT" ] && have nft && nft list table inet gowave_node_local >/dev/null 2>&1 &&
+        systemctl is-active --quiet gowave-node && port_busy "$XRAY_PORT" &&
+        [ -f "$SUBPAGE_DIR/docker-compose.yml" ] && extended_subpage_healthy; }; then
+        have jq || pkg_install jq
+        ensure_docker
+        if ! docker info >/dev/null 2>&1; then run systemctl start docker; fi
         check_web_ports false || die "$(t 'Освободите порты 80/443.' 'Free ports 80/443 before continuing.')"
         extended_stage_site
         extended_register_admin
         extended_configure_nginx
-        if [ ! -f "$EXT_DIR/node-install-started" ]; then
-            extended_require_no_node
-            touch "$EXT_DIR/node-install-started"
-        fi
+        if [ ! -f "$NODE_FIREWALL_UNIT" ]; then extended_require_no_node; fi
         extended_firewall
         if ! systemctl is-active --quiet gowave-node; then
             (
@@ -160,7 +185,6 @@ extended_finish() {
         extended_configure_api
         extended_wait_https
         extended_install_subpage
-        touch "$EXT_DIR/complete"
     fi
 
     print_done
@@ -427,12 +451,10 @@ extended_wait_https() {
 }
 
 extended_install_subpage() {
-    local compose_dir=$EXT_DIR/subpage attempts status
-    [[ ${SUBPAGE_TOKEN:-} =~ ^[A-Za-z0-9._-]+$ ]] ||
-        die "$(t 'Отсутствует API-токен страницы подписки.' 'The subscription page API token is missing.')"
+    local attempts
     info "$(t 'Запускаю страницу подписки' 'Starting the subscription page')"
-    ensure_docker
-    install -d -m 0700 "$compose_dir"
+    install -d -m 0700 "$SUBPAGE_DIR"
+    extended_subpage_token
     (
         umask 077
         cat >"$WORK/subpage-compose.yml" <<EOF
@@ -445,40 +467,42 @@ services:
       - "127.0.0.1:$SUB_PORT:3010"
     extra_hosts:
       - "$DOMAIN:host-gateway"
-    env_file: service.env
+    env_file: .env
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
 EOF
-        cat >"$WORK/subpage.env" <<EOF
+        extended_save_private "$SUBPAGE_DIR/.env" <<EOF
 APP_PORT=3010
 REMNAWAVE_PANEL_URL=https://$DOMAIN
 REMNAWAVE_API_TOKEN=$SUBPAGE_TOKEN
 TRUST_PROXY=1
 EOF
     )
-    install -m 0600 "$WORK/subpage-compose.yml" "$compose_dir/docker-compose.yml"
-    install -m 0600 "$WORK/subpage.env" "$compose_dir/service.env"
-    (cd "$compose_dir" && run docker compose up -d --wait --wait-timeout 180)
+    install -m 0600 "$WORK/subpage-compose.yml" "$SUBPAGE_DIR/docker-compose.yml"
+    (cd "$SUBPAGE_DIR" && run docker compose up -d --wait --wait-timeout 180)
 
     # A CORS preflight reaches the app through Nginx without needing a user subscription.
     for ((attempts = 0; attempts < 30; attempts++)); do
-        if status=$(curl -sS --noproxy '*' --max-time 4 --resolve "$SUB_DOMAIN:443:127.0.0.1" \
-            -o /dev/null -w '%{http_code}' -X OPTIONS -H "Origin: https://$SUB_DOMAIN" \
-            -H 'Access-Control-Request-Method: GET' "https://$SUB_DOMAIN/" 2>/dev/null) &&
-            [ "$status" = 204 ]; then
-            return 0
-        fi
+        if extended_subpage_healthy; then return 0; fi
         sleep 2
     done
     die "$(t 'Страница подписки не прошла проверку через HTTPS. Проверьте Nginx и контейнер подписки.' 'The subscription page failed HTTPS verification. Check Nginx and the subscription container.')"
 }
+extended_subpage_healthy() {
+    local status
+    status=$(curl -sS --noproxy '*' --max-time 4 --resolve "$SUB_DOMAIN:443:127.0.0.1" \
+        -o /dev/null -w '%{http_code}' -X OPTIONS -H "Origin: https://$SUB_DOMAIN" \
+        -H 'Access-Control-Request-Method: GET' "https://$SUB_DOMAIN/" 2>/dev/null) &&
+        [ "$status" = 204 ]
+}
+
 # The inet input hook protects both IPv4 and IPv6, including on hosts with no
 # other active firewall. Replace only Gowave's table in a single transaction.
 extended_firewall() {
-    local nft rules drop_in=/etc/systemd/system/gowave-node.service.d
+    local nft rules drop_in=${NODE_FIREWALL_UNIT%/*}
     have nft || pkg_install nftables
     nft=$(command -v nft)
     rules="add table inet gowave_node_local; delete table inet gowave_node_local;"
@@ -499,7 +523,7 @@ Environment=NODE_PORT=$NODE_PORT
 ExecStartPre=+$nft "${rules//\"/\\\"}"
 UNIT
     install -m 0644 "$WORK/node-loopback.conf" "$drop_in/.90-gowave-loopback.conf.new"
-    mv -f "$drop_in/.90-gowave-loopback.conf.new" "$drop_in/90-gowave-loopback.conf"
+    mv -f "$drop_in/.90-gowave-loopback.conf.new" "$NODE_FIREWALL_UNIT"
     run systemctl daemon-reload
 }
 
@@ -668,8 +692,9 @@ extended_configure_host_and_squad() {
 }
 
 extended_subpage_token() {
-    local credentials="$EXT_DIR/subpage-token" name="gowave-subpage-${EXT_ADMIN_USER#admin_}" orphaned uuid
-    if [ ! -f "$credentials" ]; then
+    local name="gowave-subpage-${EXT_ADMIN_USER#admin_}" orphaned uuid
+    SUBPAGE_TOKEN=$(env_get "$SUBPAGE_DIR/.env" REMNAWAVE_API_TOKEN)
+    if [ -z "$SUBPAGE_TOKEN" ]; then
         # The API returns the token only once. If a previous run stopped before
         # saving it, revoke the token carrying our installation's unique name.
         extended_api GET /tokens
@@ -683,9 +708,7 @@ extended_subpage_token() {
                 "subscriptions:subpage-config", "system:metadata", "users:by-username"
             ]}')"
         SUBPAGE_TOKEN=$(jq -er '.response.token | select(type == "string" and test("^[A-Za-z0-9._-]+$"))' <<<"$EXT_API_BODY")
-        printf '%s\n' "$SUBPAGE_TOKEN" | extended_save_private "$credentials"
     fi
-    SUBPAGE_TOKEN=$(<"$credentials")
     [[ $SUBPAGE_TOKEN =~ ^[A-Za-z0-9._-]+$ ]] ||
         die "$(t 'Файл токена страницы подписки повреждён.' 'The subscription page token file is invalid.')"
 }
@@ -695,5 +718,4 @@ extended_configure_api() {
     extended_configure_profile
     extended_configure_host_and_squad
     extended_configure_node
-    extended_subpage_token
 }
