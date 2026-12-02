@@ -11,7 +11,14 @@ on:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - '**.txt'
+      - '**.sample'
       - 'LICENSE'
+      - 'install.sh'
+      - 'install-extended.sh'
+      - 'docker-compose.yml'
+      - 'docker-compose.build.yml'
+      - 'scripts/**'
   workflow_dispatch:
 
 permissions:
