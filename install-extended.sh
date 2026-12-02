@@ -34,7 +34,8 @@ extended_open() {
     GOWAVE_CHANNEL=$(env_get "$EXT_SETTINGS" GOWAVE_CHANNEL)
     GOWAVE_VERSION=$(env_get "$EXT_SETTINGS" GOWAVE_VERSION)
     [[ $MODE != docker ]] && valid_domain "$DOMAIN" && valid_domain "$SUB_DOMAIN" && valid_domain "$NODE_DOMAIN" &&
-        [[ $DOMAIN != "$SUB_DOMAIN" && $DOMAIN != "$NODE_DOMAIN" && $SUB_DOMAIN != "$NODE_DOMAIN" ]] &&
+        [[ $DOMAIN != "$SUB_DOMAIN" && $SUB_DOMAIN != "$NODE_DOMAIN" ]] &&
+        [[ $DOMAIN != "$NODE_DOMAIN" || $PANEL_BASE_PATH != / ]] &&
         [[ $APP_PORT =~ ^[0-9]{1,5}$ && $SUB_PORT =~ ^[0-9]{1,5}$ ]] &&
         [ "$PANEL_BASE_PATH" = "$(normalize_panel_path "$PANEL_BASE_PATH")" ] &&
         [[ $GOWAVE_CHANNEL = stable || $GOWAVE_CHANNEL = dev ]] &&
@@ -60,17 +61,19 @@ extended_ask_domain() {
 extended_prepare() {
     # The backend reaches the node's management API through the host's lo.
     if [ -f "$EXT_SETTINGS" ]; then return; fi
-    info "$(t 'Нужны три DNS-имени, указывающие на этот сервер. Для домена ноды используйте DNS без CDN-прокси.' 'Point three DNS names at this server. Use DNS without CDN proxying for the node domain.')"
+    info "$(t 'Укажите два DNS-имени этого сервера. Для общего домена панели и ноды отключите CDN-прокси.' 'Point two DNS names at this server. Disable CDN proxying for the shared panel and node domain.')"
     choose_channel
     ask_domain
-    ask_panel_path
+    NODE_DOMAIN=$DOMAIN
+    PANEL_BASE_PATH="/$(openssl rand -hex 16)/" ||
+        die "$(t 'Не удалось создать случайный путь панели.' 'Could not generate the dashboard path.')"
     SUB_DOMAIN=$(extended_ask_domain "$(t 'Домен страницы подписки (например sub.example.com): ' 'Subscription page domain (for example sub.example.com): ')" "$DOMAIN")
-    NODE_DOMAIN=$(extended_ask_domain "$(t 'Домен ноды и сайта Selfsteal (например node.example.com): ' 'Node and Selfsteal site domain (for example node.example.com): ')" "$DOMAIN" "$SUB_DOMAIN")
     APP_PORT=$(free_port 3000)
     SUB_PORT=$(free_port 3010 "$APP_PORT")
 }
 
 extended_summary() {
+    printf '  %s https://%s/\n' "$(t 'Сайт:' 'Cover site:')" "$NODE_DOMAIN"
     printf '  %s https://%s (Docker)\n' "$(t 'Страница подписки:' 'Subscription page:')" "$SUB_DOMAIN"
     printf '  %s %s:%s (VLESS REALITY), 127.0.0.1:%s (%s)\n' \
         "$(t 'Нода:' 'Node:')" "$NODE_DOMAIN" 443 "$NODE_PORT" "$(t 'управление' 'management')"
@@ -132,6 +135,9 @@ extended_finish() {
         [ "$(env_get "$ENV_FILE" SUB_PUBLIC_DOMAIN)" = "$SUB_DOMAIN" ] ||
         die "$(t 'Настройки запущенной панели не совпадают с настройками расширенной установки.' 'The existing panel does not match the extended installation settings.')"
     PANEL_BASE_PATH=$(env_get "$ENV_FILE" PANEL_BASE_PATH)
+    if [ "$DOMAIN" = "$NODE_DOMAIN" ] && [[ -z $PANEL_BASE_PATH || $PANEL_BASE_PATH = / ]]; then
+        die "$(t 'Для панели нужен отдельный путь, так как / занят сайтом.' 'The cover site uses /. Configure a separate dashboard path.')"
+    fi
 
     if [ ! -f "$EXT_DIR/complete" ]; then
         wait_healthy "$APP_PORT" || die "$(t 'Панель не отвечает локально.' 'The panel is not healthy locally.')"
@@ -218,30 +224,45 @@ $http2
     gzip_types application/javascript application/json application/manifest+json application/wasm application/xml image/svg+xml text/css text/javascript text/plain text/xml;
 EOF
 
-    if [ -n "$upstream" ]; then
-        cat <<EOF
-    client_max_body_size 50M;
-    location / {
-        proxy_pass http://127.0.0.1:$upstream;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection \$gowave_connection_upgrade;
-        proxy_read_timeout 1h;
-        proxy_send_timeout 1h;
-    }
-EOF
-    else
+    if [ "$site_domain" = "$NODE_DOMAIN" ]; then
         cat <<EOF
     root $COVER_ROOT;
     index index.html;
     location = /.gowave-cover { return 404; }
-    location / { try_files \$uri \$uri/ =404; }
     error_page 404 /404.html;
     location = /404.html { internal; }
+EOF
+    fi
+
+    if [ -n "$upstream" ]; then
+        cat <<EOF
+    client_max_body_size 50M;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection \$gowave_connection_upgrade;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+EOF
+        if [ "$site_domain" = "$NODE_DOMAIN" ]; then
+            # The backend knows the current dashboard prefix, including after a path change.
+            cat <<EOF
+    location /api/ { proxy_pass http://127.0.0.1:$upstream; }
+    location / { try_files \$uri \$uri/ @dashboard; }
+    location @dashboard {
+        proxy_pass http://127.0.0.1:$upstream;
+        proxy_intercept_errors on;
+    }
+EOF
+        else
+            printf '    location / { proxy_pass http://127.0.0.1:%s; }\n' "$upstream"
+        fi
+    else
+        cat <<'EOF'
+    location / { try_files $uri $uri/ =404; }
 EOF
     fi
     printf '}\n\n'
@@ -249,6 +270,12 @@ EOF
 
 extended_configure_nginx() {
     local build version listen6='' listen_opts='' http2=''
+    local domains=("$DOMAIN" "$SUB_DOMAIN") cert_names=(-d "$DOMAIN" -d "$SUB_DOMAIN")
+    # Resume older installations with their separately provisioned node hostname.
+    if [ "$NODE_DOMAIN" != "$DOMAIN" ]; then
+        domains+=("$NODE_DOMAIN")
+        cert_names+=(-d "$NODE_DOMAIN")
+    fi
     install_nginx
     build=$(nginx -V 2>&1)
     [[ $build == *--with-stream_ssl_preread_module* ]] ||
@@ -261,21 +288,21 @@ extended_configure_nginx() {
             die "$(t "Конфигурация $NGINX_STREAM_SITE уже занята." "The configuration path $NGINX_STREAM_SITE is already in use.")"
     else
         mkdir -p "$ACME_ROOT"
-        nginx_http_block "$DOMAIN $SUB_DOMAIN $NODE_DOMAIN" >"$WORK/nginx-http"
+        nginx_http_block "${domains[*]}" >"$WORK/nginx-http"
         extended_apply_nginx
     fi
 
     # Start HTTP-01 before the HTTPS front end so first issuance and renewals use
-    # the same webroot. A single certificate covers the three SNI names.
+    # the same webroot. A single certificate covers all configured SNI names.
     open_firewall
-    run certbot certonly --webroot -w "$ACME_ROOT" -d "$DOMAIN" -d "$SUB_DOMAIN" -d "$NODE_DOMAIN" \
+    run certbot certonly --webroot -w "$ACME_ROOT" "${cert_names[@]}" \
         --cert-name "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring
 
     version=$(nginx -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
     if version_ge "$version" 1.25.1; then http2='    http2 on;'; else listen_opts=' http2'; fi
     if [ -f /proc/net/if_inet6 ]; then listen6='        listen [::]:443;'; fi
     {
-        nginx_http_block "$DOMAIN $SUB_DOMAIN $NODE_DOMAIN"
+        nginx_http_block "${domains[*]}"
         cat <<'EOF'
 map $http_upgrade $gowave_connection_upgrade {
     default upgrade;
@@ -284,7 +311,7 @@ map $http_upgrade $gowave_connection_upgrade {
 EOF
         extended_nginx_tls "$DOMAIN" "$APP_PORT"
         extended_nginx_tls "$SUB_DOMAIN" "$SUB_PORT"
-        extended_nginx_tls "$NODE_DOMAIN"
+        if [ "$NODE_DOMAIN" != "$DOMAIN" ]; then extended_nginx_tls "$NODE_DOMAIN"; fi
     } >"$WORK/nginx-http"
 
     cat >"$WORK/nginx-stream" <<EOF
@@ -292,7 +319,11 @@ EOF
 stream {
     map \$ssl_preread_server_name \$gowave_tls_backend {
         default "";
-        $DOMAIN 127.0.0.1:$STEAL_TLS_PORT;
+EOF
+    if [ "$NODE_DOMAIN" != "$DOMAIN" ]; then
+        printf '        %s 127.0.0.1:%s;\n' "$DOMAIN" "$STEAL_TLS_PORT" >>"$WORK/nginx-stream"
+    fi
+    cat >>"$WORK/nginx-stream" <<EOF
         $SUB_DOMAIN 127.0.0.1:$STEAL_TLS_PORT;
         $NODE_DOMAIN 127.0.0.1:$XRAY_PORT;
     }
@@ -382,6 +413,9 @@ extended_wait_https() {
     for ((attempt = 0; attempt < 30; attempt++)); do
         if curl -fsS --noproxy '*' --max-time 4 --resolve "$DOMAIN:443:127.0.0.1" \
             "https://$DOMAIN/api/system/health" >/dev/null 2>&1 &&
+            curl -fsS --noproxy '*' --max-time 4 --resolve "$DOMAIN:443:127.0.0.1" \
+                "https://$DOMAIN$PANEL_BASE_PATH" -o "$WORK/dashboard.html" 2>/dev/null &&
+            grep -Fq "<base href=\"$PANEL_BASE_PATH\" data-gowave-base" "$WORK/dashboard.html" &&
             curl -fsS --noproxy '*' --max-time 4 --resolve "$NODE_DOMAIN:443:127.0.0.1" \
                 "https://$NODE_DOMAIN/" -o "$WORK/cover.html" 2>/dev/null &&
             cmp -s "$COVER_ROOT/index.html" "$WORK/cover.html"; then

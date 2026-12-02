@@ -147,9 +147,9 @@ Usage: install.sh [options]
   --lang ru|en           Language without asking / Язык без вопроса
   --my-next-install-would-be-manual
                          Install SQLite panel, local node and subscription page
-                         with Nginx stream on TCP 443 (three domains required)
+                         with Nginx stream on TCP 443 (two domains required)
                          Установить панель SQLite, локальную ноду и страницу
-                         подписки с Nginx stream на TCP 443 (нужны три домена)
+                         подписки с Nginx stream на TCP 443 (нужны два домена)
   -h, --help             This help / Эта справка
 
 Environment: GOWAVE_CHANNEL, GOWAVE_VERSION (latest, dev or v1.2.3),
@@ -1097,6 +1097,10 @@ ask_panel_path() {
     while :; do
         value=$(ask "$(t 'Путь панели' 'Dashboard path') [${PANEL_BASE_PATH:-/}]: ")
         if normalized=$(normalize_panel_path "${value:-${PANEL_BASE_PATH:-/}}"); then
+            if [ "${1:-}" = --cover-at-root ] && [ "$normalized" = / ]; then
+                warn "$(t 'Путь / занят сайтом.' 'The cover site uses /.')"
+                continue
+            fi
             PANEL_BASE_PATH=$normalized
             return
         fi
@@ -1130,7 +1134,11 @@ configure_panel_path() {
     DOMAIN=$(env_get "$ENV_FILE" PANEL_DOMAIN)
     previous=$(env_get "$ENV_FILE" PANEL_BASE_PATH); previous=${previous:-/}
     PANEL_BASE_PATH=$previous
-    ask_panel_path
+    if [ -f /opt/gowave-extended/settings ] && [ "$DOMAIN" = "$(env_get /opt/gowave-extended/settings NODE_DOMAIN)" ]; then
+        ask_panel_path --cover-at-root
+    else
+        ask_panel_path
+    fi
     [ "$PANEL_BASE_PATH" != "$previous" ] || return 0
     backup=$(mktemp "$ENV_FILE.path-backup.XXXXXX") || return 1
     (umask 077; cp -p "$ENV_FILE" "$backup"; chmod 600 "$backup") || return 1
