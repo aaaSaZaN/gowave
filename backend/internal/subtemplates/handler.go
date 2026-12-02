@@ -176,25 +176,31 @@ func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	updates := make(map[string]interface{})
 	if body.Name != nil {
-		t.Name = strings.TrimSpace(*body.Name)
+		updates["name"] = strings.TrimSpace(*body.Name)
 	}
 	if len(body.TemplateJson) > 0 && string(body.TemplateJson) != "null" {
-		t.TemplateJson = string(body.TemplateJson)
+		updates["template_json"] = string(body.TemplateJson)
 	}
 	if body.EncodedTemplateYaml != nil {
 		decoded, err := base64.StdEncoding.DecodeString(*body.EncodedTemplateYaml)
 		if err == nil {
-			t.TemplateYaml = string(decoded)
+			updates["template_yaml"] = string(decoded)
 		} else {
-			t.TemplateYaml = *body.EncodedTemplateYaml
+			updates["template_yaml"] = *body.EncodedTemplateYaml
 		}
 	}
-	t.UpdatedAt = time.Now().UTC()
 
-	if err := h.db.Save(&t).Error; err != nil {
+	result := h.db.Model(&t).Updates(updates)
+	if result.Error != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to update template"})
+		return
+	}
+	if result.RowsAffected == 0 {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Template not found"})
 		return
 	}
 

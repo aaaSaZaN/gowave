@@ -382,7 +382,7 @@ type SubscriptionTemplate struct {
 	Tags         StringArray `gorm:"type:text[];default:'{}'"`
 	TemplateType string      `gorm:"uniqueIndex:idx_subscription_templates_type_name,priority:1;type:varchar(32)" json:"templateType"`
 	TemplateYaml string      `gorm:"type:text" json:"templateYaml"`
-	TemplateJson string      `gorm:"type:text" json:"templateJson"`
+	TemplateJson string      `gorm:"type:text;default:(-)" json:"templateJson"` // Omit empty JSON on insert to use the column's NULL default.
 	CreatedAt    time.Time   `json:"createdAt"`
 	UpdatedAt    time.Time   `json:"updatedAt"`
 	HostLinks    []Host      `gorm:"foreignKey:XrayJsonTemplateUUID;references:UUID" json:"-"`
