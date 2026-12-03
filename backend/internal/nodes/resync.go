@@ -65,7 +65,10 @@ func (s *Service) ApplyUserResyncJob(ctx context.Context, job *database.Job) err
 	if client == nil {
 		return errors.New("node client unavailable")
 	}
-	tags := s.GetNodeActiveInboundTags(&node)
+	tags, err := s.GetNodeActiveInboundTags(ctx, &node)
+	if err != nil {
+		return err
+	}
 	var after uint64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -161,7 +164,10 @@ func (s *Service) ApplyUserBatchJob(ctx context.Context, job *database.Job) erro
 		}
 		revoked = append(revoked, BulkUserRef{UserID: id, HashUUID: hash})
 	}
-	tags := s.GetNodeActiveInboundTags(&node)
+	tags, err := s.GetNodeActiveInboundTags(ctx, &node)
+	if err != nil {
+		return err
+	}
 	add, remove, err := s.resyncPayloads(active, tags)
 	if err != nil {
 		return err

@@ -171,20 +171,23 @@ func isSystemOrUnsecureProtocol(proto string) bool {
 	}
 }
 
-func (s *Service) GetNodeActiveInboundTags(node *database.Node) []string {
+func (s *Service) GetNodeActiveInboundTags(ctx context.Context, node *database.Node) ([]string, error) {
 	var activeTags []string
-	s.db.Table("config_profile_inbounds_to_nodes").
+	db := s.db.WithContext(ctx)
+	err := db.Table("config_profile_inbounds_to_nodes").
 		Select("config_profile_inbounds.tag").
 		Joins("JOIN config_profile_inbounds ON config_profile_inbounds_to_nodes.config_profile_inbound_uuid = config_profile_inbounds.uuid").
 		Where("config_profile_inbounds_to_nodes.node_uuid = ?", node.UUID).
-		Pluck("tag", &activeTags)
-
-	if len(activeTags) == 0 && node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
-		s.db.Table("config_profile_inbounds").
-			Where("profile_uuid = ?", *node.ActiveConfigProfileUUID).
-			Pluck("tag", &activeTags)
+		Pluck("tag", &activeTags).Error
+	if err != nil {
+		return nil, err
 	}
-	return activeTags
+	if len(activeTags) == 0 && node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
+		err = db.Table("config_profile_inbounds").
+			Where("profile_uuid = ?", *node.ActiveConfigProfileUUID).
+			Pluck("tag", &activeTags).Error
+	}
+	return activeTags, err
 }
 
 func (s *Service) GetNodeMetrics(nodeUUID string) *NodeHotMetrics {
@@ -430,7 +433,10 @@ func (s *Service) startNode(ctx context.Context, node *database.Node, force, sha
 			Pluck("profile_uuid", &profileUUID)
 	}
 
-	activeTags := s.GetNodeActiveInboundTags(node)
+	activeTags, err := s.GetNodeActiveInboundTags(ctx, node)
+	if err != nil {
+		return false, err
+	}
 	prepared, err := s.prepareStartProfile(ctx, profileUUID, activeTags, shareProfile)
 	if err != nil {
 		return false, err
@@ -1166,14 +1172,17 @@ func (s *Service) GetUserResolvedInbounds(userID uint64) ([]InboundInfo, error) 
 	return unique, nil
 }
 
-func (s *Service) syncUserToSingleNode(node *database.Node, user *database.User, prevVlessUUID *string, inbounds []InboundInfo) error {
+func (s *Service) syncUserToSingleNode(ctx context.Context, node *database.Node, user *database.User, prevVlessUUID *string, inbounds []InboundInfo) error {
 	client := s.Client()
 	if client == nil || user == nil || node == nil {
 		return errors.New("node client unavailable")
 	}
 	isActive := strings.ToUpper(user.Status) == "ACTIVE"
 
-	activeTags := s.GetNodeActiveInboundTags(node)
+	activeTags, err := s.GetNodeActiveInboundTags(ctx, node)
+	if err != nil {
+		return err
+	}
 	tagSet := make(map[string]bool)
 	for _, t := range activeTags {
 		tagSet[t] = true
@@ -1312,7 +1321,7 @@ func (s *Service) ApplyUserJob(ctx context.Context, job *database.Job) error {
 	if payload.PreviousUUID != "" {
 		previous = &payload.PreviousUUID
 	}
-	return s.syncUserToSingleNode(&node, &user, previous, inbounds)
+	return s.syncUserToSingleNode(ctx, &node, &user, previous, inbounds)
 }
 
 // ApplyRetireJob stops Xray on a deleted node using the job's snapshot.

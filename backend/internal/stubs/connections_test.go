@@ -1,12 +1,15 @@
 package stubs
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"gowave/internal/database"
@@ -21,6 +24,10 @@ func TestConnectionJobResultCanBeReadByAnotherHandler(t *testing.T) {
 		if r.URL.Path != "/node/stats/get-users-ip-list" {
 			t.Errorf("unexpected node path %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if strings.HasPrefix(r.Host, "localhost:") {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = w.Write([]byte(`{"response":{"users":[{"userId":"123","ips":[{"ip":"192.0.2.15","lastSeen":"2026-11-29T00:00:00Z"}]}]}}`))
@@ -97,5 +104,52 @@ func TestConnectionJobResultCanBeReadByAnotherHandler(t *testing.T) {
 			json.Unmarshal(fields[test.collection], &matches) != nil || len(matches) != 1 || len(matches[0].IPs) != 1 || matches[0].IPs[0].IP != "192.0.2.15" {
 			t.Fatalf("persisted result was not returned: %s", finished.Result)
 		}
+	}
+
+	// A second node fails while the first still returns the user's connection.
+	if err := db.Create(&database.Node{UUID: "failed-node", Name: "failed", Address: "localhost", Port: &port, IsConnected: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		timeout   time.Duration
+		completed int
+	}{
+		{"partial", 70 * time.Second, 1},
+		{"deadline", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queue.Register(connectionsByUser, func(ctx context.Context, job *database.Job) error {
+				return worker.runConnectionsByUser(ctx, job, tc.timeout)
+			})
+			var receipt struct {
+				Response struct{ JobID string }
+			}
+			if err := json.Unmarshal(request(http.MethodPost, "/connections/by-user/123"), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if worked, err := queue.RunOne(t.Context()); !worked || err != nil {
+				t.Fatalf("queue: worked=%v, err=%v", worked, err)
+			}
+			var status struct{ Response connectionJobResult }
+			if err := json.Unmarshal(request(http.MethodGet, "/connections/by-user/"+receipt.Response.JobID), &status); err != nil {
+				t.Fatal(err)
+			}
+			out := status.Response
+			want := connectionProgress{Total: 2, Completed: tc.completed, Percent: 50 * tc.completed}
+			if !out.IsCompleted || !out.IsFailed || out.Progress == nil || *out.Progress != want {
+				t.Fatalf("unexpected terminal status: %+v, progress %+v", out, out.Progress)
+			}
+			var result struct {
+				Success *bool
+				Nodes   []userConnectionNode
+			}
+			if err := json.Unmarshal(out.Result, &result); err != nil || result.Success == nil || *result.Success || len(result.Nodes) != tc.completed {
+				t.Fatalf("unexpected partial result: %s (%v)", out.Result, err)
+			}
+			if tc.completed > 0 && result.Nodes[0].NodeUUID != node.UUID {
+				t.Fatalf("wrong node in partial result: %s", out.Result)
+			}
+		})
 	}
 }

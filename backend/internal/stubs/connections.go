@@ -54,7 +54,10 @@ type userConnectionNode struct {
 }
 
 func (s *StubHandler) RegisterConnectionJobs(queue *jobs.Queue) {
-	queue.Register(connectionsByUser, s.runConnectionsByUser)
+	queue.Register(connectionsByUser, func(ctx context.Context, job *database.Job) error {
+		// Leave time to persist partial results before the queue's 90-second deadline.
+		return s.runConnectionsByUser(ctx, job, 70*time.Second)
+	})
 	queue.Register(connectionsByNode, s.runConnectionsByNode)
 }
 
@@ -129,7 +132,7 @@ func connectionIPs(source []nodes.NodeUserIPInfo) []connectionIP {
 	return ips
 }
 
-func (s *StubHandler) runConnectionsByUser(ctx context.Context, job *database.Job) error {
+func (s *StubHandler) runConnectionsByUser(ctx context.Context, job *database.Job, pollTimeout time.Duration) error {
 	var fleet []database.Node
 	if err := s.db.WithContext(ctx).Where("is_connected = ? AND is_disabled = ?", true, false).Order("uuid").Find(&fleet).Error; err != nil {
 		return err
@@ -138,49 +141,55 @@ func (s *StubHandler) runConnectionsByUser(ctx context.Context, job *database.Jo
 	result := []userConnectionNode{}
 	progress := connectionProgress{Total: len(fleet)}
 	if client := s.getNodeClient(); client != nil && len(fleet) > 0 {
-		// Keep time for storing the result before the queue's 90-second deadline.
-		poll, cancel := context.WithTimeout(ctx, 70*time.Second)
+		poll, cancel := context.WithTimeout(ctx, pollTimeout)
 		defer cancel()
 		for batch := range slices.Chunk(fleet, 8) {
 			if poll.Err() != nil {
 				break
 			}
 			var group sync.WaitGroup
-			found := make([]*userConnectionNode, len(batch))
+			replies := make([]struct {
+				ok    bool
+				match *userConnectionNode
+			}, len(batch))
 			for i, node := range batch {
 				group.Go(func() {
 					users, err := client.GetUsersIPListContext(poll, &node)
 					if err != nil {
 						return
 					}
+					replies[i].ok = true
 					for _, user := range users {
 						if user.UserID == userID && len(user.IPs) > 0 {
-							found[i] = &userConnectionNode{NodeUUID: node.UUID, NodeName: node.Name, CountryCode: node.CountryCode, IPs: connectionIPs(user.IPs)}
+							replies[i].match = &userConnectionNode{NodeUUID: node.UUID, NodeName: node.Name, CountryCode: node.CountryCode, IPs: connectionIPs(user.IPs)}
 							return
 						}
 					}
 				})
 			}
 			group.Wait()
-			for _, node := range found {
-				if node != nil {
-					result = append(result, *node)
+			for _, reply := range replies {
+				if reply.ok {
+					progress.Completed++
+				}
+				if reply.match != nil {
+					result = append(result, *reply.match)
 				}
 			}
-			progress.Completed += len(batch)
 			progress.Percent = 100 * progress.Completed / progress.Total
 			if err := jobs.SaveResult(s.db.WithContext(ctx), job, connectionJobResult{Progress: &progress}); err != nil {
 				return err
 			}
 		}
-	} else {
-		progress.Completed, progress.Percent = len(fleet), 100
+	} else if len(fleet) == 0 {
+		progress.Percent = 100
 	}
-	data, err := json.Marshal(map[string]interface{}{"success": true, "userId": userID, "nodes": result})
+	complete := progress.Completed == progress.Total
+	data, err := json.Marshal(map[string]interface{}{"success": complete, "userId": userID, "nodes": result})
 	if err != nil {
 		return err
 	}
-	return jobs.SaveResult(s.db.WithContext(ctx), job, connectionJobResult{Progress: &progress, Result: data})
+	return jobs.SaveResult(s.db.WithContext(ctx), job, connectionJobResult{IsFailed: !complete, Progress: &progress, Result: data})
 }
 
 func (s *StubHandler) runConnectionsByNode(ctx context.Context, job *database.Job) error {
