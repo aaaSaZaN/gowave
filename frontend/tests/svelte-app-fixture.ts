@@ -78,11 +78,29 @@ async function verify({
         if (!dialog.open || !exiting) throw new Error(`The dialog did not animate its ${mode} exit`)
     }
 
-    function expectSnowAcrossViewport(snowfall: HTMLElement) {
+    async function expectSnowAcrossViewport(snowfall: HTMLElement) {
         const { top, left, right, bottom } = snowfall.getBoundingClientRect()
         const { clientWidth, clientHeight } = document.documentElement
         if (top > 1 || left > 1 || right < clientWidth - 1 || bottom < clientHeight - 1) {
             throw new Error('The snowfall layer does not cover the viewport')
+        }
+
+        const detailedFlakes = [...snowfall.querySelectorAll('.flake.detailed > span')]
+        await until(
+            () => detailedFlakes.every((flake) => flake.querySelector('svg[viewBox]')),
+            'Snowflake SVGs did not render'
+        )
+        const shapes = new Set(
+            detailedFlakes.map((flake) => flake.querySelector('svg')?.getAttribute('viewBox'))
+        )
+        if (shapes.size !== 3) {
+            throw new Error('Snowfall did not render all three snowflake shapes')
+        }
+        if (detailedFlakes.some((flake) => Number.parseFloat(getComputedStyle(flake).width) < 16)) {
+            throw new Error('Detailed snowflakes are too small to distinguish')
+        }
+        if (detailedFlakes.some((flake) => !flake.getAnimations().length)) {
+            throw new Error('Detailed snowflakes are not spinning')
         }
 
         const occupiedThirds = new Set(
@@ -488,7 +506,7 @@ async function verify({
             ) {
                 throw new Error('Desktop snowfall is not an animated, decorative layer')
             }
-            expectSnowAcrossViewport(snowfall)
+            await expectSnowAcrossViewport(snowfall)
         }
         snowfallButton.click()
         await until(
@@ -3586,7 +3604,7 @@ async function verify({
             if (!snowfall.childElementCount || snowfall.childElementCount >= desktopFlakeCount) {
                 throw new Error('Mobile snowfall did not reduce the flake count')
             }
-            expectSnowAcrossViewport(snowfall)
+            await expectSnowAcrossViewport(snowfall)
         }
         shellMenu.click()
         const disableSnowfall = await until(
