@@ -3,6 +3,7 @@ package nodes
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"gorm.io/driver/postgres"
@@ -74,8 +75,29 @@ func TestPostgresLiveMetricsReachReplica(t *testing.T) {
 	if stored.Metadata != metadata {
 		t.Fatalf("operator metadata changed to %q", stored.Metadata)
 	}
+	followerPID := follower.PgConn().PID()
 	if err := follower.Close(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	// Closing the client can return before PostgreSQL removes the backend session.
+	waitCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var connected bool
+		err := db.WithContext(waitCtx).Raw("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = ?)", followerPID).Row().Scan(&connected)
+		if err != nil {
+			t.Fatalf("check follower session %d: %v", followerPID, err)
+		}
+		if !connected {
+			break
+		}
+		select {
+		case <-waitCtx.Done():
+			t.Fatalf("follower session %d did not disconnect: %v", followerPID, waitCtx.Err())
+		case <-ticker.C:
+		}
 	}
 	if err := leader.refreshReplicaMetrics(t.Context()); err != nil {
 		t.Fatal(err)
