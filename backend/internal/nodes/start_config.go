@@ -237,14 +237,32 @@ func readInboundClients(db *gorm.DB, profile, tag, protocol string, inbound map[
 	}
 	clients := []inboundClient{}
 	hash := inboundHash{seen: make(map[string]struct{})}
-	var records []database.User
-	query := db.Model(&database.User{}).Where(`status = 'ACTIVE' AND EXISTS (
-		SELECT 1 FROM internal_squad_members m
-		JOIN internal_squad_inbounds si ON si.internal_squad_uuid = m.internal_squad_uuid
-		JOIN config_profile_inbounds ib ON ib.uuid = si.inbound_uuid
-		WHERE m.user_id = users.id AND ib.tag = ? AND ib.profile_uuid = ?
-	)`, tag, profile).Select("id", "vless_uuid", "trojan_password", "ss_password")
-	err := query.FindInBatches(&records, startConfigUserBatch, func(_ *gorm.DB, _ int) error {
+	batchSize := startConfigUserBatch
+	if db.Dialector.Name() == "postgres" {
+		batchSize = 5000
+	}
+	var afterID uint64
+	for {
+		var records []database.User
+		// Repeat m.user_id > afterID inside EXISTS so PostgreSQL starts the
+		// squad-membership index scan at the current cursor instead of scanning
+		// from 0 on every page (O(N^2) across 200k users).
+		err := db.Model(&database.User{}).Where(`users.id > ? AND users.status = 'ACTIVE' AND EXISTS (
+			SELECT 1 FROM internal_squad_members m
+			JOIN internal_squad_inbounds si ON si.internal_squad_uuid = m.internal_squad_uuid
+			JOIN config_profile_inbounds ib ON ib.uuid = si.inbound_uuid
+			WHERE m.user_id = users.id AND m.user_id > ? AND ib.tag = ? AND ib.profile_uuid = ?
+		)`, afterID, afterID, tag, profile).
+			Select("id", "vless_uuid", "trojan_password", "ss_password").
+			Order("users.id ASC").
+			Limit(batchSize).
+			Find(&records).Error
+		if err != nil {
+			return preparedInbound{clients: clients, hash: hash.sum()}, err
+		}
+		if len(records) == 0 {
+			break
+		}
 		for i := range records {
 			user := &records[i]
 			client := inboundClient{ID: user.VlessUUID, Email: strconv.FormatUint(user.ID, 10)}
@@ -267,7 +285,10 @@ func readInboundClients(db *gorm.DB, profile, tag, protocol string, inbound map[
 			}
 			clients = append(clients, client)
 		}
-		return nil
-	}).Error
-	return preparedInbound{clients: clients, hash: hash.sum()}, err
+		afterID = records[len(records)-1].ID
+		if len(records) < batchSize {
+			break
+		}
+	}
+	return preparedInbound{clients: clients, hash: hash.sum()}, nil
 }

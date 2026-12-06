@@ -15,8 +15,34 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+const (
+	DefaultLeaseDuration     = 2 * time.Minute
+	defaultJobTimeout        = 90 * time.Second
+	defaultHeartbeatInterval = 40 * time.Second
+)
+
+// ErrLeaseLost is returned when a worker discovers its job lease expired or
+// was taken over by another worker.
+var ErrLeaseLost = errors.New("job lease lost")
+
+var lastRevision atomic.Uint64
+
+// NextRevision returns a strictly increasing revision suitable for deduplicated
+// job IDs so two rapid enqueues within the same clock tick never collide.
+func NextRevision() uint64 {
+	now := uint64(time.Now().UTC().UnixNano())
+	for {
+		prev := lastRevision.Load()
+		next := max(now, prev+1)
+		if lastRevision.CompareAndSwap(prev, next) {
+			return next
+		}
+	}
+}
 
 type Handler func(context.Context, *database.Job) error
 
@@ -38,15 +64,42 @@ func (e *PermanentError) Unwrap() error { return e.Err }
 
 func Permanent(err error) error { return &PermanentError{Err: err} }
 
-type Queue struct {
-	db       *gorm.DB
-	handlers map[string]Handler
+type handlerSpec struct {
+	fn        Handler
+	timeout   time.Duration
+	heartbeat bool
 }
 
-func New(db *gorm.DB) *Queue { return &Queue{db: db, handlers: make(map[string]Handler)} }
+type Queue struct {
+	db                *gorm.DB
+	handlers          map[string]handlerSpec
+	leaseDuration     time.Duration
+	heartbeatInterval time.Duration
+}
+
+func New(db *gorm.DB) *Queue {
+	return &Queue{
+		db:                db,
+		handlers:          make(map[string]handlerSpec),
+		leaseDuration:     DefaultLeaseDuration,
+		heartbeatInterval: defaultHeartbeatInterval,
+	}
+}
 
 // Register is called before Start; handlers remain immutable while workers run.
-func (q *Queue) Register(kind string, handler Handler) { q.handlers[kind] = handler }
+func (q *Queue) Register(kind string, handler Handler) {
+	q.handlers[kind] = handlerSpec{fn: handler, timeout: defaultJobTimeout}
+}
+
+// RegisterLongRunning registers a handler with a custom deadline. When heartbeat
+// is true, the queue periodically extends lease_until and cancels the job's
+// context if ownership is lost.
+func (q *Queue) RegisterLongRunning(kind string, timeout time.Duration, heartbeat bool, handler Handler) {
+	if timeout <= 0 {
+		timeout = defaultJobTimeout
+	}
+	q.handlers[kind] = handlerSpec{fn: handler, timeout: timeout, heartbeat: heartbeat}
+}
 
 func Enqueue(tx *gorm.DB, kind, entity, target string, revision uint64, payload interface{}) error {
 	data, err := json.Marshal(payload)
@@ -75,6 +128,38 @@ func SaveResult(db *gorm.DB, job *database.Job, result interface{}) error {
 	}
 	return db.Model(&database.Job{}).Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, job.LeaseUntil).
 		Update("result", string(data)).Error
+}
+
+// Checkpoint atomically saves progress and extends the job lease inside tx.
+// On commit the caller should replace job.LeaseUntil with the returned timestamp.
+// A false ok means the lease was lost and the caller should abort the transaction.
+func Checkpoint(tx *gorm.DB, job *database.Job, result interface{}, extend time.Duration) (time.Time, bool, error) {
+	if job == nil || job.LeaseUntil == nil {
+		return time.Time{}, false, ErrLeaseLost
+	}
+	if extend <= 0 {
+		extend = DefaultLeaseDuration
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	nextLease := now.Add(extend)
+	if !nextLease.After(*job.LeaseUntil) {
+		nextLease = job.LeaseUntil.Add(time.Microsecond)
+	}
+	res := tx.Model(&database.Job{}).
+		Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, *job.LeaseUntil).
+		Updates(map[string]interface{}{
+			"result":      string(data),
+			"lease_until": nextLease,
+			"updated_at":  now,
+		})
+	if res.Error != nil {
+		return time.Time{}, false, res.Error
+	}
+	return nextLease, res.RowsAffected == 1, nil
 }
 
 type UserSync struct {
@@ -119,7 +204,7 @@ func enqueueUserSyncBatch(tx *gorm.DB, targets []string, users []UserSync, now t
 		through = max(through, user.ID)
 	}
 	entity := fmt.Sprintf("%d-%d", from, through)
-	revision := uint64(now.UnixNano())
+	revision := NextRevision()
 	batch := make([]database.Job, len(targets))
 	for i, target := range targets {
 		batch[i] = pendingJob(UserSyncBulk, entity, target, revision, payload, now)
@@ -151,7 +236,7 @@ func EnqueueUser(tx *gorm.DB, user *database.User, previous *string, deleted boo
 }
 
 func EnqueueNode(tx *gorm.DB, nodeUUID, kind string) error {
-	return Enqueue(tx, kind, nodeUUID, nodeUUID, uint64(time.Now().UnixNano()), map[string]string{"uuid": nodeUUID})
+	return Enqueue(tx, kind, nodeUUID, nodeUUID, NextRevision(), map[string]string{"uuid": nodeUUID})
 }
 
 const (
@@ -183,7 +268,7 @@ func Cleanup(tx *gorm.DB, now time.Time) error {
 
 func (q *Queue) claim() (*database.Job, error) {
 	var job database.Job
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	err := q.db.Transaction(func(tx *gorm.DB) error {
 		// The state IN clause matches idx_jobs_ready, so the claim reads jobs
 		// in queue order and stops at the first one it can take.
@@ -195,7 +280,7 @@ func (q *Queue) claim() (*database.Job, error) {
 			return err
 		}
 		if tx.Dialector.Name() == "postgres" {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", job.Target).Error; err != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext(?))", job.Target).Error; err != nil {
 				return err
 			}
 			var available int64
@@ -206,7 +291,11 @@ func (q *Queue) claim() (*database.Job, error) {
 				return gorm.ErrRecordNotFound
 			}
 		}
-		lease := now.Add(2 * time.Minute)
+		leaseDur := q.leaseDuration
+		if leaseDur <= 0 {
+			leaseDur = DefaultLeaseDuration
+		}
+		lease := now.Add(leaseDur)
 		result := tx.Model(&database.Job{}).Where("id = ? AND (state = 'pending' OR (state = 'running' AND lease_until <= ?))", job.ID, now).Updates(map[string]interface{}{"state": "running", "lease_until": lease, "attempts": gorm.Expr("attempts + 1"), "updated_at": now})
 		if result.Error != nil {
 			return result.Error
@@ -242,7 +331,9 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 		return false, nil, err
 	}
 	started := time.Now()
-	handler, ok := q.handlers[job.Kind]
+	var leaseMu sync.Mutex
+	currentLease := *job.LeaseUntil
+	spec, ok := q.handlers[job.Kind]
 	if !ok {
 		err = fmt.Errorf("unsupported job kind %s", job.Kind)
 	} else {
@@ -252,12 +343,80 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 					err = fmt.Errorf("worker panic: %v", value)
 				}
 			}()
-			workCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			workCtx, cancel := context.WithTimeout(ctx, spec.timeout)
 			defer cancel()
-			err = handler(workCtx, job)
+			var stopHeartbeat func()
+			var leaseLost atomic.Bool
+			if spec.heartbeat {
+				hbInterval := q.heartbeatInterval
+				if hbInterval <= 0 {
+					hbInterval = defaultHeartbeatInterval
+				}
+				leaseDur := q.leaseDuration
+				if leaseDur <= 0 {
+					leaseDur = DefaultLeaseDuration
+				}
+				hbDone := make(chan struct{})
+				hbStop := make(chan struct{})
+				go func() {
+					defer close(hbDone)
+					ticker := time.NewTicker(hbInterval)
+					defer ticker.Stop()
+					for {
+						select {
+						case <-hbStop:
+							return
+						case <-workCtx.Done():
+							return
+						case <-ticker.C:
+							leaseMu.Lock()
+							expected := currentLease
+							leaseMu.Unlock()
+							now := time.Now().UTC().Truncate(time.Microsecond)
+							nextLease := now.Add(leaseDur)
+							if !nextLease.After(expected) {
+								nextLease = expected.Add(time.Microsecond)
+							}
+							res := q.db.WithContext(workCtx).Model(&database.Job{}).
+								Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, expected).
+								Updates(map[string]interface{}{"lease_until": nextLease, "updated_at": now})
+							if res.Error != nil {
+								if workCtx.Err() == nil {
+									logx.Warnf("jobs", "Job %s %s lease renewal error: %v", job.Kind, shortID(job.ID), res.Error)
+								}
+								continue
+							}
+							if res.RowsAffected == 0 {
+								leaseLost.Store(true)
+								logx.Warnf("jobs", "Job %s %s (%s) lost lease during execution; cancelling", job.Kind, shortID(job.ID), job.Target)
+								cancel()
+								return
+							}
+							leaseMu.Lock()
+							currentLease = nextLease
+							leaseMu.Unlock()
+						}
+					}
+				}()
+				stopHeartbeat = func() {
+					close(hbStop)
+					<-hbDone
+				}
+			}
+			err = spec.fn(workCtx, job)
+			if stopHeartbeat != nil {
+				stopHeartbeat()
+				leaseMu.Lock()
+				updated := currentLease
+				leaseMu.Unlock()
+				job.LeaseUntil = &updated
+				if leaseLost.Load() {
+					err = ErrLeaseLost
+				}
+			}
 		}()
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	updates := map[string]interface{}{"state": "completed", "lease_until": nil, "last_error": "", "updated_at": now}
 	if err != nil {
 		state := "pending"
@@ -293,6 +452,9 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 	result := q.db.Model(&database.Job{}).Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, *job.LeaseUntil).Updates(updates)
 	if result.Error != nil {
 		return true, err, result.Error
+	}
+	if result.RowsAffected == 0 {
+		logx.Warnf("jobs", "Job %s %s (%s) finished after lease expired; skipping state update", job.Kind, shortID(job.ID), job.Target)
 	}
 	return true, err, nil
 }

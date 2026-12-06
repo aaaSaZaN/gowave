@@ -180,3 +180,95 @@ func TestRepeatedHealthChecksDeduplicateStartJobs(t *testing.T) {
 		t.Fatalf("enqueued %d jobs for the same minute", count)
 	}
 }
+
+func TestReadInboundClientsKeysetPaginationAcrossMultipleBatches(t *testing.T) {
+	db := testdb.Open(t)
+	profile := database.ConfigProfile{UUID: "prof-page", Name: "page", Config: "{}"}
+	inbound := database.ConfigProfileInbound{UUID: "ib-page", ProfileUUID: profile.UUID, Tag: "vless-main", Type: "vless", RawInbound: "{}"}
+	sqMain := database.InternalSquad{UUID: "sq-main", Name: "main"}
+	sqOther := database.InternalSquad{UUID: "sq-other", Name: "other"}
+	for _, row := range []interface{}{&profile, &inbound, &sqMain, &sqOther, &database.InternalSquadInbound{InternalSquadUUID: sqMain.UUID, InboundUUID: inbound.UUID}} {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const wantActive = 1150
+	if db.Dialector.Name() == "postgres" {
+		// Cross the 5000-row PostgreSQL keyset page size too.
+		const pgActive = 5300
+		if err := db.Exec(`INSERT INTO users (short_uuid, username, status, expire_at, vless_uuid)
+			SELECT 'pg_' || g, 'pg_' || g, CASE WHEN g <= ? THEN 'ACTIVE' ELSE 'DISABLED' END, now() + interval '1 day',
+			       lpad(g::text, 8, '0') || '-0000-4000-8000-000000000000'
+			FROM generate_series(1, ?) g`, pgActive, pgActive+100).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO internal_squad_members (internal_squad_uuid, user_id) SELECT 'sq-main', id FROM users`).Error; err != nil {
+			t.Fatal(err)
+		}
+		got, err := readInboundClients(db, profile.UUID, inbound.Tag, "vless", map[string]interface{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.clients) != pgActive {
+			t.Fatalf("got %d clients, want %d", len(got.clients), pgActive)
+		}
+		seen := make(map[string]struct{}, pgActive)
+		for _, c := range got.clients {
+			if _, dup := seen[c.ID]; dup {
+				t.Fatalf("duplicate client %s", c.ID)
+			}
+			seen[c.ID] = struct{}{}
+		}
+		return
+	}
+
+	users := make([]database.User, wantActive+50)
+	for i := range users {
+		status := "ACTIVE"
+		if i >= wantActive {
+			status = "DISABLED"
+		}
+		name := fmt.Sprintf("u_%05d", i+1)
+		users[i] = database.User{
+			ShortUUID: name,
+			Username:  name,
+			Status:    status,
+			ExpireAt:  time.Now().UTC().Add(time.Hour),
+			VlessUUID: fmt.Sprintf("%08d-0000-4000-8000-000000000000", i+1),
+		}
+	}
+	if err := db.CreateInBatches(users, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	members := make([]database.InternalSquadMember, len(users))
+	for i, u := range users {
+		members[i] = database.InternalSquadMember{InternalSquadUUID: sqMain.UUID, UserID: u.ID}
+	}
+	if err := db.CreateInBatches(members, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Extra ACTIVE user in a different squad must be excluded.
+	other := database.User{ShortUUID: "other", Username: "other", Status: "ACTIVE", ExpireAt: time.Now().UTC().Add(time.Hour), VlessUUID: "99999999-0000-4000-8000-000000000000"}
+	if err := db.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.InternalSquadMember{InternalSquadUUID: sqOther.UUID, UserID: other.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readInboundClients(db, profile.UUID, inbound.Tag, "vless", map[string]interface{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.clients) != wantActive {
+		t.Fatalf("got %d clients, want %d", len(got.clients), wantActive)
+	}
+	seen := make(map[string]struct{}, wantActive)
+	for _, c := range got.clients {
+		if _, dup := seen[c.ID]; dup {
+			t.Fatalf("duplicate client %s", c.ID)
+		}
+		seen[c.ID] = struct{}{}
+	}
+}

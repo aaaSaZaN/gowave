@@ -930,7 +930,8 @@ func (s *Service) Create(dto CreateNodeDTO) (*database.Node, error) {
 	}
 
 	if s.Client() != nil {
-		go s.CheckNodeHealth(node)
+		nodeCopy := *node
+		go s.CheckNodeHealth(&nodeCopy)
 	}
 
 	return node, nil

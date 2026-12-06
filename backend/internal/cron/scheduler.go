@@ -87,6 +87,9 @@ type calendarTask struct {
 	frequent bool
 	// runOnFirst fires immediately when a task has no previous cursor.
 	runOnFirst bool
+	// batched tasks manage their own short per-batch transactions and only
+	// advance scheduled_executions after every batch succeeds.
+	batched bool
 }
 
 func daily(hour, minute int) (func(time.Time) time.Time, func(time.Time) time.Time) {
@@ -138,9 +141,13 @@ func (s *Scheduler) tasks() []calendarTask {
 		tasks = append(tasks, calendarTask{name: name, latest: latest, step: step, fn: fn, maxCatchUp: maxCatchUp, frequent: frequent})
 	}
 	add("reset/DAY", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 5) }, 1, s.resetStrategy("DAY"))
+	tasks[len(tasks)-1].batched = true
 	add("reset/MONTH_ROLLING", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 10) }, 31, s.resetStrategy("MONTH_ROLLING"))
+	tasks[len(tasks)-1].batched = true
 	add("reset/WEEK", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return weekly(time.Monday, 0, 15) }, 1, s.resetStrategy("WEEK"))
+	tasks[len(tasks)-1].batched = true
 	add("reset/MONTH", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return monthly(1, 0, 20) }, 1, s.resetStrategy("MONTH"))
+	tasks[len(tasks)-1].batched = true
 	add("reset/nodes", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(1, 0) }, 31, s.resetNodes)
 	add("crm/billing", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(17, 0) }, 1, s.billingNotifications)
 	add("service/clean-jobs", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(time.Hour) }, 1, jobs.Cleanup)
@@ -156,6 +163,7 @@ func (s *Scheduler) tasks() []calendarTask {
 	if len(s.cfg.Notifications.BandwidthUsageThresholds) > 0 {
 		add("notify/threshold", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(5 * time.Minute) }, 1, s.thresholdNotifications)
 		tasks[len(tasks)-1].runOnFirst = true
+		tasks[len(tasks)-1].batched = true
 	}
 	return tasks
 }
@@ -230,6 +238,9 @@ func (s *Scheduler) runCalendar(task calendarTask, now time.Time) error {
 }
 
 func (s *Scheduler) runCalendarTask(task calendarTask, id string, instant time.Time) error {
+	if task.batched {
+		return s.runBatchedCalendarTask(task, id, instant)
+	}
 	started := time.Now()
 	ran := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -250,6 +261,62 @@ func (s *Scheduler) runCalendarTask(task calendarTask, id string, instant time.T
 		log("scheduler", "Task %s for %s done in %s", task.name, instant.Format("2006-01-02 15:04 UTC"), time.Since(started).Round(time.Millisecond))
 	}
 	return err
+}
+
+// runBatchedCalendarTask executes task.fn without holding an outer database
+// transaction across every batch, so concurrent user updates are never blocked
+// for an entire 200k-row reset. On failure, the cursor stays behind instant and
+// the next tick resumes with idempotent batch predicates.
+func (s *Scheduler) runBatchedCalendarTask(task calendarTask, id string, instant time.Time) error {
+	started := time.Now()
+	ctx := s.db.Statement.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if s.db.Dialector.Name() == "postgres" {
+		if sqlDB, err := s.db.DB(); err == nil && sqlDB.Stats().MaxOpenConnections != 1 {
+			conn, err := sqlDB.Conn(ctx)
+			if err != nil {
+				return err
+			}
+			var acquired bool
+			if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtext(current_schema()), hashtext($1))`, id).Scan(&acquired); err != nil {
+				_ = conn.Close()
+				return err
+			}
+			defer func() {
+				unlockCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock(hashtext(current_schema()), hashtext($1))`, id)
+				cancel()
+				_ = conn.Close()
+			}()
+			if !acquired {
+				return nil
+			}
+		}
+	}
+	var cursor database.ScheduledExecution
+	if err := s.db.Where("id = ?", id).First(&cursor).Error; err != nil {
+		return err
+	}
+	if !cursor.ExecutedAt.UTC().Before(instant.UTC()) {
+		return nil
+	}
+	if err := task.fn(s.db, instant); err != nil {
+		return err
+	}
+	result := s.db.Model(&database.ScheduledExecution{}).Where("id = ? AND executed_at < ?", id, instant).Update("executed_at", instant)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		log := logx.Infof
+		if task.frequent {
+			log = logx.Debugf
+		}
+		log("scheduler", "Task %s for %s done in %s", task.name, instant.Format("2006-01-02 15:04 UTC"), time.Since(started).Round(time.Millisecond))
+	}
+	return nil
 }
 
 // reviewUsers applies upstream's FIND_EXPIRED_USERS and
@@ -286,8 +353,9 @@ func (s *Scheduler) reviewUsers(now time.Time) error {
 }
 
 // thresholdNotifications raises last_triggered_threshold to the highest
-// crossed percentage and notifies once per crossing.
-func (s *Scheduler) thresholdNotifications(tx *gorm.DB, _ time.Time) error {
+// crossed percentage and notifies once per crossing, committing each batch
+// independently so row locks are short-lived.
+func (s *Scheduler) thresholdNotifications(db *gorm.DB, _ time.Time) error {
 	type candidate struct {
 		ID        uint64
 		Threshold int
@@ -312,49 +380,75 @@ func (s *Scheduler) thresholdNotifications(tx *gorm.DB, _ time.Time) error {
 	highest.WriteString(" ELSE 0 END")
 	threshold := highest.String()
 
-	const batchSize = 5000
+	const (
+		batchSize     = 5000
+		maxTxAttempts = 3
+		lockTimeout   = 5 * time.Second
+	)
 	now := time.Now().UTC()
 	var after uint64
-	var ids []uint64
+	totalNotified := 0
 	for {
-		var rows []candidate
-		query := tx.Table("users").Select("users.id, "+threshold+" AS threshold", thresholdArgs...).
-			Joins("JOIN user_traffic ut ON ut.id = users.id").
-			Where("users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0 AND users.id > ?", after).
-			Where("("+threshold+") > 0", thresholdArgs...).Order("users.id").Limit(batchSize)
-		if tx.Dialector.Name() == "postgres" {
-			query = query.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "users"}})
+		var count int
+		var lastID uint64
+		var err error
+		for attempt := 1; attempt <= maxTxAttempts; attempt++ {
+			err = db.Transaction(func(tx *gorm.DB) error {
+				if lockErr := database.SetLocalLockTimeout(tx, lockTimeout); lockErr != nil {
+					return lockErr
+				}
+				var rows []candidate
+				query := tx.Table("users").Select("users.id, "+threshold+" AS threshold", thresholdArgs...).
+					Joins("JOIN user_traffic ut ON ut.id = users.id").
+					Where("users.status = 'ACTIVE' AND users.traffic_limit_bytes > 0 AND users.id > ?", after).
+					Where("("+threshold+") > 0", thresholdArgs...).Order("users.id").Limit(batchSize)
+				if tx.Dialector.Name() == "postgres" {
+					query = query.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "users"}})
+				}
+				if err := query.Scan(&rows).Error; err != nil {
+					return err
+				}
+				count = len(rows)
+				if count == 0 {
+					return nil
+				}
+				pair := "(?, ?)"
+				if tx.Dialector.Name() == "postgres" {
+					pair = "(?::bigint, ?::integer)"
+				}
+				values := make([]interface{}, 0, count*2+1)
+				batchIDs := make([]uint64, 0, count)
+				for _, row := range rows {
+					values = append(values, row.ID, row.Threshold)
+					batchIDs = append(batchIDs, row.ID)
+				}
+				values = append(values, now)
+				update := `WITH pending(id, threshold) AS (VALUES ` + strings.Repeat(pair+",", count-1) + pair + `)
+					UPDATE users SET last_triggered_threshold = pending.threshold, updated_at = ?
+					FROM pending WHERE users.id = pending.id`
+				if err := database.WithUserChange(tx, batchIDs).Exec(update, values...).Error; err != nil {
+					return err
+				}
+				lastID = batchIDs[count-1]
+				return users.EmitForUsers(tx, batchIDs, "user.bandwidth_usage_threshold_reached", nil, totalNotified+count >= 500)
+			})
+			if err == nil || !database.IsRetryableTransactionError(err) || attempt == maxTxAttempts {
+				break
+			}
+			time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 		}
-		if err := query.Scan(&rows).Error; err != nil {
+		if err != nil {
 			return err
 		}
-		if len(rows) == 0 {
-			break
+		if count == 0 {
+			return nil
 		}
-		pair := "(?, ?)"
-		if tx.Dialector.Name() == "postgres" {
-			pair = "(?::bigint, ?::integer)"
+		totalNotified += count
+		if count < batchSize {
+			return nil
 		}
-		values := make([]interface{}, 0, len(rows)*2+1)
-		batchIDs := make([]uint64, 0, len(rows))
-		for _, row := range rows {
-			values = append(values, row.ID, row.Threshold)
-			batchIDs = append(batchIDs, row.ID)
-		}
-		values = append(values, now)
-		update := `WITH pending(id, threshold) AS (VALUES ` + strings.Repeat(pair+",", len(rows)-1) + pair + `)
-			UPDATE users SET last_triggered_threshold = pending.threshold, updated_at = ?
-			FROM pending WHERE users.id = pending.id`
-		if err := database.WithUserChange(tx, batchIDs).Exec(update, values...).Error; err != nil {
-			return err
-		}
-		ids = append(ids, batchIDs...)
-		if len(rows) < batchSize {
-			break
-		}
-		after = batchIDs[len(batchIDs)-1]
+		after = lastID
 	}
-	return users.EmitForUsers(tx, ids, "user.bandwidth_usage_threshold_reached", nil, len(ids) >= 500)
 }
 
 func (s *Scheduler) expirationNotifications(tx *gorm.DB, instant time.Time) error {

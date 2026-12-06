@@ -96,8 +96,8 @@ func (s *Service) SetStatusFor(ids []uint64, status string, notifyEach bool, eli
 	}
 	ids = slices.Clone(ids)
 	slices.Sort(ids)
-	for batch := range slices.Chunk(slices.Compact(ids), bulkUserBatchSize(s.db)) {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
+	for batch := range slices.Chunk(slices.Compact(ids), s.effectiveBatchSize(s.db)) {
+		if err := runBatchTx(s.db.Statement.Context, s.db, func(tx *gorm.DB) error {
 			return setStatusBatch(tx, batch, status, notifyEach, eligible)
 		}); err != nil {
 			return err

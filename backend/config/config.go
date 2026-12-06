@@ -22,18 +22,19 @@ type Config struct {
 	// AppHost is the address the panel and metrics listeners bind to. It
 	// defaults to loopback so the panel is only reachable through a reverse
 	// proxy with HTTPS; Docker sets 0.0.0.0 inside the container.
-	AppHost         string
-	AppPort         string
-	MetricsPort     string
-	MetricsEnabled  bool // METRICS_ENABLED=false keeps METRICS_PORT closed
-	AppSecret       string
-	DBDriver        string
-	DatabaseURL     string
-	FrontEndDomain  string
-	PanelDomain     string
-	PanelBasePath   string
-	SubPublicDomain string
-	JWTLifetime     int
+	AppHost           string
+	AppPort           string
+	MetricsPort       string
+	MetricsEnabled    bool // METRICS_ENABLED=false keeps METRICS_PORT closed
+	AppSecret         string
+	DBDriver          string
+	DatabaseURL       string
+	DatabaseDirectURL string
+	FrontEndDomain    string
+	PanelDomain       string
+	PanelBasePath     string
+	SubPublicDomain   string
+	JWTLifetime       int
 	// HTTPLogging is IS_HTTP_LOGGING_ENABLED; like upstream it is off by
 	// default because every request, subscription fetches included, would
 	// otherwise reach the service log.
@@ -261,24 +262,25 @@ func Load() *Config {
 	}
 
 	cfg := &Config{
-		InstallDir:      installDir,
-		AppHost:         host,
-		AppPort:         port,
-		MetricsPort:     metricsPort,
-		MetricsEnabled:  !strings.EqualFold(strings.TrimSpace(os.Getenv("METRICS_ENABLED")), "false"),
-		AppSecret:       secret,
-		DBDriver:        dbDriver,
-		DatabaseURL:     dbURL,
-		FrontEndDomain:  feDomain,
-		PanelDomain:     panelDomain,
-		PanelBasePath:   os.Getenv("PANEL_BASE_PATH"),
-		SubPublicDomain: subDomain,
-		JWTLifetime:     jwtLifetime,
-		HTTPLogging:     envBool("IS_HTTP_LOGGING_ENABLED"),
-		LogLevel:        os.Getenv("LOG_LEVEL"),
-		LogFormat:       os.Getenv("LOG_FORMAT"),
-		MetricsUser:     os.Getenv("METRICS_USER"),
-		MetricsPass:     os.Getenv("METRICS_PASS"),
+		InstallDir:        installDir,
+		AppHost:           host,
+		AppPort:           port,
+		MetricsPort:       metricsPort,
+		MetricsEnabled:    !strings.EqualFold(strings.TrimSpace(os.Getenv("METRICS_ENABLED")), "false"),
+		AppSecret:         secret,
+		DBDriver:          dbDriver,
+		DatabaseURL:       dbURL,
+		DatabaseDirectURL: strings.TrimSpace(os.Getenv("DATABASE_DIRECT_URL")),
+		FrontEndDomain:    feDomain,
+		PanelDomain:       panelDomain,
+		PanelBasePath:     os.Getenv("PANEL_BASE_PATH"),
+		SubPublicDomain:   subDomain,
+		JWTLifetime:       jwtLifetime,
+		HTTPLogging:       envBool("IS_HTTP_LOGGING_ENABLED"),
+		LogLevel:          os.Getenv("LOG_LEVEL"),
+		LogFormat:         os.Getenv("LOG_FORMAT"),
+		MetricsUser:       os.Getenv("METRICS_USER"),
+		MetricsPass:       os.Getenv("METRICS_PASS"),
 	}
 	cfg.loadOptional()
 	return cfg

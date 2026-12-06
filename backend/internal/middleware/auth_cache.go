@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sync"
@@ -10,6 +11,8 @@ import (
 	"gorm.io/gorm"
 	"gowave/internal/database"
 )
+
+var errUnauthorized = errors.New("unauthorized")
 
 const (
 	permissionTTL   = 30 * time.Second
@@ -70,14 +73,14 @@ func (a *Authenticator) Invalidate() {
 	clear(a.entries)
 }
 
-func (a *Authenticator) permission(ctx context.Context, key permissionKey) (cachedPermission, bool) {
-	for range 2 {
+func (a *Authenticator) permission(ctx context.Context, key permissionKey) (cachedPermission, error) {
+	for attempt := range 2 {
 		now := time.Now()
 		a.mu.Lock()
 		entry, cached := a.entries[key]
 		if cached && now.Before(entry.expiresAt) {
 			a.mu.Unlock()
-			return entry, true
+			return entry, nil
 		}
 		delete(a.entries, key)
 		generation := a.generation
@@ -87,8 +90,15 @@ func (a *Authenticator) permission(ctx context.Context, key permissionKey) (cach
 		result.expiresAt = now.Add(permissionTTL)
 		if key.role == "API" {
 			var token database.ApiToken
-			if err := a.db.WithContext(ctx).Select("uuid", "expire_at", "scopes").Where("uuid = ?", key.uuid).First(&token).Error; err != nil || !token.ExpireAt.After(time.Now()) {
-				return cachedPermission{}, false
+			err := a.db.WithContext(ctx).Select("uuid", "expire_at", "scopes").Where("uuid = ?", key.uuid).First(&token).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return cachedPermission{}, errUnauthorized
+			}
+			if err != nil {
+				return cachedPermission{}, err
+			}
+			if !token.ExpireAt.After(time.Now()) {
+				return cachedPermission{}, errUnauthorized
 			}
 			result.scopes = token.Scopes
 			if token.ExpireAt.Before(result.expiresAt) {
@@ -96,19 +106,29 @@ func (a *Authenticator) permission(ctx context.Context, key permissionKey) (cach
 			}
 		} else {
 			var admin database.Admin
-			if err := a.db.WithContext(ctx).Select("uuid").Where("uuid = ? AND role = ?", key.uuid, "ADMIN").First(&admin).Error; err != nil {
-				return cachedPermission{}, false
+			err := a.db.WithContext(ctx).Select("uuid").Where("uuid = ? AND role = ?", key.uuid, "ADMIN").First(&admin).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return cachedPermission{}, errUnauthorized
+			}
+			if err != nil {
+				return cachedPermission{}, err
 			}
 		}
 		a.mu.Lock()
 		if generation != a.generation {
 			a.mu.Unlock()
-			continue
+			if attempt == 0 {
+				continue
+			}
+			// Two concurrent invalidations overlapped the read; return the
+			// freshly verified record without populating the cache instead of
+			// returning a spurious 401.
+			return result, nil
 		}
 		if len(a.entries) >= permissionLimit {
-			for key, entry := range a.entries {
+			for k, entry := range a.entries {
 				if !now.Before(entry.expiresAt) {
-					delete(a.entries, key)
+					delete(a.entries, k)
 				}
 			}
 		}
@@ -116,7 +136,7 @@ func (a *Authenticator) permission(ctx context.Context, key permissionKey) (cach
 			a.entries[key] = result
 		}
 		a.mu.Unlock()
-		return result, true
+		return result, nil
 	}
-	return cachedPermission{}, false
+	return cachedPermission{}, errUnauthorized
 }

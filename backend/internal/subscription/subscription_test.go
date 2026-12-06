@@ -748,3 +748,126 @@ func BenchmarkUserLRUCache_ConcurrentMixed(b *testing.B) {
 		}
 	})
 }
+
+func TestUserLRUCachePerUserInvalidationKeepsUnrelatedColdFills(t *testing.T) {
+	cache := newUserLRUCache(100, time.Minute)
+
+	// Unrelated invalidations during a cold load must NOT drop u1.
+	tok1 := cache.BeginLoad()
+	for i := range 25 {
+		cache.invalidateUsers([]uint64{uint64(1000 + i)})
+	}
+	ok := cache.SetIfFresh("u1", &CachedUserData{
+		User:           &database.User{ID: 1, ShortUUID: "u1"},
+		InternalSquads: []string{"sq1"},
+	}, tok1)
+	cache.EndLoad()
+	if !ok {
+		t.Fatal("unrelated invalidations blocked cold fill of u1")
+	}
+	if _, hit := cache.Get("u1"); !hit {
+		t.Fatal("u1 missing from cache after SetIfFresh returned true")
+	}
+
+	// Invalidating the SAME user ID during its cold load MUST block publication.
+	tok2 := cache.BeginLoad()
+	cache.invalidateUsers([]uint64{999, 2, 1001})
+	ok = cache.SetIfFresh("u2", &CachedUserData{
+		User:           &database.User{ID: 2, ShortUUID: "u2"},
+		InternalSquads: []string{"sq1"},
+	}, tok2)
+	cache.EndLoad()
+	if ok {
+		t.Fatal("stale load of invalidated user u2 was published")
+	}
+	if _, hit := cache.Get("u2"); hit {
+		t.Fatal("u2 unexpectedly present in cache")
+	}
+
+	// Bulk invalidation above threshold collapses to O(1) Purge.
+	big := make([]uint64, userCacheBulkPurgeThreshold)
+	for i := range big {
+		big[i] = uint64(50000 + i)
+	}
+	cache.invalidateUsers(big)
+	if _, hit := cache.Get("u1"); hit {
+		t.Fatal("expected bulk threshold invalidation to purge cache")
+	}
+}
+
+func TestUserLRUCacheSingleflightRefetchesWhenTargetInvalidatedMidFlight(t *testing.T) {
+	db := testdb.Open(t)
+	user := database.User{
+		ShortUUID: "sf-race",
+		Username:  "sf-race",
+		Status:    "ACTIVE",
+		ExpireAt:  time.Now().UTC().Add(time.Hour),
+		VlessUUID: "11111111-1111-4111-8111-111111111112",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.UserTraffic{ID: user.ID, UsedTrafficBytes: 10}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	handler := NewHandler(db, "sub.example.test", 100, time.Minute)
+	inQuery := make(chan struct{})
+	release := make(chan struct{})
+	var blocked atomic.Bool
+	cbName := "test:pause_first_sub_load"
+	if err := db.Callback().Query().After("gorm:query").Register(cbName, func(tx *gorm.DB) {
+		if tx.Statement.Table == "users" && blocked.CompareAndSwap(false, true) {
+			close(inQuery)
+			<-release
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(cbName) })
+
+	var firstStatus string
+	var firstErr error
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		u, _, err := handler.findUserWithSquads("sf-race")
+		firstErr = err
+		if u != nil {
+			firstStatus = u.Status
+		}
+	}()
+
+	<-inQuery
+	// Commit a status change while request 1 is paused mid-load.
+	if err := db.Model(&database.User{}).Where("id = ?", user.ID).Update("status", "DISABLED").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Start request 2 AFTER the invalidation while request 1 is still in flight.
+	var secondStatus string
+	var secondErr error
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		u, _, err := handler.findUserWithSquads("sf-race")
+		secondErr = err
+		if u != nil {
+			secondStatus = u.Status
+		}
+	}()
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+	<-done1
+	<-done2
+
+	if firstErr != nil || secondErr != nil {
+		t.Fatalf("errors: first=%v second=%v", firstErr, secondErr)
+	}
+	if firstStatus != "ACTIVE" {
+		t.Logf("first request saw status=%s", firstStatus)
+	}
+	if secondStatus != "DISABLED" {
+		t.Fatalf("second request after commit saw stale status=%q, want DISABLED", secondStatus)
+	}
+}

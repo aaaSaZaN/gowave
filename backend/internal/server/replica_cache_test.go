@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -306,5 +308,213 @@ func TestPostgresCacheNotificationsFollowReplicaPresence(t *testing.T) {
 	notification, err := legacy.WaitForNotification(ctx)
 	if err != nil || !strings.Contains(notification.Payload, `"user-ids"`) {
 		t.Fatalf("legacy replica notification = %v, %v", notification, err)
+	}
+}
+
+func TestPostgresLargeBulkUpdateCollapsesToAllUsersNotification(t *testing.T) {
+	writer := testdb.Open(t)
+	dialect, ok := writer.Dialector.(*postgres.Dialector)
+	if !ok {
+		t.Skip("requires PostgreSQL notifications")
+	}
+	replica, err := database.Init("postgres", dialect.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, _ := replica.DB()
+	defer pool.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dialect.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+
+	events := make(chan replicaCacheChange, 32)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = listenReplicaCaches(ctx, conn, database.PostgresCacheOrigin(replica), func(change replicaCacheChange) {
+			select {
+			case events <- change:
+			case <-ctx.Done():
+			}
+		})
+	}()
+	defer func() { cancel(); <-done }()
+
+	select {
+	case first := <-events:
+		if first.Scope != "all" {
+			t.Fatalf("expected initial all, got %+v", first)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	// >1000 affected rows must collapse into a single all-users notification.
+	if err := writer.Exec(`INSERT INTO users (short_uuid, username)
+		SELECT 'bulk_' || i, 'bulk_' || i FROM generate_series(1, 1205) AS i`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Exec(`SELECT pg_notify('gowave_cache', json_build_object('schema', current_schema(), 'scope', 'marker')::text)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for len(got) < 2 {
+		select {
+		case ev := <-events:
+			got = append(got, ev.Scope)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for collapsed notify, received %v", got)
+		}
+	}
+	if !slices.Equal(got, []string{"all-users", "marker"}) {
+		t.Fatalf("got scopes %v, want [all-users marker]", got)
+	}
+}
+
+func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
+	adminDB := testdb.Open(t)
+	dialect, ok := adminDB.Dialector.(*postgres.Dialector)
+	if !ok {
+		t.Skip("requires PostgreSQL")
+	}
+	var schema string
+	if err := adminDB.Raw(`SELECT current_schema()`).Scan(&schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	roleA := "gw_ra_" + strings.TrimPrefix(schema, "test_")
+	roleB := "gw_rb_" + strings.TrimPrefix(schema, "test_")
+	if err := adminDB.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD 'pw' NOSUPERUSER`, roleA)).Error; err != nil {
+		t.Skipf("test role cannot CREATE ROLE: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = adminDB.Exec(fmt.Sprintf(`DROP OWNED BY %s CASCADE`, roleA)).Error
+		_ = adminDB.Exec(fmt.Sprintf(`DROP ROLE IF EXISTS %s`, roleA)).Error
+	})
+	if err := adminDB.Exec(fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD 'pw' NOSUPERUSER`, roleB)).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = adminDB.Exec(fmt.Sprintf(`DROP OWNED BY %s CASCADE`, roleB)).Error
+		_ = adminDB.Exec(fmt.Sprintf(`DROP ROLE IF EXISTS %s`, roleB)).Error
+	})
+	for _, r := range []string{roleA, roleB} {
+		for _, stmt := range []string{
+			fmt.Sprintf(`GRANT USAGE, CREATE ON SCHEMA %s TO %s`, schema, r),
+			fmt.Sprintf(`GRANT ALL ON ALL TABLES IN SCHEMA %s TO %s`, schema, r),
+			fmt.Sprintf(`GRANT ALL ON ALL SEQUENCES IN SCHEMA %s TO %s`, schema, r),
+			fmt.Sprintf(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA %s TO %s`, schema, r),
+		} {
+			if err := adminDB.Exec(stmt).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	dsnFor := func(user string) string {
+		u, err := url.Parse(dialect.DSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.User = url.UserPassword(user, "pw")
+		return u.String()
+	}
+	dbA, err := database.Init("postgres", dsnFor(roleA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlA, _ := dbA.DB()
+	defer sqlA.Close()
+	dbB, err := database.Init("postgres", dsnFor(roleB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlB, _ := dbB.DB()
+	defer sqlB.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	// Start listener for role A.
+	connA, err := pgx.Connect(ctx, dsnFor(roleA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connA.Close(context.Background())
+	readyA := make(chan struct{}, 1)
+	doneA := make(chan struct{})
+	go func() {
+		defer close(doneA)
+		_ = listenReplicaCaches(ctx, connA, database.PostgresCacheOrigin(dbA), func(change replicaCacheChange) {
+			if change.Scope == "all" {
+				select {
+				case readyA <- struct{}{}:
+				default:
+				}
+			}
+		})
+	}()
+	defer func() { cancel(); <-doneA }()
+	<-readyA
+
+	// Plain non-replica session under role B (like pg_dump/exporter) must NOT trigger HasPostgresReplica.
+	exporter, err := pgx.Connect(ctx, dsnFor(roleB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exporter.Close(context.Background())
+	has, err := database.HasPostgresReplica(ctx, dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has {
+		t.Fatal("plain cross-role session falsely triggered HasPostgresReplica")
+	}
+
+	// Real replica listener under role B MUST be discovered by role A even though backend_type is NULL.
+	connB, err := pgx.Connect(ctx, dsnFor(roleB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connB.Close(context.Background())
+	eventsB := make(chan replicaCacheChange, 8)
+	doneB := make(chan struct{})
+	ctxB, cancelB := context.WithCancel(ctx)
+	go func() {
+		defer close(doneB)
+		_ = listenReplicaCaches(ctxB, connB, database.PostgresCacheOrigin(dbB), func(change replicaCacheChange) {
+			select {
+			case eventsB <- change:
+			case <-ctxB.Done():
+			}
+		})
+	}()
+	defer func() { cancelB(); <-doneB }()
+	<-eventsB // initial "all"
+
+	has, err = database.HasPostgresReplica(ctx, dbA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !has {
+		t.Fatal("role A failed to discover role B replica listener")
+	}
+
+	// Write via role A must notify role B.
+	user := database.User{ShortUUID: "xrole", Username: "xrole", ExpireAt: time.Now().UTC().Add(time.Hour)}
+	if err := dbA.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-eventsB:
+		if ev.Scope != "user-ids" || !slices.Equal(ev.IDs, []uint64{user.ID}) {
+			t.Fatalf("unexpected cross-role event: %+v", ev)
+		}
+	case <-ctx.Done():
+		t.Fatal("role B did not receive cross-role user-ids notification")
 	}
 }

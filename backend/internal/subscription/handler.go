@@ -58,12 +58,14 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 		return user, squads, nil
 	}
 
-	generation := h.userCache.Generation()
+	tok := h.userCache.BeginLoad()
+	defer h.userCache.EndLoad()
 	started := h.userCache.now()
-	// A request must not join a load from before a local invalidation or
-	// one old enough to outlive the freshness window for external writes.
+	// A request must not block behind a load started before an invalidation or
+	// old enough to outlive the TTL window. SetIfFresh still checks the resolved
+	// user ID so unrelated concurrent invalidations do not drop cold cache fills.
 	window := started.UnixNano() / int64(h.userCache.ttl)
-	key := strconv.FormatUint(generation, 10) + ":" + strconv.FormatInt(window, 10) + ":" + shortUUID
+	key := strconv.FormatUint(tok.purgeGen, 10) + ":" + strconv.FormatUint(tok.evictSeq, 10) + ":" + strconv.FormatInt(window, 10) + ":" + shortUUID
 	val, err, _ := h.userCache.sf.Do(key, func() (interface{}, error) {
 		if cached, ok := h.userCache.Get(shortUUID); ok {
 			return cached, nil
@@ -81,7 +83,7 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 			InternalSquads: squads,
 			ExpiresAt:      started.Add(h.userCache.ttl),
 		}
-		h.userCache.Set(shortUUID, data, generation)
+		h.userCache.SetIfFresh(shortUUID, data, tok)
 		return data, nil
 	})
 	if err != nil {

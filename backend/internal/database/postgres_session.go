@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,13 +13,32 @@ import (
 )
 
 // IsRetryableTransactionError identifies PostgreSQL transactions that were
-// aborted by concurrent work and can be retried from the beginning.
+// aborted by concurrent work (deadlock, serialization failure, or lock timeout)
+// and can be retried from the beginning.
 func IsRetryableTransactionError(err error) bool {
 	var state interface{ SQLState() string }
 	if !errors.As(err, &state) {
 		return false
 	}
-	return state.SQLState() == "40P01" || state.SQLState() == "40001"
+	switch state.SQLState() {
+	case "40P01", "40001", "55P03":
+		return true
+	default:
+		return false
+	}
+}
+
+// SetLocalLockTimeout bounds how long statements inside a PostgreSQL transaction
+// wait for row or table locks. It is a no-op on SQLite.
+func SetLocalLockTimeout(tx *gorm.DB, timeout time.Duration) error {
+	if tx == nil || tx.Dialector.Name() != "postgres" || timeout <= 0 {
+		return nil
+	}
+	ms := timeout.Milliseconds()
+	if ms < 1 {
+		ms = 1
+	}
+	return tx.Exec("SELECT set_config('lock_timeout', ?, true)", fmt.Sprintf("%dms", ms)).Error
 }
 
 // HasPostgresReplica checks for another panel listening in the same schema.
@@ -38,9 +58,13 @@ func RunPostgresSession(ctx context.Context, db *gorm.DB, name string, run func(
 	if !ok {
 		return
 	}
+	dsn := PostgresDirectURL(db)
+	if dsn == "" {
+		dsn = dialect.DSN
+	}
 	for ctx.Err() == nil {
 		connect, cancel := context.WithTimeout(ctx, 5*time.Second)
-		conn, err := pgx.Connect(connect, dialect.DSN)
+		conn, err := pgx.Connect(connect, dsn)
 		cancel()
 		if err == nil {
 			err = run(ctx, conn)

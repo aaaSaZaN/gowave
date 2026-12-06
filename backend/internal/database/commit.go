@@ -13,6 +13,7 @@ import (
 type commitPool struct {
 	*sql.DB
 	cacheOrigin string
+	directURL   string
 }
 
 func (p *commitPool) GetDBConn() (*sql.DB, error) { return p.DB, nil }

@@ -126,9 +126,17 @@ func (s *Service) BulkDelete(ids []uint64) error {
 }
 func (s *Service) BulkDeleteByStatus(status string) error {
 	if !validStatus(status) {
-		return fmt.Errorf("invalid user status")
+		return fmt.Errorf("%w: invalid user status", errInvalidBulkInput)
 	}
-	return s.mutate(func(tx *gorm.DB) *gorm.DB { return tx.Where("status = ?", status) }, false, deleteUser)
+	return s.runMatchingBatches(
+		s.db.Statement.Context,
+		func(tx *gorm.DB) *gorm.DB { return tx.Where("status = ?", status) },
+		deleteColumns,
+		time.Now().UTC(),
+		deleteUsersBatch,
+		nil,
+		nil,
+	)
 }
 
 func resetUserTraffic(tx *gorm.DB, user *database.User) (bool, error) {

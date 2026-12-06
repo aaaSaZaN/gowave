@@ -22,8 +22,9 @@ type NodeUserSyncer interface {
 }
 
 type Service struct {
-	db     *gorm.DB
-	syncer NodeUserSyncer
+	db        *gorm.DB
+	syncer    NodeUserSyncer
+	batchSize int
 }
 
 func NewService(db *gorm.DB, syncer ...NodeUserSyncer) *Service {

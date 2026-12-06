@@ -215,6 +215,9 @@ func Run() {
 	if cfg.DBMaxConnections > 0 {
 		database.SetMaxConnections(db, cfg.DBMaxConnections)
 	}
+	if cfg.DatabaseDirectURL != "" {
+		database.SetDirectURL(db, cfg.DatabaseDirectURL)
+	}
 
 	appliedBefore := countMigrations(db)
 	migrateStart := time.Now()
@@ -540,14 +543,16 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	notifier.Register(workQueue)
 	workQueue.Register("user-sync", nodeService.ApplyUserJob)
 	workQueue.Register(jobs.UserSyncBulk, nodeService.ApplyUserBatchJob)
-	workQueue.Register("user-resync", nodeService.ApplyUserResyncJob)
-	workQueue.Register("node-start", nodeService.ApplyNodeJob)
+	workQueue.RegisterLongRunning("user-resync", 10*time.Minute, true, nodeService.ApplyUserResyncJob)
+	workQueue.RegisterLongRunning("node-start", 5*time.Minute, true, nodeService.ApplyNodeJob)
 	workQueue.Register("node-stop", nodeService.ApplyNodeJob)
 	workQueue.Register("node-retire", nodeService.ApplyRetireJob)
 	workQueue.Register("torrent-collect", nodeService.ApplyCollectJob)
 	for _, kind := range []string{"plugin-sync", "plugin-exec", "connections-drop", "geocheck"} {
 		workQueue.Register(kind, nodeService.ApplyCommandJob)
 	}
+	userService.RegisterBulkJobs(workQueue)
+	userHandler.EnableAsyncBulk()
 	userService.SetSyncer(nodeService)
 	scheduler.SetSyncer(nodeService)
 	scheduler.SetNodeFormatter(nodeService.EventData)
@@ -797,15 +802,24 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	}
 
 	backgroundStopped := make(chan struct{})
+	jobsStopped := make(chan struct{})
+	waitCh := func(ch <-chan struct{}, deadline time.Time) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return
+		}
+		timer := time.NewTimer(remaining)
+		defer timer.Stop()
+		select {
+		case <-ch:
+		case <-timer.C:
+		}
+	}
 	waitForWriters := func(timeout time.Duration) {
 		deadline := time.Now().Add(timeout)
 		subHandler.WaitRequestWriters(timeout)
-		timer := time.NewTimer(time.Until(deadline))
-		defer timer.Stop()
-		select {
-		case <-backgroundStopped:
-		case <-timer.C:
-		}
+		waitCh(jobsStopped, deadline)
+		waitCh(backgroundStopped, deadline)
 	}
 	backgroundWork := func(ctx context.Context) {
 		var tasks sync.WaitGroup
@@ -830,7 +844,10 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		if jobWorkers == 0 {
 			jobWorkers = config.DefaultJobWorkers
 		}
-		go workQueue.Start(ctx, jobWorkers)
+		go func() {
+			defer close(jobsStopped)
+			workQueue.Start(ctx, jobWorkers)
+		}()
 		go nodeService.RunLiveMetricsRefresh(ctx)
 		logx.Infof("jobs", "%d job workers started", jobWorkers)
 		go metricsExporter.Run(ctx)

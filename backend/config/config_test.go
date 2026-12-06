@@ -188,3 +188,14 @@ func TestRelativeDatabaseURLResolvesToInstallDir(t *testing.T) {
 		t.Fatalf("cfg.DatabaseURL = %q, want %q", cfg.DatabaseURL, dbFile)
 	}
 }
+
+func TestDatabaseDirectURLLoadedAndTrimmed(t *testing.T) {
+	t.Setenv("DB_DRIVER", "postgres")
+	t.Setenv("DATABASE_URL", "postgres://gowave:pw@127.0.0.1:6432/gowave?sslmode=disable")
+	t.Setenv("DATABASE_DIRECT_URL", "  postgres://gowave:pw@127.0.0.1:5432/gowave?sslmode=disable  ")
+	cfg := Load()
+	want := "postgres://gowave:pw@127.0.0.1:5432/gowave?sslmode=disable"
+	if cfg.DatabaseDirectURL != want {
+		t.Fatalf("cfg.DatabaseDirectURL = %q, want %q", cfg.DatabaseDirectURL, want)
+	}
+}

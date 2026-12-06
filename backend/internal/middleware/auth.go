@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"gowave/internal/contracts"
 	"net/http"
 	"strings"
@@ -62,9 +63,13 @@ func (a *Authenticator) Wrap(next http.Handler) http.Handler {
 			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
-		permission, ok := a.permission(r.Context(), permissionKey{claims.Role, claims.UUID})
-		if !ok {
-			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+		permission, err := a.permission(r.Context(), permissionKey{claims.Role, claims.UUID})
+		if err != nil {
+			if errors.Is(err, errUnauthorized) {
+				http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+			} else {
+				http.Error(w, `{"error":"Service Unavailable"}`, http.StatusServiceUnavailable)
+			}
 			return
 		}
 		if claims.Role == "API" {

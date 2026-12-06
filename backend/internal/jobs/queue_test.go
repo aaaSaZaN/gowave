@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 	"gowave/internal/database"
 	"gowave/internal/testdb"
+	"sync"
 	"testing"
 	"time"
 )
@@ -198,5 +199,161 @@ func TestPermanentErrorFailsWithoutRetry(t *testing.T) {
 	db.First(&job)
 	if job.State != "failed" || job.Attempts != 1 || job.LastError != "no binary" {
 		t.Fatalf("permanent failure state %+v", job)
+	}
+}
+
+func TestNextRevisionIsStrictlyUniqueUnderConcurrency(t *testing.T) {
+	const workers = 8
+	const perWorker = 500
+	results := make([][]uint64, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			out := make([]uint64, perWorker)
+			for i := range perWorker {
+				out[i] = NextRevision()
+				if i > 0 && out[i] <= out[i-1] {
+					t.Errorf("non-monotonic revision: %d <= %d", out[i], out[i-1])
+				}
+			}
+			results[idx] = out
+		}(w)
+	}
+	wg.Wait()
+	seen := make(map[uint64]struct{}, workers*perWorker)
+	for _, batch := range results {
+		for _, v := range batch {
+			if _, dup := seen[v]; dup {
+				t.Fatalf("duplicate revision %d", v)
+			}
+			seen[v] = struct{}{}
+		}
+	}
+}
+
+func TestLongRunningJobHeartbeatRenewsLeaseAndCancelsOnLoss(t *testing.T) {
+	t.Run("renews lease past initial window", func(t *testing.T) {
+		db := testdb.Open(t)
+		if err := Enqueue(db, "long", "e1", "t1", NextRevision(), nil); err != nil {
+			t.Fatal(err)
+		}
+		q := New(db)
+		q.leaseDuration = 160 * time.Millisecond
+		q.heartbeatInterval = 40 * time.Millisecond
+		var initialLease time.Time
+		q.RegisterLongRunning("long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
+			initialLease = *job.LeaseUntil
+			timer := time.NewTimer(260 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-timer.C:
+				var current database.Job
+				if err := db.First(&current, "id = ?", job.ID).Error; err != nil {
+					return err
+				}
+				if current.LeaseUntil == nil || !current.LeaseUntil.After(initialLease) {
+					t.Errorf("lease was not extended: initial=%s current=%v", initialLease, current.LeaseUntil)
+				}
+				return nil
+			}
+		})
+		worked, err := q.RunOne(context.Background())
+		if !worked || err != nil {
+			t.Fatalf("worked=%v err=%v", worked, err)
+		}
+		var job database.Job
+		if err := db.First(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+		if job.State != "completed" {
+			t.Fatalf("state=%s last_error=%q", job.State, job.LastError)
+		}
+	})
+
+	t.Run("cancels context when lease is stolen", func(t *testing.T) {
+		db := testdb.Open(t)
+		if err := Enqueue(db, "long", "e2", "t2", NextRevision(), nil); err != nil {
+			t.Fatal(err)
+		}
+		q := New(db)
+		q.leaseDuration = 200 * time.Millisecond
+		q.heartbeatInterval = 30 * time.Millisecond
+		hijackedLease := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Microsecond)
+		q.RegisterLongRunning("long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
+			if err := db.Model(&database.Job{}).Where("id = ?", job.ID).Update("lease_until", hijackedLease).Error; err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+				t.Error("heartbeat did not cancel context after lease loss")
+				return nil
+			}
+		})
+		worked, err := q.RunOne(context.Background())
+		if !worked || !errors.Is(err, ErrLeaseLost) {
+			t.Fatalf("worked=%v err=%v, want ErrLeaseLost", worked, err)
+		}
+		var job database.Job
+		if err := db.First(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+		if job.State != "running" || job.LeaseUntil == nil || !job.LeaseUntil.UTC().Equal(hijackedLease) {
+			t.Fatalf("hijacker lease overwritten: state=%s lease=%v want=%s", job.State, job.LeaseUntil, hijackedLease)
+		}
+	})
+}
+
+func TestCheckpointAdvancesLeaseAtomicallyAndDetectsLoss(t *testing.T) {
+	db := testdb.Open(t)
+	if err := Enqueue(db, "bulk", "e1", "t1", NextRevision(), nil); err != nil {
+		t.Fatal(err)
+	}
+	q := New(db)
+	job, err := q.claim()
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstLease := *job.LeaseUntil
+
+	// Rolled-back checkpoint must leave DB lease and result unchanged.
+	sentinel := errors.New("abort")
+	_ = db.Transaction(func(tx *gorm.DB) error {
+		if _, ok, err := Checkpoint(tx, job, map[string]int{"afterId": 5}, time.Minute); err != nil || !ok {
+			t.Fatalf("checkpoint inside tx: ok=%v err=%v", ok, err)
+		}
+		return sentinel
+	})
+	var stored database.Job
+	db.First(&stored, "id = ?", job.ID)
+	if stored.Result != "" || !stored.LeaseUntil.UTC().Equal(firstLease) {
+		t.Fatalf("rollback leaked checkpoint: result=%q lease=%v", stored.Result, stored.LeaseUntil)
+	}
+
+	// Committed checkpoint advances lease and saves result.
+	var nextLease time.Time
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		var ok bool
+		var err error
+		nextLease, ok, err = Checkpoint(tx, job, map[string]int{"afterId": 10}, time.Minute)
+		if err != nil || !ok {
+			t.Fatalf("commit checkpoint: ok=%v err=%v", ok, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Stale lease is rejected.
+	if _, ok, err := Checkpoint(db, job, map[string]int{"afterId": 20}, time.Minute); err != nil || ok {
+		t.Fatalf("stale lease accepted: ok=%v err=%v", ok, err)
+	}
+	job.LeaseUntil = &nextLease
+	if _, ok, err := Checkpoint(db, job, map[string]int{"afterId": 20}, time.Minute); err != nil || !ok {
+		t.Fatalf("fresh lease rejected: ok=%v err=%v", ok, err)
 	}
 }

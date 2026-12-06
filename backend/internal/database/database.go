@@ -27,7 +27,7 @@ func Init(driver string, databaseURL string) (*gorm.DB, error) {
 				// pgx gives each connection a shallow copy of the connector config.
 				params := make(map[string]string, len(cfg.RuntimeParams)+1)
 				maps.Copy(params, cfg.RuntimeParams)
-				params["gowave.cache_origin"] = cacheOrigin
+				params["application_name"] = "gw-pool:" + cacheOrigin
 				cfg.RuntimeParams = params
 				return nil
 			}),
@@ -84,6 +84,26 @@ func PostgresCacheOrigin(db *gorm.DB) string {
 		return ""
 	}
 	return pool.cacheOrigin
+}
+
+// SetDirectURL configures the direct PostgreSQL DSN used for session-scoped
+// connections (cache LISTEN and leader advisory locks) when DATABASE_URL routes
+// through a transaction pooler such as PgBouncer.
+func SetDirectURL(db *gorm.DB, directURL string) {
+	pool, _ := db.ConnPool.(*commitPool)
+	if pool == nil {
+		return
+	}
+	pool.directURL = strings.TrimSpace(directURL)
+}
+
+// PostgresDirectURL returns the session-connection DSN override, if configured.
+func PostgresDirectURL(db *gorm.DB) string {
+	pool, _ := db.ConnPool.(*commitPool)
+	if pool == nil {
+		return ""
+	}
+	return pool.directURL
 }
 
 // DefaultMaxConnections is the PostgreSQL pool size unless DB_MAX_CONNECTIONS

@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
@@ -11,6 +12,7 @@ import (
 	"gowave/internal/tokens"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,4 +166,109 @@ func TestAuthCachesReadsAndInvalidatesCommittedChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(apiToken, http.StatusUnauthorized)
+}
+
+func TestAuthReturns503OnDatabaseErrorNot401(t *testing.T) {
+	db := testdb.Open(t)
+	const secret = "private-test-secret-at-least-32-characters"
+	admin := database.Admin{UUID: "err-admin", Username: "err-admin", Role: "ADMIN"}
+	api := database.ApiToken{UUID: "err-token", Name: "err-token", Scopes: database.StringArray{"users:read"}, ExpireAt: time.Now().Add(time.Hour)}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&api).Error; err != nil {
+		t.Fatal(err)
+	}
+	adminToken, err := auth.GenerateToken(admin.UUID, admin.Username, "ADMIN", secret, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiToken, err := auth.GenerateToken(api.UUID, "", "API", secret, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := middleware.NewAuthenticator(secret, db).Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	// 1. Cancelled/timed-out request context must yield 503, not 401.
+	for _, token := range []string{adminToken, apiToken} {
+		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		req := httptest.NewRequest(http.MethodGet, "/api/users", nil).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, req)
+		cancel()
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("deadline exceeded returned %d, want %d", w.Code, http.StatusServiceUnavailable)
+		}
+	}
+
+	// 2. Closed DB pool (transient backend outage) must yield 503, not 401.
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sqlDB.Close()
+	for _, token := range []string{adminToken, apiToken} {
+		req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, req)
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("closed db returned %d, want %d", w.Code, http.StatusServiceUnavailable)
+		}
+	}
+}
+
+func TestAuthDoesNotReturnFalse401OnConcurrentInvalidations(t *testing.T) {
+	db := testdb.Open(t)
+	const secret = "private-test-secret-at-least-32-characters"
+	admin := database.Admin{UUID: "race-admin", Username: "race-admin", Role: "ADMIN"}
+	api := database.ApiToken{UUID: "race-token", Name: "race-token", Scopes: database.StringArray{"users:read"}, ExpireAt: time.Now().Add(time.Hour)}
+	if err := db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&api).Error; err != nil {
+		t.Fatal(err)
+	}
+	authenticator := middleware.NewAuthenticator(secret, db)
+	var reads atomic.Int64
+	if err := db.Callback().Query().After("gorm:query").Register("test:bump_auth_generation", func(tx *gorm.DB) {
+		if tx.Statement.Table == "admin" || tx.Statement.Table == "api_tokens" {
+			reads.Add(1)
+			authenticator.Invalidate()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := authenticator.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	adminToken, _ := auth.GenerateToken(admin.UUID, admin.Username, "ADMIN", secret, 1)
+	apiToken, _ := auth.GenerateToken(api.UUID, "", "API", secret, 1)
+
+	for _, token := range []string{adminToken, apiToken} {
+		before := reads.Load()
+		req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, req)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("concurrent invalidations returned %d, want 204", w.Code)
+		}
+		if reads.Load()-before != 2 {
+			t.Fatalf("expected 2 reads during concurrent invalidations, got %d", reads.Load()-before)
+		}
+	}
+	// Because generation changed on both attempts, nothing was stored in cache,
+	// so the next call hits the database again rather than serving stale state.
+	before := reads.Load()
+	req := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+	req.Header.Set("Authorization", "Bearer "+apiToken)
+	w := httptest.NewRecorder()
+	endpoint.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent || reads.Load() == before {
+		t.Fatalf("expected uncached re-read, code=%d delta=%d", w.Code, reads.Load()-before)
+	}
 }

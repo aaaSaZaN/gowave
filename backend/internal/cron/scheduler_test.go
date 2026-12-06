@@ -1,8 +1,10 @@
 package cron
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -284,5 +286,104 @@ func TestThresholdNotificationsContinuePastFirstBatch(t *testing.T) {
 	}
 	if crossed != int64(len(users)) {
 		t.Fatalf("updated %d users, want %d", crossed, len(users))
+	}
+}
+
+func TestBatchedResetResumesAfterPartialFailureWithoutDoubleReset(t *testing.T) {
+	db := testDB(t)
+	total := 600
+	if db.Dialector.Name() == "postgres" {
+		total = 5200 // Cross the 5000-row PostgreSQL batch boundary.
+	}
+	future := time.Now().UTC().Add(365 * 24 * time.Hour)
+	list := make([]database.User, total)
+	for i := range total {
+		name := fmt.Sprintf("daily_%05d", i+1)
+		list[i] = database.User{
+			Username:             name,
+			ShortUUID:            name,
+			Status:               "ACTIVE",
+			TrafficLimitStrategy: "DAY",
+			ExpireAt:             future,
+			VlessUUID:            uuid.NewString(),
+		}
+	}
+	if err := db.CreateInBatches(list, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	traffic := make([]database.UserTraffic, total)
+	for i := range total {
+		traffic[i] = database.UserTraffic{ID: list[i].ID, UsedTrafficBytes: 500, LifetimeUsedTrafficBytes: 500}
+	}
+	if err := db.CreateInBatches(traffic, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(db)
+	day1 := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	if err := s.Tick(day1); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail the second batch of day 2's reset so batch 1 commits and cursor stays on day 1.
+	var userUpdates atomic.Int32
+	var failSecond atomic.Bool
+	failSecond.Store(true)
+	cbName := "test:fail_second_reset_batch"
+	if err := db.Callback().Update().Before("gorm:update").Register(cbName, func(tx *gorm.DB) {
+		if failSecond.Load() && tx.Statement.Table == "users" {
+			if userUpdates.Add(1) == 2 {
+				_ = tx.AddError(errors.New("simulated mid-reset failure"))
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(cbName) })
+
+	day2 := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	if err := s.Tick(day2); err == nil {
+		t.Fatal("expected mid-reset error on first attempt")
+	}
+
+	// Cursor must not have advanced yet.
+	var cursor database.ScheduledExecution
+	if err := db.First(&cursor, "id = ?", "cursor/reset/DAY").Error; err != nil {
+		t.Fatal(err)
+	}
+	wantInstant := time.Date(2026, 4, 2, 0, 5, 0, 0, time.UTC)
+	if !cursor.ExecutedAt.UTC().Before(wantInstant) {
+		t.Fatalf("cursor advanced despite failure: %s", cursor.ExecutedAt)
+	}
+
+	// Batch 1 user already reset -> simulate fresh traffic before retry.
+	firstID := list[0].ID
+	lastID := list[total-1].ID
+	if used(t, db, firstID) != 0 {
+		t.Fatalf("first batch user was not committed: used=%d", used(t, db, firstID))
+	}
+	if used(t, db, lastID) != 500 {
+		t.Fatalf("second batch user should still be unreset: used=%d", used(t, db, lastID))
+	}
+	if err := db.Model(&database.UserTraffic{}).Where("id = ?", firstID).Update("used_traffic_bytes", 77).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Resume without error: batch 1 traffic (77) MUST be preserved, batch 2 reset to 0.
+	failSecond.Store(false)
+	if err := s.Tick(day2.Add(time.Minute)); err != nil {
+		t.Fatalf("resume tick failed: %v", err)
+	}
+	if got := used(t, db, firstID); got != 77 {
+		t.Fatalf("batch 1 user was double-reset: used=%d want 77", got)
+	}
+	if got := used(t, db, lastID); got != 0 {
+		t.Fatalf("batch 2 user was not reset on resume: used=%d want 0", got)
+	}
+	if err := db.First(&cursor, "id = ?", "cursor/reset/DAY").Error; err != nil {
+		t.Fatal(err)
+	}
+	if !cursor.ExecutedAt.UTC().Equal(wantInstant) {
+		t.Fatalf("cursor=%s want %s", cursor.ExecutedAt, wantInstant)
 	}
 }
