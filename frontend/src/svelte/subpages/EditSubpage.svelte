@@ -17,12 +17,15 @@
     import { subpageConfigsQuery, subpageQuery } from '../subscriptions/queries'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
+    import CopyableField from '../ui/CopyableField.svelte'
     import CopyEntityAction from '../ui/CopyEntityAction.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
     import { type ImportMode, mergePageConfig, type PageConfig, readPageConfig } from './config'
     import PageConfigFields from './PageConfigFields.svelte'
+
+    const RESTART_COMMAND = 'docker compose restart'
 
     let { entry }: { entry: GetSubpageConfigCommand.Response['response'] } = $props()
     let t = $derived(locale.t)
@@ -42,6 +45,7 @@
     let importing = $state<PageConfig>()
     let fileInput: HTMLInputElement
     let catalog = $state(false)
+    let savedModal = $state(false)
     let importingFile = $state(false)
     let copied = $state(false)
     let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -56,11 +60,7 @@
             queryClient.setQueryData(subpageQuery(updated.uuid).queryKey, updated)
             void queryClient.invalidateQueries({ queryKey: subpageConfigsQuery.queryKey })
             saved = JSON.stringify(draft, null, 2)
-            notifications.show({
-                title: t('common.message.success'),
-                message: t('subpage-config-visual-editor.widget.configuration-saved-successfully'),
-                color: 'teal'
-            })
+            savedModal = true
         }
     }))
 
@@ -249,6 +249,29 @@
     {/if}
 </div>
 
+{#if savedModal}
+    <Overlay
+        title={t('subpage-config-visual-editor.widget.configuration-saved-successfully')}
+        icon="TbCheck"
+        tone="teal"
+        width={520}
+        fullscreenOnMobile={false}
+        close={() => (savedModal = false)}
+    >
+        <div class="saved-notice">
+            <p class="saved-lead">
+                {t('subpage-config-visual-editor.subpage-config-saved-line-1')}
+            </p>
+            <p>{t('subpage-config-visual-editor.subpage-config-saved-line-2')}</p>
+            <CopyableField
+                value={RESTART_COMMAND}
+                leftIcon="TbTerminal2"
+                ariaLabel={t('subpage-config-visual-editor.subpage-config-saved-line-2')}
+            />
+        </div>
+    </Overlay>
+{/if}
+
 {#if importing}
     <Overlay
         title={t('subpage-config-editor-page.component.import-config')}
@@ -336,5 +359,16 @@
     textarea {
         font-family: monospace;
         width: 100%;
+    }
+    .saved-notice {
+        display: grid;
+        gap: var(--mantine-spacing-xs);
+    }
+    .saved-notice p {
+        margin: 0;
+    }
+    .saved-lead {
+        font-weight: 700;
+        color: var(--mantine-color-bright);
     }
 </style>
