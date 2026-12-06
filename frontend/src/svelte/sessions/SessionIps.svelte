@@ -12,14 +12,12 @@
 
     let {
         actions,
-        compact = false,
         ips,
         now,
         search = '',
         copy
     }: {
         actions?: Snippet<[SessionIp]> | undefined
-        compact?: boolean | undefined
         ips: SessionIp[]
         now?: number | undefined
         search?: string | undefined
@@ -56,137 +54,95 @@
     }
 </script>
 
-<ul class:compact>
-    {#each visible.slice(0, limit) as session}
+<ul class="ips">
+    {#each visible.slice(0, limit) as session, index (`${session.ip}-${index}`)}
         {@const lastSeen = new Date(session.lastSeen)}
         {@const activity = now === undefined ? undefined : sessionActivity(lastSeen, now)}
         {@const meta = activityMeta(activity)}
         <li class:matching={search && session.ip.includes(search)}>
-            {#if compact}
-                <ActionIcon
-                    icon="TbExternalLink"
-                    label={`IP Info: ${session.ip}`}
-                    href={`https://ipinfo.io/${encodeURIComponent(session.ip)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    tone="cyan"
-                    size={36}
-                    iconSize={18}
-                />
-                <div class="ip-copy-wrap">
-                    <CopyableField
-                        variant="unstyled"
-                        value={session.ip}
-                        ariaLabel={session.ip}
-                        oncopy={(ok) => {
-                            if (ok) copy?.(session.ip)
-                        }}
-                    >
-                        {#snippet left()}
-                            <Tooltip multiline placement="top">
-                                {#snippet tip()}
-                                    <div class="seen-tip">
-                                        <strong
-                                            >{formatRelativeDateUtil(
-                                                lastSeen,
-                                                t,
-                                                locale.language
-                                            )}</strong
-                                        >
-                                        <span class="seen-tip-date"
-                                            >{formatTimeUtil({
-                                                time: lastSeen,
-                                                template: 'TIME_FIRST_DATETIME',
-                                                language: locale.language
-                                            })}</span
-                                        >
-                                    </div>
-                                {/snippet}
-                                <span
-                                    class="seen-clock"
-                                    style:color={meta.color}
-                                    role="img"
-                                    aria-label={date.format(lastSeen)}
-                                >
-                                    <Icon name={meta.icon} size={16} />
-                                </span>
-                            </Tooltip>
-                        {/snippet}
-                    </CopyableField>
-                </div>
-            {:else}
-                <button
-                    type="button"
-                    title={t('common.action.copy')}
-                    onclick={() => copy?.(session.ip)}
+            <ActionIcon
+                icon="TbExternalLink"
+                label={`IP Info: ${session.ip}`}
+                href={`https://ipinfo.io/${encodeURIComponent(session.ip)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                tone="cyan"
+                size={36}
+                iconSize={18}
+            />
+            <div class="ip-copy-wrap">
+                <CopyableField
+                    size="sm"
+                    value={session.ip}
+                    ariaLabel={session.ip}
+                    oncopy={(ok) => {
+                        if (ok) copy?.(session.ip)
+                    }}
                 >
-                    {session.ip}
-                </button>
-                <time
-                    datetime={lastSeen.toISOString()}
-                    title="Last seen"
-                    class:recent={activity === 'recent'}
-                    class:idle={activity === 'idle'}
-                    class:stale={activity === 'stale'}
-                >
-                    <span aria-hidden="true">◷</span> {date.format(lastSeen)}
-                </time>
-                <a
-                    href={`https://ipinfo.io/${encodeURIComponent(session.ip)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    >IP info</a
-                >
-            {/if}
+                    {#snippet left()}
+                        <Tooltip multiline placement="top">
+                            {#snippet tip()}
+                                <div class="seen-tip">
+                                    <strong
+                                        >{formatRelativeDateUtil(
+                                            lastSeen,
+                                            t,
+                                            locale.language
+                                        )}</strong
+                                    >
+                                    <span class="seen-tip-date"
+                                        >{formatTimeUtil({
+                                            time: lastSeen,
+                                            template: 'TIME_FIRST_DATETIME',
+                                            language: locale.language
+                                        })}</span
+                                    >
+                                </div>
+                            {/snippet}
+                            <button
+                                type="button"
+                                class="mantine-UnstyledButton-root seen-clock"
+                                style:color={meta.color}
+                                aria-label={date.format(lastSeen)}
+                            >
+                                <Icon name={meta.icon} size={16} />
+                            </button>
+                        </Tooltip>
+                    {/snippet}
+                </CopyableField>
+            </div>
             {@render actions?.(session)}
         </li>
     {/each}
 </ul>
 {#if visible.length > limit}
-    <Button onclick={() => (limit += 20)}>Show more</Button>
+    <div class="load-more">
+        <Button variant="default" onclick={() => (limit += 20)}>
+            {t('common.action.load-more')}
+        </Button>
+    </div>
 {/if}
 
 <style>
-    ul {
+    .ips {
+        display: grid;
+        gap: 0;
         list-style: none;
-        margin: 0 0 0.5rem;
-        padding: 0;
-    }
-    li {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0.5rem;
-        padding: 0.25rem;
-        border-block-start: 1px solid var(--gw-border);
-        font-size: 0.9rem;
-    }
-    time {
-        margin-inline-end: auto;
-    }
-    time.recent span {
-        color: #20a880;
-    }
-    time.idle span {
-        color: #b78221;
-    }
-    time.stale span {
-        color: #df6473;
-    }
-    li button {
-        min-height: 1.75rem;
-        padding-block: 0.2rem;
-        overflow-wrap: anywhere;
-    }
-    .compact {
         margin: 0;
+        padding: 0;
+        min-width: 0;
     }
-    .compact li {
+    .ips li {
+        display: flex;
         align-items: center;
         flex-wrap: nowrap;
         gap: var(--mantine-spacing-xs);
         padding: 4px 0;
-        border: 0;
+        min-width: 0;
+        border-radius: var(--mantine-radius-md);
+        transition:
+            background-color 140ms ease-out,
+            box-shadow 140ms ease-out;
     }
     .ip-copy-wrap {
         flex: 1;
@@ -195,6 +151,9 @@
     .seen-clock {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
+        padding: 4px;
+        border-radius: var(--mantine-radius-sm);
         cursor: help;
     }
     .seen-tip {
@@ -211,12 +170,19 @@
         color: var(--mantine-color-dimmed);
         font-family: var(--mantine-font-family-monospace);
     }
-    .matching {
-        outline: 1px solid var(--gw-accent);
+    .ips .matching {
+        padding-inline: 6px;
+        background: linear-gradient(
+            90deg,
+            color-mix(in srgb, var(--mantine-color-teal-5) 16%, transparent) 0%,
+            color-mix(in srgb, var(--mantine-color-teal-5) 4%, transparent) 60%,
+            transparent 100%
+        );
+        box-shadow: inset 2px 0 0 0 var(--mantine-color-teal-5);
     }
-    .compact .matching {
-        outline-offset: -1px;
-        border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-cyan-light);
+    .load-more {
+        display: flex;
+        justify-content: center;
+        padding-block-start: var(--mantine-spacing-xs);
     }
 </style>

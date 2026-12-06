@@ -49,7 +49,7 @@
             {ips.length.toLocaleString(locale.language)}
         </span>
     </div>
-    <SessionIps {ips} {search} {copy} {now} compact />
+    <SessionIps {ips} {search} {copy} {now} />
 </section>
 
 <style>
@@ -70,7 +70,9 @@
             var(--mantine-color-body);
         box-shadow:
             1px 0 0 0 var(--mantine-color-body),
-            -1px 0 0 0 var(--mantine-color-body);
+            -1px 0 0 0 var(--mantine-color-body),
+            0 1px 0 0 rgba(var(--gw-fg-rgb), 0.06);
+        margin-block-end: 4px;
     }
     h3 {
         min-width: 0;
