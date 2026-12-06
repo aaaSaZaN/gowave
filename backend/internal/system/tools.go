@@ -47,6 +47,7 @@ func (t *Tools) authenticate(next http.Handler) http.Handler {
 				http.Error(w, "one-time token already consumed", 401)
 				return
 			}
+			auth.PruneExpiredChallenges(t.db)
 			id := uuid.NewString()
 			expires := time.Now().UTC().Add(2 * time.Hour)
 			if err := t.db.Create(&database.AuthChallenge{ID: id, Purpose: "backend-tools", AdminUUID: claims.Subject, ExpiresAt: expires}).Error; err != nil {
@@ -76,12 +77,18 @@ func (t *Tools) authenticate(next http.Handler) http.Handler {
 			http.Error(w, "invalid administrator", 401)
 			return
 		}
+		origin := r.Header.Get("Origin")
+		allowedOrigin := origin == "https://"+r.Host || origin == "http://"+r.Host
 		if r.Method != "GET" && r.Method != "HEAD" {
-			origin := r.Header.Get("Origin")
-			if origin != "https://"+r.Host && origin != "http://"+r.Host {
+			if !allowedOrigin {
 				http.Error(w, "invalid origin", 403)
 				return
 			}
+		} else if origin != "" && !allowedOrigin {
+			// Reject cross-origin credentialed GET/HEAD (e.g. from a sibling subdomain
+			// where SameSite=Strict still sends the rw-tools cookie).
+			http.Error(w, "invalid origin", 403)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -118,7 +125,7 @@ th{color:var(--muted);font-weight:500}code{font-size:12px}
 details summary{cursor:pointer;color:var(--bad)}pre{white-space:pre-wrap;max-width:60ch;margin:4px 0}
 button{font:inherit;padding:2px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);cursor:pointer}
 </style></head><body>
-<h1>Worker queues</h1><p>Eight database-backed workers; per-node work is serialized. Failed jobs stay here until retried or cancelled.</p>
+<h1>Worker queues</h1><p>Database-backed workers; per-node work is serialized. Failed jobs stay here until retried or cancelled.</p>
 <nav>{{range .States}}<a href="?state={{.Name}}" class="{{if .Active}}on{{end}}">{{.Name}} ({{.Count}})</a>{{end}}</nav>
 <div class="wrap"><table><thead><tr><th>Kind</th><th>Entity</th><th>Node</th><th>State</th><th>Attempts</th><th>Next attempt</th><th>Updated</th><th>Error</th><th></th></tr></thead><tbody>
 {{range .Jobs}}<tr><td><code>{{.Kind}}</code></td><td><code>{{.EntityID}}</code></td><td><code>{{.Target}}</code></td><td class="{{.State}}">{{.State}}</td><td>{{.Attempts}}</td><td>{{time .AvailableAt}}</td><td>{{time .UpdatedAt}}</td>

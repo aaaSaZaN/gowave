@@ -405,11 +405,12 @@ func installBinary(src, exe string) error {
 		return err
 	}
 	_ = os.Remove(exe + ".bak")
-	if err := os.Rename(exe, exe+".bak"); err != nil {
+	// Hard-link the existing binary to .bak so exe remains present until the
+	// single atomic rename replaces it (no missing-binary window in 1770 dirs).
+	if err := os.Link(exe, exe+".bak"); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp.Name(), exe); err != nil {
-		_ = os.Rename(exe+".bak", exe)
 		return err
 	}
 	return nil

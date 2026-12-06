@@ -75,38 +75,78 @@ func FixPermissions(databaseURL string) error {
 			}
 			seen[file] = true
 
-			fi, err := os.Lstat(file)
-			if err != nil || fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
-
-			_ = os.Chown(file, uid, gid)
-			_ = os.Chmod(file, 0o660)
+			_ = fixRegularFilePermissions(file, uid, gid)
 		}
 	}
 
 	// Ensure the database directory has group gowave and group write/execute
 	// permissions if it is a dedicated install directory (like /opt/gowave).
-	if dir != "/" && dir != "/tmp" && dir != "/root" && !strings.HasPrefix(dir, "/home") {
+	if !isForbiddenPermissionDir(dir) {
 		_ = fixDirectoryPermissions(dir, gid)
 	}
 
 	return nil
 }
 
+// isForbiddenPermissionDir mirrors serviceunit/install.sh so broad system or
+// user directories are never chowned/chmodded to group gowave.
+func isForbiddenPermissionDir(dir string) bool {
+	check := func(p string) bool {
+		clean := strings.TrimRight(filepath.Clean(p), "/")
+		switch clean {
+		case "", "/bin", "/sbin", "/usr", "/usr/bin", "/usr/sbin",
+			"/usr/local", "/usr/local/bin", "/etc", "/var", "/var/lib",
+			"/tmp", "/opt", "/srv", "/home", "/root":
+			return true
+		}
+		return strings.HasPrefix(clean, "/home/") || strings.HasPrefix(clean, "/root/")
+	}
+	if check(dir) {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && check(resolved) {
+		return true
+	}
+	return false
+}
+
+// fixRegularFilePermissions opens the target with O_NOFOLLOW and applies
+// fchown/fchmod on the file descriptor to avoid symlink TOCTOU races in
+// group-writable (1770) install directories.
+func fixRegularFilePermissions(path string, uid, gid int) error {
+	f, err := os.OpenFile(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return err
+	}
+	if err := f.Chown(uid, gid); err != nil {
+		return err
+	}
+	return f.Chmod(0o660)
+}
+
 func fixDirectoryPermissions(dir string, gid int) error {
-	fi, err := os.Stat(dir)
+	f, err := os.OpenFile(dir, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if stat, ok := fi.Sys().(*syscall.Stat_t); ok && fi.IsDir() {
 		if stat.Gid != uint32(gid) {
-			if err := os.Chown(dir, int(stat.Uid), gid); err != nil {
+			if err := f.Chown(int(stat.Uid), gid); err != nil {
 				return err
 			}
 		}
 		// Preserve the sticky bit protecting root-owned code in the shared directory.
-		return os.Chmod(dir, fi.Mode()|0o070)
+		return f.Chmod(fi.Mode() | 0o070)
 	}
 	return nil
 }

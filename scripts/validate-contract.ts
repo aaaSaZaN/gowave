@@ -44,7 +44,12 @@ for (const result of results) {
         failures++
         continue
     }
-    if (!command || typeof command !== 'object' || !('ResponseSchema' in command)) continue
+    if (!command || typeof command !== 'object') {
+        console.log(`UNKNOWN ${label}: command not found in @remnawave/backend-contract`)
+        failures++
+        continue
+    }
+    if (!('ResponseSchema' in command)) continue
     const schema = responseSchemas[result.name] ?? (command.ResponseSchema as ZodType | undefined)
     if (!schema) continue
     const parsed = schema.safeParse(result.body)

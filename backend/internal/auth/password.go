@@ -13,6 +13,12 @@ import (
 	"golang.org/x/crypto/scrypt"
 )
 
+// dummyScryptHash is a fixed well-formed scrypt hash used to equalize login
+// timing when a submitted username does not exist.
+const dummyScryptHash = "00000000000000000000000000000000:" +
+	"0000000000000000000000000000000000000000000000000000000000000000" +
+	"0000000000000000000000000000000000000000000000000000000000000000"
+
 func HashPassword(password, appSecret string) (string, error) {
 	mac := hmac.New(sha256.New, []byte(appSecret))
 	mac.Write([]byte(password))

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -53,13 +54,33 @@ func formatTemplateResponse(t *database.SubscriptionTemplate) map[string]interfa
 	}
 }
 
+func isUniqueConstraintError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	var pgErr interface{ SQLState() string }
+	if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "duplicate key value violates unique constraint")
+}
+
 func (h *Handler) GetAllTemplates(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	var templates []database.SubscriptionTemplate
-	h.db.Order("view_position asc, created_at asc").Find(&templates)
-	if len(templates) < 5 {
+	if err := h.db.Order("view_position asc, created_at asc").Find(&templates).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A168", "Get all subscription templates error")
+		return
+	}
+	if len(templates) == 0 {
 		database.SeedDefaults(h.db)
-		h.db.Order("view_position asc, created_at asc").Find(&templates)
+		if err := h.db.Order("view_position asc, created_at asc").Find(&templates).Error; err != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, "A168", "Get all subscription templates error")
+			return
+		}
 	}
 
 	res := make([]map[string]interface{}, 0, len(templates))
@@ -67,42 +88,36 @@ func (h *Handler) GetAllTemplates(w http.ResponseWriter, r *http.Request) {
 		res = append(res, formatTemplateResponse(&t))
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"total":     len(res),
-			"templates": res,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"total":     len(res),
+		"templates": res,
 	})
 }
 
 func (h *Handler) GetTemplateByUuid(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	uuidParam := chi.URLParam(r, "uuid")
 
 	var t database.SubscriptionTemplate
-	if err := h.db.Where("uuid = ?", uuidParam).First(&t).Error; err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"message": "Template not found",
-		})
+	err := h.db.Where("uuid = ?", uuidParam).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A170", "Subscription template not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A169", "Get subscription template by UUID error")
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": formatTemplateResponse(&t),
-	})
+	httpx.Response(w, formatTemplateResponse(&t))
 }
 
 func (h *Handler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Name         string `json:"name"`
 		TemplateType string `json:"templateType"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
@@ -143,20 +158,20 @@ func (h *Handler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.Create(&t).Error; err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to create template"})
+		if isUniqueConstraintError(err) {
+			httpx.Error(w, r, http.StatusBadRequest, "A176", "Template name already exists for this type")
+			return
+		}
+		httpx.Error(w, r, http.StatusInternalServerError, "A179", "Create subscription template error")
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	httpx.JSON(w, http.StatusCreated, map[string]interface{}{
 		"response": formatTemplateResponse(&t),
 	})
 }
 
 func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		UUID                string          `json:"uuid"`
 		Name                *string         `json:"name"`
@@ -164,19 +179,24 @@ func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 		EncodedTemplateYaml *string         `json:"encodedTemplateYaml"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
 	var t database.SubscriptionTemplate
-	if err := h.db.Where("uuid = ?", body.UUID).First(&t).Error; err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Template not found"})
+	err := h.db.Where("uuid = ?", body.UUID).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A170", "Subscription template not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A171", "Update subscription template error")
 		return
 	}
 
-	updates := make(map[string]interface{})
+	updates := map[string]interface{}{
+		"updated_at": time.Now().UTC(),
+	}
 	if body.Name != nil {
 		updates["name"] = strings.TrimSpace(*body.Name)
 	}
@@ -194,30 +214,53 @@ func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 
 	result := h.db.Model(&t).Updates(updates)
 	if result.Error != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to update template"})
+		if isUniqueConstraintError(result.Error) {
+			httpx.Error(w, r, http.StatusBadRequest, "A176", "Template name already exists for this type")
+			return
+		}
+		httpx.Error(w, r, http.StatusInternalServerError, "A171", "Update subscription template error")
 		return
 	}
 	if result.RowsAffected == 0 {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Template not found"})
+		httpx.Error(w, r, http.StatusNotFound, "A170", "Subscription template not found")
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": formatTemplateResponse(&t),
-	})
+	httpx.Response(w, formatTemplateResponse(&t))
 }
 
 func (h *Handler) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	uuidParam := chi.URLParam(r, "uuid")
-	h.db.Where("uuid = ?", uuidParam).Delete(&database.SubscriptionTemplate{})
+	err := h.db.Transaction(func(tx *gorm.DB) error {
+		// Clear referencing hosts and squad-template links explicitly so deletion
+		// works even on schemas created without ON DELETE SET NULL on the FK.
+		if err := tx.Model(&database.Host{}).Where("xray_json_template_uuid = ?", uuidParam).Update("xray_json_template_uuid", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("template_uuid = ?", uuidParam).Delete(&database.ExternalSquadTemplate{}).Error; err != nil {
+			return err
+		}
+		result := tx.Where("uuid = ?", uuidParam).Delete(&database.SubscriptionTemplate{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A170", "Subscription template not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A177", "Delete subscription template error")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) ReorderTemplates(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Items []struct {
 			UUID         string `json:"uuid"`
@@ -225,34 +268,44 @@ func (h *Handler) ReorderTemplates(w http.ResponseWriter, r *http.Request) {
 		} `json:"items"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
-	for _, item := range body.Items {
-		h.db.Model(&database.SubscriptionTemplate{}).Where("uuid = ?", item.UUID).Update("view_position", item.ViewPosition)
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		for _, item := range body.Items {
+			if err := tx.Model(&database.SubscriptionTemplate{}).Where("uuid = ?", item.UUID).Update("view_position", item.ViewPosition).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A171", "Update subscription template error")
+		return
 	}
 
 	var templates []database.SubscriptionTemplate
-	h.db.Order("view_position asc, created_at asc").Find(&templates)
+	if err := h.db.Order("view_position asc, created_at asc").Find(&templates).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A168", "Get all subscription templates error")
+		return
+	}
 	res := make([]map[string]interface{}, 0, len(templates))
 	for _, t := range templates {
 		res = append(res, formatTemplateResponse(&t))
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"total":     len(res),
-			"templates": res,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"total":     len(res),
+		"templates": res,
 	})
 }
 
 func (h *Handler) GetTemplateTags(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	var templates []database.SubscriptionTemplate
-	h.db.Find(&templates)
+	if err := h.db.Find(&templates).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A168", "Get all subscription templates error")
+		return
+	}
 
 	tagMap := make(map[string]bool)
 	for _, t := range templates {
@@ -266,33 +319,38 @@ func (h *Handler) GetTemplateTags(w http.ResponseWriter, r *http.Request) {
 		tagList = append(tagList, tag)
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"tags": tagList,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"tags": tagList,
 	})
 }
 
 func (h *Handler) SetTemplateTags(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		UUID string   `json:"uuid"`
 		Tags []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
+		return
+	}
+	tags := body.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+
+	result := h.db.Model(&database.SubscriptionTemplate{}).Where("uuid = ?", body.UUID).Update("tags", database.StringArray(tags))
+	if result.Error != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A171", "Update subscription template error")
+		return
+	}
+	if result.RowsAffected == 0 {
+		httpx.Error(w, r, http.StatusNotFound, "A170", "Subscription template not found")
 		return
 	}
 
-	h.db.Model(&database.SubscriptionTemplate{}).Where("uuid = ?", body.UUID).Update("tags", database.StringArray(body.Tags))
-
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"uuid": body.UUID,
-			"tags": body.Tags,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"uuid": body.UUID,
+		"tags": tags,
 	})
 }
 
@@ -317,12 +375,17 @@ func formatSubpageConfigResponse(c *database.SubscriptionPageConfig) map[string]
 }
 
 func (h *Handler) GetAllConfigs(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	var configs []database.SubscriptionPageConfig
-	h.db.Order("view_position asc, created_at asc").Find(&configs)
+	if err := h.db.Order("view_position asc, created_at asc").Find(&configs).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A208", "Get all subscription page configs error")
+		return
+	}
 	if len(configs) == 0 {
 		database.SeedDefaults(h.db)
-		h.db.Order("view_position asc, created_at asc").Find(&configs)
+		if err := h.db.Order("view_position asc, created_at asc").Find(&configs).Error; err != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, "A208", "Get all subscription page configs error")
+			return
+		}
 	}
 
 	res := make([]map[string]interface{}, 0, len(configs))
@@ -330,39 +393,35 @@ func (h *Handler) GetAllConfigs(w http.ResponseWriter, r *http.Request) {
 		res = append(res, formatSubpageConfigResponse(&c))
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"total":   len(res),
-			"configs": res,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"total":   len(res),
+		"configs": res,
 	})
 }
 
 func (h *Handler) GetConfigByUuid(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	uuidParam := chi.URLParam(r, "uuid")
 
 	var c database.SubscriptionPageConfig
-	if err := h.db.Where("uuid = ?", uuidParam).First(&c).Error; err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Config not found"})
+	err := h.db.Where("uuid = ?", uuidParam).First(&c).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A206", "Subscription page config not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A207", "Get subscription page config by UUID error")
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": formatSubpageConfigResponse(&c),
-	})
+	httpx.Response(w, formatSubpageConfigResponse(&c))
 }
 
 func (h *Handler) CreateConfig(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
@@ -388,35 +447,38 @@ func (h *Handler) CreateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		return subpageChanged(tx, "CREATED", c.UUID)
 	}); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to create config"})
+		if isUniqueConstraintError(err) {
+			httpx.Error(w, r, http.StatusBadRequest, "A210", "Config name already exists")
+			return
+		}
+		httpx.Error(w, r, http.StatusInternalServerError, "A214", "Create subscription page config error")
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	httpx.JSON(w, http.StatusCreated, map[string]interface{}{
 		"response": formatSubpageConfigResponse(&c),
 	})
 }
 
 func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		UUID   string          `json:"uuid"`
 		Name   *string         `json:"name"`
 		Config json.RawMessage `json:"config"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
 	var c database.SubscriptionPageConfig
-	if err := h.db.Where("uuid = ?", body.UUID).First(&c).Error; err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Config not found"})
+	err := h.db.Where("uuid = ?", body.UUID).First(&c).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A206", "Subscription page config not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A211", "Update subscription page config error")
 		return
 	}
 
@@ -434,14 +496,15 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		return subpageChanged(tx, "UPDATED", c.UUID)
 	}); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to update config"})
+		if isUniqueConstraintError(err) {
+			httpx.Error(w, r, http.StatusBadRequest, "A210", "Config name already exists")
+			return
+		}
+		httpx.Error(w, r, http.StatusInternalServerError, "A211", "Update subscription page config error")
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": formatSubpageConfigResponse(&c),
-	})
+	httpx.Response(w, formatSubpageConfigResponse(&c))
 }
 
 // subpageChanged emits service.subpage_config_changed like upstream.
@@ -460,6 +523,11 @@ func (h *Handler) DeleteConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.db.Transaction(func(tx *gorm.DB) error {
+		// Unlink external squads explicitly so deletion succeeds even on schemas
+		// created before ON DELETE SET NULL was present on the FK constraint.
+		if err := tx.Model(&database.ExternalSquad{}).Where("subpage_config_uuid = ?", uuidParam).Update("subpage_config_uuid", nil).Error; err != nil {
+			return err
+		}
 		result := tx.Where("uuid = ?", uuidParam).Delete(&database.SubscriptionPageConfig{})
 		if result.Error != nil {
 			return result.Error
@@ -480,54 +548,93 @@ func (h *Handler) DeleteConfig(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) CloneConfig(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+func uniqueCloneName(tx *gorm.DB, base string) (string, error) {
+	var existing []string
+	prefix := base + " (Clone"
+	if err := tx.Model(&database.SubscriptionPageConfig{}).Where("name LIKE ?", prefix+"%").Pluck("name", &existing).Error; err != nil {
+		return "", err
+	}
+	taken := make(map[string]struct{}, len(existing))
+	for _, n := range existing {
+		taken[n] = struct{}{}
+	}
+	candidate := base + " (Clone)"
+	if _, used := taken[candidate]; !used {
+		return candidate, nil
+	}
+	for i := 2; ; i++ {
+		candidate = fmt.Sprintf("%s (Clone %d)", base, i)
+		if _, used := taken[candidate]; !used {
+			return candidate, nil
+		}
+	}
+}
 
+func (h *Handler) CloneConfig(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CloneFromUUID string `json:"cloneFromUuid"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
 	var orig database.SubscriptionPageConfig
-	if err := h.db.Where("uuid = ?", body.CloneFromUUID).First(&orig).Error; err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Original config not found"})
+	err := h.db.Where("uuid = ?", body.CloneFromUUID).First(&orig).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Error(w, r, http.StatusNotFound, "A206", "Subscription page config not found")
+		return
+	}
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A214", "Create subscription page config error")
 		return
 	}
 
-	var count int64
-	h.db.Model(&database.SubscriptionPageConfig{}).Count(&count)
-
-	now := time.Now().UTC()
-	clone := database.SubscriptionPageConfig{
-		UUID:         uuid.New().String(),
-		ViewPosition: int(count) + 1,
-		Name:         orig.Name + " (Clone)",
-		Tags:         orig.Tags,
-		Config:       orig.Config,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+	var clone database.SubscriptionPageConfig
+	for attempt := range 5 {
+		now := time.Now().UTC()
+		err = h.db.Transaction(func(tx *gorm.DB) error {
+			var count int64
+			if err := tx.Model(&database.SubscriptionPageConfig{}).Count(&count).Error; err != nil {
+				return err
+			}
+			name, err := uniqueCloneName(tx, orig.Name)
+			if err != nil {
+				return err
+			}
+			clone = database.SubscriptionPageConfig{
+				UUID:         uuid.New().String(),
+				ViewPosition: int(count) + 1,
+				Name:         name,
+				Tags:         orig.Tags,
+				Config:       orig.Config,
+				CreatedAt:    now,
+				UpdatedAt:    now,
+			}
+			if err := tx.Create(&clone).Error; err != nil {
+				return err
+			}
+			return subpageChanged(tx, "CREATED", clone.UUID)
+		})
+		if err == nil || !isUniqueConstraintError(err) || attempt == 4 {
+			break
+		}
 	}
-
-	if err := h.db.Create(&clone).Error; err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to clone config"})
+	if err != nil {
+		if isUniqueConstraintError(err) {
+			httpx.Error(w, r, http.StatusBadRequest, "A210", "Config name already exists")
+			return
+		}
+		httpx.Error(w, r, http.StatusInternalServerError, "A214", "Create subscription page config error")
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	httpx.JSON(w, http.StatusCreated, map[string]interface{}{
 		"response": formatSubpageConfigResponse(&clone),
 	})
 }
 
 func (h *Handler) ReorderConfigs(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		Items []struct {
 			UUID         string `json:"uuid"`
@@ -535,34 +642,44 @@ func (h *Handler) ReorderConfigs(w http.ResponseWriter, r *http.Request) {
 		} `json:"items"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
 		return
 	}
 
-	for _, item := range body.Items {
-		h.db.Model(&database.SubscriptionPageConfig{}).Where("uuid = ?", item.UUID).Update("view_position", item.ViewPosition)
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		for _, item := range body.Items {
+			if err := tx.Model(&database.SubscriptionPageConfig{}).Where("uuid = ?", item.UUID).Update("view_position", item.ViewPosition).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A211", "Update subscription page config error")
+		return
 	}
 
 	var configs []database.SubscriptionPageConfig
-	h.db.Order("view_position asc, created_at asc").Find(&configs)
+	if err := h.db.Order("view_position asc, created_at asc").Find(&configs).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A208", "Get all subscription page configs error")
+		return
+	}
 	res := make([]map[string]interface{}, 0, len(configs))
 	for _, c := range configs {
 		res = append(res, formatSubpageConfigResponse(&c))
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"total":   len(res),
-			"configs": res,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"total":   len(res),
+		"configs": res,
 	})
 }
 
 func (h *Handler) GetConfigTags(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	var configs []database.SubscriptionPageConfig
-	h.db.Find(&configs)
+	if err := h.db.Find(&configs).Error; err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A208", "Get all subscription page configs error")
+		return
+	}
 
 	tagMap := make(map[string]bool)
 	for _, c := range configs {
@@ -576,32 +693,37 @@ func (h *Handler) GetConfigTags(w http.ResponseWriter, r *http.Request) {
 		tagList = append(tagList, tag)
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"tags": tagList,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"tags": tagList,
 	})
 }
 
 func (h *Handler) SetConfigTags(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body struct {
 		UUID string   `json:"uuid"`
 		Tags []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Invalid body"})
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "Invalid request body")
+		return
+	}
+	tags := body.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+
+	result := h.db.Model(&database.SubscriptionPageConfig{}).Where("uuid = ?", body.UUID).Update("tags", database.StringArray(tags))
+	if result.Error != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "A211", "Update subscription page config error")
+		return
+	}
+	if result.RowsAffected == 0 {
+		httpx.Error(w, r, http.StatusNotFound, "A206", "Subscription page config not found")
 		return
 	}
 
-	h.db.Model(&database.SubscriptionPageConfig{}).Where("uuid = ?", body.UUID).Update("tags", database.StringArray(body.Tags))
-
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"uuid": body.UUID,
-			"tags": body.Tags,
-		},
+	httpx.Response(w, map[string]interface{}{
+		"uuid": body.UUID,
+		"tags": tags,
 	})
 }

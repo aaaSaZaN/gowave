@@ -3,9 +3,11 @@ package tokens
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"time"
 
+	"gowave/internal/auth"
 	"gowave/internal/contracts"
 	"gowave/internal/database"
 	"gowave/internal/httpx"
@@ -17,6 +19,9 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+// maxTokenExpiryDays caps token lifetime well below int64 time.Duration overflow (~106,751 days).
+const maxTokenExpiryDays = 36500
 
 type Handler struct {
 	db        *gorm.DB
@@ -108,8 +113,8 @@ func (h *Handler) CreateApiToken(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusBadRequest, "E000", "name must be 2-30 characters")
 		return
 	}
-	if body.ExpiresInDays == nil || *body.ExpiresInDays < 1 {
-		httpx.Error(w, r, http.StatusBadRequest, "E000", "expiresInDays must be at least 1")
+	if body.ExpiresInDays == nil || math.IsNaN(*body.ExpiresInDays) || math.IsInf(*body.ExpiresInDays, 0) || *body.ExpiresInDays < 1 || *body.ExpiresInDays > maxTokenExpiryDays {
+		httpx.Error(w, r, http.StatusBadRequest, "E000", "expiresInDays must be between 1 and 36500")
 		return
 	}
 	scopes := []string{"*"}
@@ -200,6 +205,7 @@ func (h *Handler) GetOtt(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]interface{}{"message": "Failed to create OTT"})
 		return
 	}
+	auth.PruneExpiredChallenges(h.db)
 	if err := h.db.Create(&database.AuthChallenge{ID: id, Purpose: "ott", AdminUUID: admin.UUID, ExpiresAt: now.Add(30 * time.Second)}).Error; err != nil {
 		http.Error(w, `{"message":"Failed to create OTT"}`, http.StatusInternalServerError)
 		return

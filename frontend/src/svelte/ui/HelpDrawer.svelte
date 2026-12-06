@@ -47,7 +47,16 @@
                 if (!response.ok) throw new Error(failure)
                 const markdown = await response.text()
                 if (!controller.signal.aborted) {
-                    content = DOMPurify.sanitize(marked.parse(markdown, { async: false }))
+                    const clean = DOMPurify.sanitize(marked.parse(markdown, { async: false }), {
+                        RETURN_DOM_FRAGMENT: true
+                    })
+                    for (const link of clean.querySelectorAll('a')) {
+                        link.setAttribute('rel', 'noopener noreferrer')
+                        link.setAttribute('target', '_blank')
+                    }
+                    const container = document.createElement('div')
+                    container.appendChild(clean)
+                    content = container.innerHTML
                 }
             } catch (reason) {
                 if (!controller.signal.aborted) {

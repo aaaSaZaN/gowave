@@ -677,6 +677,7 @@ func TestSubpageConfigsCreateCloneDeleteReorderAndTags(t *testing.T) {
 	wantActions := []string{
 		"CREATED:" + created.UUID,
 		"UPDATED:" + created.UUID,
+		"CREATED:" + cloned.UUID,
 		"DELETED:" + cloned.UUID,
 		"DELETED:" + created.UUID,
 	}
@@ -717,5 +718,125 @@ func TestSubpageConfigsErrorPaths(t *testing.T) {
 	}
 	if w := e.do(http.MethodPatch, "/api/subscription-templates/tags", "{bad"); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad template tags = %d, want 400", w.Code)
+	}
+}
+
+func TestSubtemplatesRegressionFixes(t *testing.T) {
+	e := newTestEnv(t)
+
+	// 1. DeleteConfig unlinks ExternalSquad instead of failing with 500 FK error.
+	w := e.do(http.MethodPost, "/api/subscription-page-configs", map[string]any{"name": "Linked"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create config = %d %s", w.Code, w.Body.String())
+	}
+	cfg := decodeEnvelope[subpageConfigDTO](t, w)
+	sqUUID := uuid.NewString()
+	if err := e.db.Create(&database.ExternalSquad{UUID: sqUUID, Name: "ext-linked", SubpageConfigUUID: &cfg.UUID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(http.MethodDelete, "/api/subscription-page-configs/"+cfg.UUID, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("delete linked config = %d %s, want 204", w.Code, w.Body.String())
+	}
+	var sq database.ExternalSquad
+	if err := e.db.First(&sq, "uuid = ?", sqUUID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if sq.SubpageConfigUUID != nil {
+		t.Fatalf("expected ExternalSquad.SubpageConfigUUID to be nil, got %q", *sq.SubpageConfigUUID)
+	}
+
+	// 2. DeleteTemplate unlinks Host and returns 404 for missing UUID.
+	w = e.do(http.MethodPost, "/api/subscription-templates", map[string]any{"name": "LinkedTpl", "templateType": "XRAY_JSON"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create tpl = %d %s", w.Code, w.Body.String())
+	}
+	tpl := decodeEnvelope[templateDTO](t, w)
+	hostUUID := uuid.NewString()
+	if err := e.db.Create(&database.Host{UUID: hostUUID, Remark: "h-linked", Address: "example.test", Port: 443, XrayJsonTemplateUUID: &tpl.UUID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(http.MethodDelete, "/api/subscription-templates/"+tpl.UUID, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("delete linked tpl = %d %s, want 204", w.Code, w.Body.String())
+	}
+	var host database.Host
+	if err := e.db.First(&host, "uuid = ?", hostUUID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if host.XrayJsonTemplateUUID != nil {
+		t.Fatalf("expected Host.XrayJsonTemplateUUID to be nil, got %q", *host.XrayJsonTemplateUUID)
+	}
+	var tplCount int64
+	e.db.Model(&database.SubscriptionTemplate{}).Where("uuid = ?", tpl.UUID).Count(&tplCount)
+	if tplCount != 0 {
+		t.Fatalf("template still present after 204 delete")
+	}
+	w = e.do(http.MethodDelete, "/api/subscription-templates/"+uuid.NewString(), nil)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"A170"`) || !strings.Contains(w.Body.String(), `"errorCode"`) {
+		t.Fatalf("delete missing tpl = %d %s, want 404 A170 httpx envelope", w.Code, w.Body.String())
+	}
+
+	// 3. Repeated CloneConfig generates unique names and emits CREATED webhook.
+	w = e.do(http.MethodPost, "/api/subscription-page-configs", map[string]any{"name": "Base"})
+	base := decodeEnvelope[subpageConfigDTO](t, w)
+	c1 := decodeEnvelope[subpageConfigDTO](t, e.do(http.MethodPost, "/api/subscription-page-configs/actions/clone", map[string]any{"cloneFromUuid": base.UUID}))
+	w2 := e.do(http.MethodPost, "/api/subscription-page-configs/actions/clone", map[string]any{"cloneFromUuid": base.UUID})
+	if w2.Code != http.StatusCreated {
+		t.Fatalf("second clone = %d %s, want 201", w2.Code, w2.Body.String())
+	}
+	c2 := decodeEnvelope[subpageConfigDTO](t, w2)
+	if c1.Name != "Base (Clone)" || c2.Name != "Base (Clone 2)" {
+		t.Fatalf("clone names = %q, %q", c1.Name, c2.Name)
+	}
+
+	// 4. SetConfigTags / SetTemplateTags return 404 for unknown UUID and [] for null/omitted tags.
+	if w := e.do(http.MethodPatch, "/api/subscription-page-configs/tags", map[string]any{"uuid": uuid.NewString(), "tags": []string{"A"}}); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"A206"`) {
+		t.Fatalf("set config tags missing = %d %s, want 404 A206", w.Code, w.Body.String())
+	}
+	if w := e.do(http.MethodPatch, "/api/subscription-templates/tags", map[string]any{"uuid": uuid.NewString(), "tags": []string{"A"}}); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"A170"`) {
+		t.Fatalf("set template tags missing = %d %s, want 404 A170", w.Code, w.Body.String())
+	}
+	w = e.do(http.MethodPatch, "/api/subscription-page-configs/tags", map[string]any{"uuid": base.UUID})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"tags":[]`) {
+		t.Fatalf("null config tags = %d %s, want 200 with []", w.Code, w.Body.String())
+	}
+
+	// 5. Duplicate name returns 400 with upstream errorCode (A210 / A176), not 500.
+	w = e.do(http.MethodPost, "/api/subscription-page-configs", map[string]any{"name": "Base"})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"A210"`) {
+		t.Fatalf("duplicate create config = %d %s, want 400 A210", w.Code, w.Body.String())
+	}
+	w = e.do(http.MethodPatch, "/api/subscription-page-configs", map[string]any{"uuid": c1.UUID, "name": "Base"})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"A210"`) {
+		t.Fatalf("duplicate update config = %d %s, want 400 A210", w.Code, w.Body.String())
+	}
+	e.do(http.MethodPost, "/api/subscription-templates", map[string]any{"name": "DupTpl", "templateType": "MIHOMO"})
+	w = e.do(http.MethodPost, "/api/subscription-templates", map[string]any{"name": "DupTpl", "templateType": "MIHOMO"})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"A176"`) {
+		t.Fatalf("duplicate create tpl = %d %s, want 400 A176", w.Code, w.Body.String())
+	}
+
+	// 6. Deleting one of the 5 defaults must not silently re-seed on GetAllTemplates.
+	e.db.Where("name = ?", "DupTpl").Delete(&database.SubscriptionTemplate{})
+	all := decodeEnvelope[struct {
+		Total     int           `json:"total"`
+		Templates []templateDTO `json:"templates"`
+	}](t, e.do(http.MethodGet, "/api/subscription-templates", nil))
+	if all.Total != 5 {
+		t.Fatalf("expected 5 defaults, got %d", all.Total)
+	}
+	if w := e.do(http.MethodDelete, "/api/subscription-templates/"+all.Templates[0].UUID, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("delete default tpl = %d", w.Code)
+	}
+	after := decodeEnvelope[struct {
+		Total int `json:"total"`
+	}](t, e.do(http.MethodGet, "/api/subscription-templates", nil))
+	if after.Total != 4 {
+		t.Fatalf("deleted default template was re-seeded: got %d, want 4", after.Total)
+	}
+
+	// 7. Null tags on template also returns [] instead of null.
+	w = e.do(http.MethodPatch, "/api/subscription-templates/tags", map[string]any{"uuid": all.Templates[1].UUID})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"tags":[]`) {
+		t.Fatalf("null template tags = %d %s, want 200 with []", w.Code, w.Body.String())
 	}
 }

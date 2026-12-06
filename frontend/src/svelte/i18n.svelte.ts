@@ -27,6 +27,10 @@ void i18n
     .then(() => {
         ready = true
     })
+    .catch((error) => {
+        console.error('Failed to initialize i18n:', error)
+        ready = true
+    })
 
 export const locale = {
     get ready() {

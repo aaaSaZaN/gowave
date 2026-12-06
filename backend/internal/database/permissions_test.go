@@ -80,3 +80,41 @@ func TestFixPermissionsDisabled(t *testing.T) {
 		t.Fatalf("FixPermissions with env = %v", err)
 	}
 }
+
+func TestIsForbiddenPermissionDir(t *testing.T) {
+	for _, dir := range []string{"/", "/tmp", "/opt", "/var", "/var/lib", "/etc", "/usr", "/usr/local", "/root", "/root/sub", "/home", "/home/alice"} {
+		if !isForbiddenPermissionDir(dir) {
+			t.Errorf("expected %q to be forbidden", dir)
+		}
+	}
+	for _, dir := range []string{"/opt/gowave", "/var/lib/gowave", "/srv/gowave"} {
+		if isForbiddenPermissionDir(dir) {
+			t.Errorf("expected dedicated dir %q to be allowed", dir)
+		}
+	}
+}
+
+func TestFixRegularFilePermissionsRejectsSymlink(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix file descriptors required")
+	}
+	tmp := t.TempDir()
+	target := filepath.Join(tmp, "secret.txt")
+	if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmp, "gowave.db")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixRegularFilePermissions(link, os.Getuid(), os.Getgid()); err == nil {
+		t.Fatal("expected symlink open with O_NOFOLLOW to fail")
+	}
+	fi, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("symlink target mode changed to %o, want 0600", fi.Mode().Perm())
+	}
+}

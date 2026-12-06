@@ -95,6 +95,7 @@ func (h *PasskeyHandler) loadUser(id string) (*passkeyUser, error) {
 }
 
 func (h *PasskeyHandler) storeSession(session *webauthn.SessionData, purpose, adminUUID string) error {
+	PruneExpiredChallenges(h.db)
 	data, err := json.Marshal(session)
 	if err != nil {
 		return err

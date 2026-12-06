@@ -9,12 +9,15 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/hkdf"
 	"gorm.io/gorm"
+	"gowave/internal/auth"
 	"gowave/internal/database"
 	"gowave/internal/middleware"
 	"io"
 	"net/http"
 	"time"
 )
+
+var errVaultRateLimit = errors.New("vault unlock rate limit reached")
 
 func vaultServer(secret string) (oprf.Server, error) {
 	seed := make([]byte, 32)
@@ -45,10 +48,11 @@ func (h *Handler) EvaluateVault(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid blinded element", 400)
 		return
 	}
+	auth.PruneExpiredChallenges(h.db)
 	now := time.Now().UTC()
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "vault/"+claims.UUID).Error; err != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext(?))", "vault/"+claims.UUID).Error; err != nil {
 				return err
 			}
 		}
@@ -57,12 +61,16 @@ func (h *Handler) EvaluateVault(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if count >= 10 {
-			return errors.New("vault unlock rate limit reached")
+			return errVaultRateLimit
 		}
 		return tx.Create(&database.AuthChallenge{ID: uuid.NewString(), Purpose: "vault-attempt", AdminUUID: claims.UUID, ExpiresAt: now.Add(15 * time.Minute)}).Error
 	})
-	if err != nil {
+	if errors.Is(err, errVaultRateLimit) {
 		http.Error(w, "vault unlock rate limit reached", 429)
+		return
+	}
+	if err != nil {
+		http.Error(w, "vault unavailable", 503)
 		return
 	}
 	element := oprf.SuiteRistretto255.Group().NewElement()

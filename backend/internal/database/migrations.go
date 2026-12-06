@@ -32,7 +32,7 @@ func applyMigrations(db *gorm.DB) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	return db.Transaction(func(tx *gorm.DB) error {
 		if dialect == "postgres" {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(747339274)").Error; err != nil {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(747339274, hashtext(current_schema()))").Error; err != nil {
 				return err
 			}
 		}

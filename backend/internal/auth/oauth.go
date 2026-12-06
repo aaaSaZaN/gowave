@@ -133,6 +133,7 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		options = append(options, oauth2.S256ChallengeOption(session.Verifier))
 	}
 	data, _ := json.Marshal(session)
+	PruneExpiredChallenges(h.db)
 	if err := h.db.Create(&database.AuthChallenge{ID: state, Purpose: "oauth/" + body.Provider, Data: string(data), ExpiresAt: time.Now().UTC().Add(5 * time.Minute)}).Error; err != nil {
 		http.Error(w, "OAuth state unavailable", 503)
 		return
@@ -252,12 +253,13 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		err = verified.Claims(&claims)
 		identity = claims.Email
 		customClaim = claims.Access
-		if claims.Verified != nil && !*claims.Verified {
-			err = errors.New("email not verified")
-		}
 		if body.Provider == "telegram" {
 			identity = claims.ID
 			customClaim = false
+		} else if claims.Verified == nil || !*claims.Verified {
+			if !customClaim || (claims.Verified != nil && !*claims.Verified) {
+				err = errors.New("email not verified")
+			}
 		}
 	}
 	allowed := customClaim
@@ -266,7 +268,11 @@ func (h *OAuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		list = config.AllowedIDs
 	}
 	for _, item := range list {
-		if item == identity {
+		if body.Provider == "telegram" {
+			if item == identity {
+				allowed = true
+			}
+		} else if strings.EqualFold(strings.TrimSpace(item), strings.TrimSpace(identity)) {
 			allowed = true
 		}
 	}

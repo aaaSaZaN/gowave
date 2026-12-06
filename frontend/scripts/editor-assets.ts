@@ -43,8 +43,9 @@ const FILES: Record<string, { sha256: string; url?: string }> = {
 // Text assets keep their originals for clients without gzip. The WebAssembly
 // runtime is only stored compressed; the server decompresses it when needed.
 const COMPRESSIBLE = new Set(['.css', '.js', '.json', '.svg', '.wasm'])
-const COMPRESSED_ONLY = new Set(['.wasm'])
+const COMPRESSED_ONLY_FILES = new Set(['main.wasm'])
 const MIN_SIZE = 1024
+const FETCH_TIMEOUT_MS = 60_000
 
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
@@ -56,7 +57,7 @@ async function fetchAsset(name: string, url = `${BASE_URL}/${name}`) {
     for (let attempt = 1; ; attempt++) {
         let failure: Error | undefined
         try {
-            const response = await fetch(url)
+            const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
             if (response.ok) {
                 return Buffer.from(await response.arrayBuffer())
             }
@@ -127,7 +128,7 @@ function compress(dir: string) {
         fs.utimesSync(`${file}.gz`, stat.atime, stat.mtime)
         saved += data.length - gz.length
 
-        if (COMPRESSED_ONLY.has(ext)) {
+        if (COMPRESSED_ONLY_FILES.has(path.basename(file))) {
             fs.rmSync(file)
             console.log(`${path.relative(dir, file)}: ${data.length} -> ${gz.length} bytes`)
         }

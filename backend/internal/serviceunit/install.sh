@@ -30,8 +30,10 @@ mkdir -p "$install_dir"
 install_dir=$(cd "$install_dir" && pwd -P)
 check_dir "$install_dir"
 if [ -n "${3:-}" ] && [ "$3" != "$install_dir/gowave-server" ]; then
-    install -m 0755 "$3" "$install_dir/gowave-server.new"
-    mv -f "$install_dir/gowave-server.new" "$install_dir/gowave-server"
+    tmp_bin=$(mktemp "$install_dir/.gowave-server.XXXXXX")
+    cp -- "$3" "$tmp_bin"
+    chmod 0755 "$tmp_bin"
+    mv -f "$tmp_bin" "$install_dir/gowave-server"
 fi
 if ! getent group gowave >/dev/null; then
     groupadd --system gowave

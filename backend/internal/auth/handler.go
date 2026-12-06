@@ -312,6 +312,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	var admin database.Admin
 	if err := h.db.Where("username = ? AND role = ?", req.Username, "ADMIN").First(&admin).Error; err != nil {
+		// Equalize timing against scrypt verification for existing usernames.
+		_ = VerifyPassword(req.Password, dummyScryptHash, h.appSecret)
 		fail("Admin is not found in database.")
 		return
 	}

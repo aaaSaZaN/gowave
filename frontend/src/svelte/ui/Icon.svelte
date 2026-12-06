@@ -37,6 +37,8 @@
         <svg width={dimensions} height={dimensions} class={className} aria-hidden="true"></svg>
     {:then ready}
         {@render glyph(ready)}
+    {:catch}
+        <svg width={dimensions} height={dimensions} class={className} aria-hidden="true"></svg>
     {/await}
 {:else}
     {@render glyph(icon)}
