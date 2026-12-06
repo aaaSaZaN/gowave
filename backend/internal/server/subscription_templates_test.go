@@ -101,8 +101,10 @@ func TestSubpageConfigFlowWithScopedAPIToken(t *testing.T) {
 	e := newProbeEnv(t)
 	if e.db.Dialector.Name() == "postgres" {
 		// Match an upstream PostgreSQL database where config is jsonb.
-		if err := e.db.Exec(`ALTER TABLE subscription_page_config ALTER COLUMN config
-			TYPE jsonb USING config::jsonb`).Error; err != nil {
+		if err := e.db.Exec(`ALTER TABLE subscription_page_config
+			ALTER COLUMN config DROP DEFAULT,
+			ALTER COLUMN config TYPE jsonb USING config::jsonb,
+			ALTER COLUMN config SET DEFAULT '{}'::jsonb`).Error; err != nil {
 			t.Fatal(err)
 		}
 		sqlDB, err := e.db.DB()
