@@ -145,12 +145,15 @@ func Checkpoint(tx *gorm.DB, job *database.Job, result interface{}, extend time.
 		return time.Time{}, false, err
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	if !job.LeaseUntil.After(now) {
+		return time.Time{}, false, nil
+	}
 	nextLease := now.Add(extend)
 	if !nextLease.After(*job.LeaseUntil) {
 		nextLease = job.LeaseUntil.Add(time.Microsecond)
 	}
 	res := tx.Model(&database.Job{}).
-		Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, *job.LeaseUntil).
+		Where("id = ? AND state = 'running' AND lease_until = ? AND lease_until > ?", job.ID, *job.LeaseUntil, now).
 		Updates(map[string]interface{}{
 			"result":      string(data),
 			"lease_until": nextLease,
@@ -338,15 +341,25 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 		err = fmt.Errorf("unsupported job kind %s", job.Kind)
 	} else {
 		func() {
+			var stopHeartbeat func()
+			var leaseLost atomic.Bool
 			defer func() {
 				if value := recover(); value != nil {
 					err = fmt.Errorf("worker panic: %v", value)
 				}
+				if stopHeartbeat != nil {
+					stopHeartbeat()
+					leaseMu.Lock()
+					updated := currentLease
+					leaseMu.Unlock()
+					job.LeaseUntil = &updated
+					if leaseLost.Load() {
+						err = ErrLeaseLost
+					}
+				}
 			}()
 			workCtx, cancel := context.WithTimeout(ctx, spec.timeout)
 			defer cancel()
-			var stopHeartbeat func()
-			var leaseLost atomic.Bool
 			if spec.heartbeat {
 				hbInterval := q.heartbeatInterval
 				if hbInterval <= 0 {
@@ -362,39 +375,63 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 					defer close(hbDone)
 					ticker := time.NewTicker(hbInterval)
 					defer ticker.Stop()
+					expected := currentLease
+					deadline := time.NewTimer(time.Until(expected))
+					defer deadline.Stop()
+					failLease := func() {
+						leaseLost.Store(true)
+						logx.Warnf("jobs", "Job %s %s (%s) lost lease during execution; cancelling", job.Kind, shortID(job.ID), job.Target)
+						cancel()
+					}
 					for {
 						select {
 						case <-hbStop:
 							return
 						case <-workCtx.Done():
 							return
+						case <-deadline.C:
+							failLease()
+							return
 						case <-ticker.C:
-							leaseMu.Lock()
-							expected := currentLease
-							leaseMu.Unlock()
 							now := time.Now().UTC().Truncate(time.Microsecond)
+							if !expected.After(now) {
+								failLease()
+								return
+							}
 							nextLease := now.Add(leaseDur)
 							if !nextLease.After(expected) {
 								nextLease = expected.Add(time.Microsecond)
 							}
-							res := q.db.WithContext(workCtx).Model(&database.Job{}).
-								Where("id = ? AND state = 'running' AND lease_until = ?", job.ID, expected).
+							renewCtx, renewCancel := context.WithDeadline(workCtx, expected)
+							res := q.db.WithContext(renewCtx).Model(&database.Job{}).
+								Where("id = ? AND state = 'running' AND lease_until = ? AND lease_until > ?", job.ID, expected, now).
 								Updates(map[string]interface{}{"lease_until": nextLease, "updated_at": now})
+							renewCancel()
 							if res.Error != nil {
+								if !expected.After(time.Now().UTC()) {
+									failLease()
+									return
+								}
 								if workCtx.Err() == nil {
 									logx.Warnf("jobs", "Job %s %s lease renewal error: %v", job.Kind, shortID(job.ID), res.Error)
 								}
 								continue
 							}
 							if res.RowsAffected == 0 {
-								leaseLost.Store(true)
-								logx.Warnf("jobs", "Job %s %s (%s) lost lease during execution; cancelling", job.Kind, shortID(job.ID), job.Target)
-								cancel()
+								failLease()
 								return
 							}
+							expected = nextLease
 							leaseMu.Lock()
 							currentLease = nextLease
 							leaseMu.Unlock()
+							if !deadline.Stop() {
+								select {
+								case <-deadline.C:
+								default:
+								}
+							}
+							deadline.Reset(time.Until(expected))
 						}
 					}
 				}()
@@ -404,16 +441,6 @@ func (q *Queue) runOne(ctx context.Context) (bool, error, error) {
 				}
 			}
 			err = spec.fn(workCtx, job)
-			if stopHeartbeat != nil {
-				stopHeartbeat()
-				leaseMu.Lock()
-				updated := currentLease
-				leaseMu.Unlock()
-				job.LeaseUntil = &updated
-				if leaseLost.Load() {
-					err = ErrLeaseLost
-				}
-			}
 		}()
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)

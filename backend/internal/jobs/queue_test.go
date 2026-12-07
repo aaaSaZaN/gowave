@@ -356,4 +356,71 @@ func TestCheckpointAdvancesLeaseAtomicallyAndDetectsLoss(t *testing.T) {
 	if _, ok, err := Checkpoint(db, job, map[string]int{"afterId": 20}, time.Minute); err != nil || !ok {
 		t.Fatalf("fresh lease rejected: ok=%v err=%v", ok, err)
 	}
+
+	// Expired lease must not be renewed even when its timestamp still matches the DB row.
+	expired := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
+	if err := db.Model(&database.Job{}).Where("id = ?", job.ID).Update("lease_until", expired).Error; err != nil {
+		t.Fatal(err)
+	}
+	job.LeaseUntil = &expired
+	if _, ok, err := Checkpoint(db, job, map[string]int{"afterId": 30}, time.Minute); err != nil || ok {
+		t.Fatalf("expired lease accepted: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestLongRunningJobHeartbeatPanicFinalizesWithRenewedLease(t *testing.T) {
+	db := testdb.Open(t)
+	if err := Enqueue(db, "panic-long", "e1", "t-panic", NextRevision(), nil); err != nil {
+		t.Fatal(err)
+	}
+	q := New(db)
+	q.leaseDuration = 200 * time.Millisecond
+	q.heartbeatInterval = 30 * time.Millisecond
+	q.RegisterLongRunning("panic-long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
+		initial := *job.LeaseUntil
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			var cur database.Job
+			if err := db.First(&cur, "id = ?", job.ID).Error; err == nil && cur.LeaseUntil != nil && cur.LeaseUntil.After(initial) {
+				panic("boom after renewal")
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatal("heartbeat never renewed lease before panic")
+		return nil
+	})
+	worked, err := q.RunOne(context.Background())
+	if !worked || err == nil {
+		t.Fatalf("worked=%v err=%v, want panic error", worked, err)
+	}
+	var job database.Job
+	if err := db.First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.State != "pending" || job.LeaseUntil != nil {
+		t.Fatalf("panicking job left stuck: state=%s lease=%v last_error=%q", job.State, job.LeaseUntil, job.LastError)
+	}
+}
+
+func TestLongRunningJobHeartbeatCancelsAtLeaseDeadline(t *testing.T) {
+	db := testdb.Open(t)
+	if err := Enqueue(db, "deadline-long", "e1", "t-deadline", NextRevision(), nil); err != nil {
+		t.Fatal(err)
+	}
+	q := New(db)
+	q.leaseDuration = 80 * time.Millisecond
+	q.heartbeatInterval = 5 * time.Second // misses the initial deadline
+	q.RegisterLongRunning("deadline-long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+			t.Error("context was not cancelled at lease expiry")
+			return nil
+		}
+	})
+	worked, err := q.RunOne(context.Background())
+	if !worked || !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("worked=%v err=%v, want ErrLeaseLost", worked, err)
+	}
 }

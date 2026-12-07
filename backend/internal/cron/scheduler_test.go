@@ -387,3 +387,35 @@ func TestBatchedResetResumesAfterPartialFailureWithoutDoubleReset(t *testing.T) 
 		t.Fatalf("cursor=%s want %s", cursor.ExecutedAt, wantInstant)
 	}
 }
+
+func TestThresholdNotificationsRunBeforeScheduledReset(t *testing.T) {
+	db := testDB(t)
+	notifier, err := notify.New(&config.Config{Notifications: config.NotificationsConfig{WebhookEnabled: true, WebhookURLs: []string{"https://h.example.com"}, WebhookSecretHeader: strings.Repeat("s", 32)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notify.SetDefault(notifier)
+	t.Cleanup(func() { notify.SetDefault(nil) })
+
+	s := New(db)
+	s.SetConfig(&config.Config{Notifications: config.NotificationsConfig{BandwidthUsageThresholds: []int{80}}})
+	beforeReset := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	if err := s.Tick(beforeReset); err != nil {
+		t.Fatal(err)
+	}
+	id := addUser(t, db, "day_threshold", "ACTIVE", "DAY", beforeReset.Add(48*time.Hour), 100, 85)
+	atReset := time.Date(2026, 3, 4, 0, 5, 0, 0, time.UTC)
+	if err := s.Tick(atReset); err != nil {
+		t.Fatal(err)
+	}
+	if got := used(t, db, id); got != 0 {
+		t.Fatalf("traffic was not reset at 00:05: %d", got)
+	}
+	var events int64
+	if err := db.Model(&database.Job{}).Where("kind = ? AND entity_id = ?", "webhook", "user.bandwidth_usage_threshold_reached").Count(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 {
+		t.Fatalf("threshold events = %d, want 1 before daily reset", events)
+	}
+}

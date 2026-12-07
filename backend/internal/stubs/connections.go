@@ -62,7 +62,8 @@ func (s *StubHandler) RegisterConnectionJobs(queue *jobs.Queue) {
 }
 
 func (s *StubHandler) ConnectionsByUser(w http.ResponseWriter, r *http.Request) {
-	s.enqueueConnections(w, r, connectionsByUser, chi.URLParam(r, "userId"), connectionsByUser)
+	id := chi.URLParam(r, "userId")
+	s.enqueueConnections(w, r, connectionsByUser, id, connectionsByUser+":"+id)
 }
 
 func (s *StubHandler) ConnectionsByNode(w http.ResponseWriter, r *http.Request) {
@@ -200,8 +201,13 @@ func (s *StubHandler) runConnectionsByNode(ctx context.Context, job *database.Jo
 		return err
 	}
 	var raw []nodes.NodeUserSession
-	if client := s.getNodeClient(); !notFound && client != nil {
-		raw, err = client.GetUsersIPListContext(ctx, &node)
+	if !notFound {
+		client := s.getNodeClient()
+		if client == nil {
+			err = errors.New("node client unavailable")
+		} else {
+			raw, err = client.GetUsersIPListContext(ctx, &node)
+		}
 	}
 	users := make([]nodeConnectionUser, 0, len(raw))
 	for _, user := range raw {
@@ -211,5 +217,5 @@ func (s *StubHandler) runConnectionsByNode(ctx context.Context, job *database.Jo
 	if encodeErr != nil {
 		return encodeErr
 	}
-	return jobs.SaveResult(s.db.WithContext(ctx), job, connectionJobResult{IsFailed: notFound, Result: data})
+	return jobs.SaveResult(s.db.WithContext(ctx), job, connectionJobResult{IsFailed: err != nil, Result: data})
 }

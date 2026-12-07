@@ -183,6 +183,7 @@ func Run() {
 	cfg := config.Load()
 	if customDB != "" {
 		cfg.DatabaseURL = customDB
+		cfg.DatabaseDirectURL = ""
 		if !strings.HasPrefix(customDB, "postgres://") && !strings.HasPrefix(customDB, "postgresql://") {
 			cfg.DBDriver = "sqlite"
 		}

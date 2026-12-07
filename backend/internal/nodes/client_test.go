@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -8,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -159,5 +161,35 @@ func TestStartXrayUsesCompressedDedicatedClientAndLegacyFallback(t *testing.T) {
 	}
 	if len(encodings) != 2 || encodings[0] != "zstd" || encodings[1] != "" {
 		t.Fatalf("unexpected request encodings: %v", encodings)
+	}
+}
+
+type cancelOnReadBody struct {
+	cancel context.CancelFunc
+}
+
+func (b cancelOnReadBody) Read([]byte) (int, error) {
+	b.cancel()
+	return 0, context.Canceled
+}
+
+func (cancelOnReadBody) Close() error { return nil }
+
+func TestStartXrayReturnsErrorWhenContextCanceledDuringBodyRead(t *testing.T) {
+	client, err := NewNodeClient(nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client.startHTTPClient.Transport = nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       cancelOnReadBody{cancel: cancel},
+		}, nil
+	})
+	ok, err := client.startXray(ctx, &database.Node{Address: "example.com"}, map[string]interface{}{})
+	if ok || !errors.Is(err, context.Canceled) {
+		t.Fatalf("startXray = (%v, %v), want (false, context.Canceled)", ok, err)
 	}
 }

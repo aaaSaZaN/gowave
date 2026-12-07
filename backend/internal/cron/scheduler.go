@@ -140,6 +140,12 @@ func (s *Scheduler) tasks() []calendarTask {
 		frequent := strings.HasPrefix(name, "notify/") || name == "service/clean-jobs"
 		tasks = append(tasks, calendarTask{name: name, latest: latest, step: step, fn: fn, maxCatchUp: maxCatchUp, frequent: frequent})
 	}
+	if len(s.cfg.Notifications.BandwidthUsageThresholds) > 0 {
+		// Check bandwidth thresholds before calendar resets clear user traffic.
+		add("notify/threshold", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(5 * time.Minute) }, 1, s.thresholdNotifications)
+		tasks[len(tasks)-1].runOnFirst = true
+		tasks[len(tasks)-1].batched = true
+	}
 	add("reset/DAY", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 5) }, 1, s.resetStrategy("DAY"))
 	tasks[len(tasks)-1].batched = true
 	add("reset/MONTH_ROLLING", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return daily(0, 10) }, 31, s.resetStrategy("MONTH_ROLLING"))
@@ -159,11 +165,6 @@ func (s *Scheduler) tasks() []calendarTask {
 	}
 	if s.cfg.Notifications.NotConnectedAfterHours != nil {
 		add("notify/not-connected", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(10 * time.Minute) }, 144, s.notConnectedNotifications)
-	}
-	if len(s.cfg.Notifications.BandwidthUsageThresholds) > 0 {
-		add("notify/threshold", func() (func(time.Time) time.Time, func(time.Time) time.Time) { return every(5 * time.Minute) }, 1, s.thresholdNotifications)
-		tasks[len(tasks)-1].runOnFirst = true
-		tasks[len(tasks)-1].batched = true
 	}
 	return tasks
 }
@@ -274,21 +275,29 @@ func (s *Scheduler) runBatchedCalendarTask(task calendarTask, id string, instant
 		ctx = context.Background()
 	}
 	if s.db.Dialector.Name() == "postgres" {
-		if sqlDB, err := s.db.DB(); err == nil && sqlDB.Stats().MaxOpenConnections != 1 {
-			conn, err := sqlDB.Conn(ctx)
-			if err != nil {
-				return err
-			}
+		// Session-scoped advisory locks must use a dedicated session rather than
+		// the request pool so PgBouncer transaction pooling cannot split lock/unlock.
+		lockCtx, cancelLock := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := database.OpenPostgresSession(lockCtx, s.db)
+		cancelLock()
+		if err != nil {
+			return err
+		}
+		if conn != nil {
 			var acquired bool
-			if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtext(current_schema()), hashtext($1))`, id).Scan(&acquired); err != nil {
-				_ = conn.Close()
+			if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext(current_schema()), hashtext($1))`, id).Scan(&acquired); err != nil {
+				closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = conn.Close(closeCtx)
+				cancelClose()
 				return err
 			}
 			defer func() {
 				unlockCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock(hashtext(current_schema()), hashtext($1))`, id)
+				if acquired {
+					_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock(hashtext(current_schema()), hashtext($1))`, id)
+				}
+				_ = conn.Close(unlockCtx)
 				cancel()
-				_ = conn.Close()
 			}()
 			if !acquired {
 				return nil

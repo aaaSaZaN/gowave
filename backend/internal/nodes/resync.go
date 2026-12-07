@@ -164,24 +164,30 @@ func (s *Service) ApplyUserBatchJob(ctx context.Context, job *database.Job) erro
 		}
 		revoked = append(revoked, BulkUserRef{UserID: id, HashUUID: hash})
 	}
-	tags, err := s.GetNodeActiveInboundTags(ctx, &node)
-	if err != nil {
-		return err
-	}
-	add, remove, err := s.resyncPayloads(active, tags)
-	if err != nil {
-		return err
-	}
-	for i, entry := range remove.Users {
-		if hash := previous[entry.UserID]; hash != "" {
-			remove.Users[i].HashUUID = hash
+	var add AddUsersRequestPayload
+	var remove RemoveUsersRequestPayload
+	var err error
+	if len(active) > 0 {
+		var tags []string
+		tags, err = s.GetNodeActiveInboundTags(ctx, &node)
+		if err != nil {
+			return err
 		}
-	}
-	// Legacy add-user drops old connections before replacing credentials or
-	// memberships. The bulk protocol uses remove-users followed by add-users.
-	for _, user := range add.Users {
-		if hash := previous[user.UserData.UserID]; hash != "" {
-			revoked = append(revoked, BulkUserRef{UserID: user.UserData.UserID, HashUUID: hash})
+		add, remove, err = s.resyncPayloads(active, tags)
+		if err != nil {
+			return err
+		}
+		for i, entry := range remove.Users {
+			if hash := previous[entry.UserID]; hash != "" {
+				remove.Users[i].HashUUID = hash
+			}
+		}
+		// Legacy add-user drops old connections before replacing credentials or
+		// memberships. The bulk protocol uses remove-users followed by add-users.
+		for _, user := range add.Users {
+			if hash := previous[user.UserData.UserID]; hash != "" {
+				revoked = append(revoked, BulkUserRef{UserID: user.UserData.UserID, HashUUID: hash})
+			}
 		}
 	}
 	remove.Users = append(revoked, remove.Users...)

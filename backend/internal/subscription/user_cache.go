@@ -235,9 +235,10 @@ func (c *UserLRUCache) setEntry(shortUUID string, data *CachedUserData, tok User
 		// so either we observe the recorded seq here or invalidateUsers acquires
 		// s.mu after us and evicts the item we just inserted.
 		c.evictMu.Lock()
+		staleGen := tok.purgeGen != c.generation.Load()
 		seq, dirty := c.invalidated[data.User.ID]
 		c.evictMu.Unlock()
-		if dirty && seq > tok.evictSeq {
+		if staleGen || (dirty && seq > tok.evictSeq) {
 			return false
 		}
 	}

@@ -447,9 +447,10 @@ func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
 	defer connA.Close(context.Background())
 	readyA := make(chan struct{}, 1)
 	doneA := make(chan struct{})
+	errA := make(chan error, 1)
 	go func() {
 		defer close(doneA)
-		_ = listenReplicaCaches(ctx, connA, database.PostgresCacheOrigin(dbA), func(change replicaCacheChange) {
+		errA <- listenReplicaCaches(ctx, connA, database.PostgresCacheOrigin(dbA), func(change replicaCacheChange) {
 			if change.Scope == "all" {
 				select {
 				case readyA <- struct{}{}:
@@ -459,7 +460,13 @@ func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
 		})
 	}()
 	defer func() { cancel(); <-doneA }()
-	<-readyA
+	select {
+	case <-readyA:
+	case <-doneA:
+		t.Fatalf("role A listener exited before ready: %v", <-errA)
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for role A listener readiness: %v", ctx.Err())
+	}
 
 	// Plain non-replica session under role B (like pg_dump/exporter) must NOT trigger HasPostgresReplica.
 	exporter, err := pgx.Connect(ctx, dsnFor(roleB))
@@ -484,9 +491,10 @@ func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
 	eventsB := make(chan replicaCacheChange, 8)
 	doneB := make(chan struct{})
 	ctxB, cancelB := context.WithCancel(ctx)
+	errB := make(chan error, 1)
 	go func() {
 		defer close(doneB)
-		_ = listenReplicaCaches(ctxB, connB, database.PostgresCacheOrigin(dbB), func(change replicaCacheChange) {
+		errB <- listenReplicaCaches(ctxB, connB, database.PostgresCacheOrigin(dbB), func(change replicaCacheChange) {
 			select {
 			case eventsB <- change:
 			case <-ctxB.Done():
@@ -494,7 +502,16 @@ func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
 		})
 	}()
 	defer func() { cancelB(); <-doneB }()
-	<-eventsB // initial "all"
+	select {
+	case ev := <-eventsB:
+		if ev.Scope != "all" {
+			t.Fatalf("expected initial role B scope all, got %+v", ev)
+		}
+	case <-doneB:
+		t.Fatalf("role B listener exited before ready: %v", <-errB)
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for role B listener readiness: %v", ctx.Err())
+	}
 
 	has, err = database.HasPostgresReplica(ctx, dbA)
 	if err != nil {
@@ -516,5 +533,41 @@ func TestPostgresCrossRoleReplicaDiscoveryAndNoFalsePositive(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("role B did not receive cross-role user-ids notification")
+	}
+}
+
+func TestOpenPostgresSessionAlignsDirectURLSchema(t *testing.T) {
+	db := testdb.Open(t)
+	dialect, ok := db.Dialector.(*postgres.Dialector)
+	if !ok {
+		t.Skip("requires PostgreSQL")
+	}
+	var poolSchema string
+	if err := db.Raw(`SELECT current_schema()`).Scan(&poolSchema).Error; err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(dialect.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := parsed.Query()
+	q.Del("search_path")
+	q.Del("options")
+	parsed.RawQuery = q.Encode()
+	database.SetDirectURL(db, parsed.String())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := database.OpenPostgresSession(ctx, db)
+	if err != nil {
+		t.Fatalf("OpenPostgresSession failed: %v", err)
+	}
+	defer conn.Close(context.Background())
+	var connSchema string
+	if err := conn.QueryRow(ctx, `SELECT current_schema()`).Scan(&connSchema); err != nil {
+		t.Fatal(err)
+	}
+	if connSchema != poolSchema {
+		t.Fatalf("direct session schema = %q, want %q", connSchema, poolSchema)
 	}
 }

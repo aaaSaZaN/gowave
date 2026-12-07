@@ -359,3 +359,81 @@ func TestPostgresConcurrentBotUpdateDuringBatchedReset(t *testing.T) {
 	}
 	t.Logf("15k reset=%s botOps=%d maxBotLatency=%s", resetDur.Round(time.Millisecond), botOps, maxBotLatency.Round(time.Millisecond))
 }
+
+func TestApplyBulkJobPreservesNewerResetMarkerAndChecksCurrentExpiry(t *testing.T) {
+	db := testdb.Open(t)
+	svc := NewService(db)
+	now := time.Now().UTC().Truncate(time.Second)
+	scheduled := now.Add(-10 * time.Second)
+	olderEnqueue := now.Add(-30 * time.Second)
+
+	active := database.User{
+		ShortUUID:          "keep-marker",
+		Username:           "keep-marker",
+		Status:             "ACTIVE",
+		ExpireAt:           now.Add(time.Hour),
+		LastTrafficResetAt: &scheduled,
+	}
+	expiredLimited := database.User{
+		ShortUUID: "exp-limited",
+		Username:  "exp-limited",
+		Status:    "LIMITED",
+		ExpireAt:  now.Add(-5 * time.Second), // future relative to olderEnqueue, expired now
+	}
+	stillExpired := database.User{
+		ShortUUID: "still-exp",
+		Username:  "still-exp",
+		Status:    "EXPIRED",
+		ExpireAt:  now.Add(-24*time.Hour - 5*time.Second), // +1 day is past now, after olderEnqueue
+	}
+	for _, u := range []*database.User{&active, &expiredLimited, &stillExpired} {
+		if err := db.Create(u).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&database.UserTraffic{ID: u.ID, UsedTrafficBytes: 500}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := jobs.New(db)
+	q.RegisterLongRunning(BulkJobKind, time.Minute, false, svc.ApplyBulkJob)
+
+	if err := jobs.Enqueue(db, BulkJobKind, "reset-traffic", bulkJobTarget, jobs.NextRevision(), bulkJobPayload{
+		Op:  "reset-traffic",
+		Now: olderEnqueue,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := q.RunOne(context.Background()); !worked || err != nil {
+		t.Fatalf("reset job: worked=%v err=%v", worked, err)
+	}
+
+	var gotActive, gotLimited database.User
+	db.Preload("Traffic").First(&gotActive, active.ID)
+	if gotActive.Traffic.UsedTrafficBytes != 0 {
+		t.Fatalf("active traffic not cleared: %d", gotActive.Traffic.UsedTrafficBytes)
+	}
+	if gotActive.LastTrafficResetAt == nil || gotActive.LastTrafficResetAt.UTC().Before(scheduled) {
+		t.Fatalf("last_traffic_reset_at moved backward: got=%v want>=%s", gotActive.LastTrafficResetAt, scheduled)
+	}
+	db.First(&gotLimited, expiredLimited.ID)
+	if gotLimited.Status != "EXPIRED" {
+		t.Fatalf("expired LIMITED user status = %s, want EXPIRED", gotLimited.Status)
+	}
+
+	if err := jobs.Enqueue(db, BulkJobKind, "extend-expiration-date", bulkJobTarget, jobs.NextRevision(), bulkJobPayload{
+		Op:   "extend-expiration-date",
+		Days: 1,
+		Now:  olderEnqueue,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := q.RunOne(context.Background()); !worked || err != nil {
+		t.Fatalf("extend job: worked=%v err=%v", worked, err)
+	}
+	var gotExpired database.User
+	db.First(&gotExpired, stillExpired.ID)
+	if gotExpired.Status != "EXPIRED" {
+		t.Fatalf("still-expired user reactivated: status=%s, want EXPIRED", gotExpired.Status)
+	}
+}

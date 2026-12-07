@@ -317,14 +317,15 @@ func loadUserBatch(tx *gorm.DB, match func(*gorm.DB) *gorm.DB, columns []string)
 }
 
 func resetTrafficBatchAt(resetAt time.Time) userBatchUpdate {
-	return func(tx *gorm.DB, users []database.User, now time.Time) error {
+	return func(tx *gorm.DB, users []database.User, _ time.Time) error {
+		batchNow := time.Now().UTC()
 		ids := make([]uint64, 0, len(users))
 		var reactivated []uint64
 		var nodeUpdates []jobs.UserSync
 		for i := range users {
 			u := &users[i]
 			ids = append(ids, u.ID)
-			if u.Status == "LIMITED" && u.ExpireAt.After(now) {
+			if u.Status == "LIMITED" && u.ExpireAt.After(batchNow) {
 				reactivated = append(reactivated, u.ID)
 				nodeUpdates = append(nodeUpdates, jobs.UserSync{ID: u.ID, VlessUUID: u.VlessUUID})
 			}
@@ -334,11 +335,14 @@ func resetTrafficBatchAt(resetAt time.Time) userBatchUpdate {
 			return err
 		}
 		if err := tx.Model(&database.User{}).Where("id IN ?", ids).Updates(map[string]interface{}{
-			"status":                   gorm.Expr("CASE WHEN id IN ? THEN 'ACTIVE' WHEN status = 'LIMITED' THEN 'EXPIRED' ELSE status END", reactivated),
-			"last_traffic_reset_at":    resetAt,
+			"status": gorm.Expr("CASE WHEN id IN ? THEN 'ACTIVE' WHEN status = 'LIMITED' THEN 'EXPIRED' ELSE status END", reactivated),
+			"last_traffic_reset_at": gorm.Expr(
+				"CASE WHEN last_traffic_reset_at IS NULL OR last_traffic_reset_at < ? THEN ? ELSE last_traffic_reset_at END",
+				resetAt, resetAt,
+			),
 			"last_triggered_threshold": 0,
 			"revision":                 gorm.Expr("COALESCE(revision, 0) + 1"),
-			"updated_at":               now,
+			"updated_at":               batchNow,
 		}).Error; err != nil {
 			return err
 		}
@@ -387,13 +391,14 @@ func (s *Service) BulkAllExtendExpirationDate(days int) error {
 }
 
 func extendExpirationBatch(days int) userBatchUpdate {
-	return func(tx *gorm.DB, users []database.User, now time.Time) error {
+	return func(tx *gorm.DB, users []database.User, _ time.Time) error {
+		batchNow := time.Now().UTC()
 		ids := make([]uint64, 0, len(users))
 		var reactivated []uint64
 		var nodeUpdates []jobs.UserSync
 		for _, user := range users {
 			ids = append(ids, user.ID)
-			if user.Status == "EXPIRED" && user.ExpireAt.AddDate(0, 0, days).After(now) {
+			if user.Status == "EXPIRED" && user.ExpireAt.AddDate(0, 0, days).After(batchNow) {
 				reactivated = append(reactivated, user.ID)
 				nodeUpdates = append(nodeUpdates, jobs.UserSync{ID: user.ID, VlessUUID: user.VlessUUID})
 			}
@@ -402,7 +407,7 @@ func extendExpirationBatch(days int) userBatchUpdate {
 			"expire_at":  expirationUpdate(tx, users, days),
 			"status":     gorm.Expr("CASE WHEN id IN ? THEN 'ACTIVE' ELSE status END", reactivated),
 			"revision":   gorm.Expr("COALESCE(revision, 0) + 1"),
-			"updated_at": now,
+			"updated_at": batchNow,
 		}).Error; err != nil {
 			return err
 		}

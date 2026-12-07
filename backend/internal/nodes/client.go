@@ -368,6 +368,9 @@ func (c *Client) startXray(ctx context.Context, node *database.Node, payload map
 		} `json:"response"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		return true, nil
 	}
 

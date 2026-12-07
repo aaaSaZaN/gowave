@@ -152,4 +152,59 @@ func TestConnectionJobResultCanBeReadByAnotherHandler(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("user lookups use per-user targets", func(t *testing.T) {
+		var r1, r2 struct{ Response struct{ JobID string } }
+		if err := json.Unmarshal(request(http.MethodPost, "/connections/by-user/101"), &r1); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(request(http.MethodPost, "/connections/by-user/202"), &r2); err != nil {
+			t.Fatal(err)
+		}
+		var j1, j2 database.Job
+		if err := db.First(&j1, "id = ?", r1.Response.JobID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.First(&j2, "id = ?", r2.Response.JobID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if j1.Target == j2.Target || j1.Target != connectionsByUser+":101" || j2.Target != connectionsByUser+":202" {
+			t.Fatalf("expected distinct per-user targets, got %q and %q", j1.Target, j2.Target)
+		}
+	})
+
+	t.Run("node lookup marks missing client and RPC errors as failed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			nodeUUID string
+			handler  *StubHandler
+		}{
+			{"rpc-error", "failed-node", worker},
+			{"nil-client", node.UUID, NewHandler(db, "secret", 1, nil)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				q := jobs.New(db)
+				tc.handler.RegisterConnectionJobs(q)
+				db.Where("state = 'pending'").Delete(&database.Job{})
+				var receipt struct{ Response struct{ JobID string } }
+				if err := json.Unmarshal(request(http.MethodPost, "/connections/by-node/"+tc.nodeUUID), &receipt); err != nil {
+					t.Fatal(err)
+				}
+				if worked, err := q.RunOne(t.Context()); !worked || err != nil {
+					t.Fatalf("queue: worked=%v err=%v", worked, err)
+				}
+				var status struct{ Response connectionJobResult }
+				if err := json.Unmarshal(request(http.MethodGet, "/connections/by-node/"+receipt.Response.JobID), &status); err != nil {
+					t.Fatal(err)
+				}
+				if !status.Response.IsCompleted || !status.Response.IsFailed {
+					t.Fatalf("expected failed completed status, got %+v", status.Response)
+				}
+				var payload struct{ Success *bool }
+				if err := json.Unmarshal(status.Response.Result, &payload); err != nil || payload.Success == nil || *payload.Success {
+					t.Fatalf("expected success=false in result: %s (%v)", status.Response.Result, err)
+				}
+			})
+		}
+	})
 }

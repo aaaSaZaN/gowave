@@ -3,6 +3,7 @@ package nodes
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -193,6 +194,44 @@ func TestApplyUserBatchStopsOnInboundLookupFailure(t *testing.T) {
 				t.Fatalf("want retryable lookup failure, got %v", err)
 			}
 		})
+	}
+}
+
+func TestApplyUserBatchRemovalOnlySkipsInboundLookup(t *testing.T) {
+	db := testdb.Open(t)
+	profile := database.ConfigProfile{UUID: uuid.NewString(), Name: "profile", Config: "{}"}
+	node := database.Node{UUID: uuid.NewString(), Name: "batch", Address: "192.0.2.10", IsConnected: true, ActiveConfigProfileUUID: &profile.UUID}
+	user := database.User{ShortUUID: "expired", Username: "expired", Status: "EXPIRED", VlessUUID: uuid.NewString()}
+	for _, record := range []any{&profile, &node, &user} {
+		if err := db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var removed int
+	client := &Client{httpClient: &http.Client{Transport: nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/node/handler/remove-users" {
+			removed++
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"response":{"isSuccess":true}}`))}, nil
+		}
+		return nil, fmt.Errorf("unexpected RPC: %s", r.URL.Path)
+	})}}
+	service := NewService(db, client)
+	if err := db.Callback().Query().Before("gorm:query").Register("test:fail-tag-lookup-removal", func(tx *gorm.DB) {
+		if tx.Statement.Table == "config_profile_inbounds_to_nodes" || tx.Statement.Table == "config_profile_inbounds" {
+			tx.AddError(errors.New("inbound lookup should not run"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal([]jobs.UserSync{{ID: user.ID, VlessUUID: user.VlessUUID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ApplyUserBatchJob(t.Context(), &database.Job{Target: node.UUID, Payload: string(payload)}); err != nil {
+		t.Fatalf("removal-only batch failed: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("remove-users calls = %d, want 1", removed)
 	}
 }
 
