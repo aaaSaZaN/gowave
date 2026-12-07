@@ -5,16 +5,18 @@
 ARG BUN_VERSION=1.4.2
 FROM --platform=$BUILDPLATFORM docker.io/oven/bun:${BUN_VERSION}-alpine AS frontend
 
-WORKDIR /src/frontend
-COPY frontend/package.json frontend/bun.lock ./
-COPY frontend/patches/ ./patches/
-RUN bun install --frozen-lockfile
+WORKDIR /src
+RUN apk add --no-cache just
+COPY justfile ./
+COPY frontend/package.json frontend/bun.lock ./frontend/
+COPY frontend/patches/ ./frontend/patches/
+RUN just install
 
-COPY frontend/ ./
+COPY frontend/ ./frontend/
 ARG TELEGRAM_CHAT_URL=https://telegram.org
 ENV TELEGRAM_CHAT_URL=${TELEGRAM_CHAT_URL}
 # The Xray validator runtime is fetched (hash-pinned) and shipped precompressed.
-RUN bun run editor:download && bun run build && bun run editor:compress
+RUN just build-frontend-release
 
 # Stage 2: Build Go backend (same entrypoint and version flag as release.yml).
 # Cross-compile natively instead of running the compiler under QEMU.

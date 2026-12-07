@@ -46,16 +46,17 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - name: Formatting
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
 
-      - name: Vet
-        run: go vet ./...
+      - name: Formatting and vet
+        run: just check-backend
 
       - name: Tests on SQLite with race detector
         env:
           GOWAVE_PROBE_OUT: ${{ runner.temp }}/probe.json
-        run: go test -race -count=1 ./...
+        run: just test-backend
 
       - name: Tests on PostgreSQL
         env:
@@ -64,7 +65,7 @@ jobs:
         run: go test -count=1 ./...
 
       - name: Build
-        run: CGO_ENABLED=0 go build -o /dev/null ./cmd/server
+        run: just build-backend /dev/null
 
       - uses: actions/upload-artifact@v7
         with:
@@ -85,34 +86,21 @@ jobs:
         with:
           bun-version-file: frontend/package.json
 
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
       - name: Install (locked)
-        working-directory: frontend
-        run: bun install --frozen-lockfile
+        run: just install
 
-      - name: Branding references and installer behavior
-        run: |
-          bun scripts/check-branding.ts
-          bash -n install.sh
-          bash scripts/tests/installer.sh
+      - name: Lint, formatting, typecheck, and branding
+        run: just check-frontend
 
-      - name: Biome lint, format and imports
-        working-directory: frontend
-        run: bun run check
-
-      - name: Typecheck
-        working-directory: frontend
-        run: bun run typecheck
-
-      - name: Frontend regression tests
-        working-directory: frontend
-        run: bun run test
-
-      - name: Response Rules header schemas
-        run: bun scripts/tests/response-rule-headers.ts
+      - name: Frontend and installer tests
+        run: just test-frontend test-installer
 
       - name: Build
-        working-directory: frontend
-        run: bun run build
+        run: just build-frontend
 
       - name: Contract fixture is current
         run: |

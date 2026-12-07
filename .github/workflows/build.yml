@@ -43,16 +43,16 @@ jobs:
         with:
           bun-version-file: frontend/package.json
 
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: '1.59.0'
+
       - name: Build Frontend
-        working-directory: ./frontend
         env:
           TELEGRAM_CHAT_URL: ${{ vars.TELEGRAM_CHAT_URL }}
         run: |
-          bun install --frozen-lockfile
-          bun run editor:download
-          bun run build
-          bun run editor:compress
-          tar -czf ../gowave-frontend.tar.gz -C dist .
+          just install build-frontend-release
+          tar -czf gowave-frontend.tar.gz -C frontend/dist .
 
       - name: Build Backend Binaries
         working-directory: ./backend

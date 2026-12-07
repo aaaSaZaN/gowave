@@ -61,7 +61,7 @@ node-go/
 openapi.json
 !backend/internal/contracts/openapi.json
 
-# Frontend editor assets downloaded by bun run editor:download.
+# Frontend editor assets downloaded by just editor-assets download.
 /frontend/public/assets/
 /frontend/public/main.wasm
 /frontend/public/wasm_exec.js

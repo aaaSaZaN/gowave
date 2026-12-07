@@ -263,13 +263,10 @@ async function serve(secret: string) {
     try {
         children.push(Bun.spawn([executable], { ...options, cwd: runtime }))
         children.push(
-            Bun.spawn(
-                [process.execPath, 'run', '--no-orphans', 'dev:frontend', '--host', '127.0.0.1'],
-                {
-                    ...options,
-                    cwd: join(root, 'frontend')
-                }
-            )
+            Bun.spawn([process.execPath, 'run', '--no-orphans', 'vite', '--host', '127.0.0.1'], {
+                ...options,
+                cwd: join(root, 'frontend')
+            })
         )
         console.log('Mock panel: http://127.0.0.1:3333 (Ctrl+C stops both servers)')
         const code = await Promise.race(children.map((child) => child.exited))

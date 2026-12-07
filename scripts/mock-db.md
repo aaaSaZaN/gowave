@@ -1,6 +1,6 @@
 # Mock development database
 
-From `frontend/`, run `bun run dev:mock` and open <http://127.0.0.1:3333>.
+Run `just dev-mock` and open <http://127.0.0.1:3333>.
 The initial panel administrator is **root / root**. The backend reports version
 and channel `dev`.
 
@@ -9,7 +9,7 @@ one random VLESS/WebSocket config, a linked host, a squad, and four subscribers
 (active, disabled, expired and limited). The example host has no live node.
 Subsequent launches reuse the database and keep your edits.
 
-Stop dev and run `bun run dev:mock --recreate` to overwrite the mock database
+Stop dev and run `just dev-mock --recreate` to overwrite the mock database
 with fresh fixtures. Other databases and existing `.env` files are untouched.
 
 To generate the database without starting dev, run from the repository root:
