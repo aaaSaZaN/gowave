@@ -22,8 +22,9 @@ type NodeUserSyncer interface {
 }
 
 type Service struct {
-	db     *gorm.DB
-	syncer NodeUserSyncer
+	db        *gorm.DB
+	syncer    NodeUserSyncer
+	batchSize int
 }
 
 func NewService(db *gorm.DB, syncer ...NodeUserSyncer) *Service {
@@ -197,6 +198,7 @@ func (s *Service) Create(dto CreateUserDTO) (*database.User, error) {
 		if err := tx.Create(user).Error; err != nil {
 			return err
 		}
+		tx = database.WithUserChange(tx, []uint64{user.ID})
 		traffic := &database.UserTraffic{
 			ID: user.ID,
 		}
@@ -587,6 +589,7 @@ func (s *Service) Update(id uint64, updates map[string]interface{}) (*database.U
 
 	var user database.User
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		tx = database.WithUserChange(tx, []uint64{id})
 		// Nodes need the old credential only when it changes.
 		var previous *string
 		if _, ok := dbFields["vless_uuid"]; ok {

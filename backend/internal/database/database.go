@@ -1,10 +1,15 @@
 package database
 
 import (
+	"context"
+	"maps"
 	"strings"
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -12,10 +17,21 @@ import (
 
 func Init(driver string, databaseURL string) (*gorm.DB, error) {
 	var dialector gorm.Dialector
+	var cacheOrigin string
 
 	isPostgres := strings.ToLower(driver) == "postgres" || strings.HasPrefix(databaseURL, "postgres://") || strings.HasPrefix(databaseURL, "postgresql://")
 	if isPostgres {
-		dialector = postgres.Open(databaseURL)
+		cacheOrigin = uuid.NewString()
+		dialector = postgres.New(postgres.Config{DSN: databaseURL, OptionOpenDB: []stdlib.OptionOpenDB{
+			stdlib.OptionBeforeConnect(func(_ context.Context, cfg *pgx.ConnConfig) error {
+				// pgx gives each connection a shallow copy of the connector config.
+				params := make(map[string]string, len(cfg.RuntimeParams)+1)
+				maps.Copy(params, cfg.RuntimeParams)
+				params["application_name"] = "gw-pool:" + cacheOrigin
+				cfg.RuntimeParams = params
+				return nil
+			}),
+		}})
 	} else {
 		dialector = sqlite.Open(databaseURL)
 	}
@@ -32,7 +48,7 @@ func Init(driver string, databaseURL string) (*gorm.DB, error) {
 
 	sqlDB, err := db.DB()
 	if err == nil {
-		pool := &commitPool{DB: sqlDB}
+		pool := &commitPool{DB: sqlDB, cacheOrigin: cacheOrigin}
 		db.ConnPool, db.Statement.ConnPool = pool, pool
 		if !isPostgres {
 			// SQLite in concurrent environment: limit to 1 open connection to avoid database is locked
@@ -59,6 +75,35 @@ func Init(driver string, databaseURL string) (*gorm.DB, error) {
 	}
 
 	return db, nil
+}
+
+// PostgresCacheOrigin identifies the pool whose local cache the listener owns.
+func PostgresCacheOrigin(db *gorm.DB) string {
+	pool, _ := db.ConnPool.(*commitPool)
+	if pool == nil {
+		return ""
+	}
+	return pool.cacheOrigin
+}
+
+// SetDirectURL configures the direct PostgreSQL DSN used for session-scoped
+// connections (cache LISTEN and leader advisory locks) when DATABASE_URL routes
+// through a transaction pooler such as PgBouncer.
+func SetDirectURL(db *gorm.DB, directURL string) {
+	pool, _ := db.ConnPool.(*commitPool)
+	if pool == nil {
+		return
+	}
+	pool.directURL = strings.TrimSpace(directURL)
+}
+
+// PostgresDirectURL returns the session-connection DSN override, if configured.
+func PostgresDirectURL(db *gorm.DB) string {
+	pool, _ := db.ConnPool.(*commitPool)
+	if pool == nil {
+		return ""
+	}
+	return pool.directURL
 }
 
 // DefaultMaxConnections is the PostgreSQL pool size unless DB_MAX_CONNECTIONS

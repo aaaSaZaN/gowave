@@ -45,6 +45,60 @@ func TestDBMaxConnections(t *testing.T) {
 	}
 }
 
+func TestJobWorkers(t *testing.T) {
+	t.Setenv("APP_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("JOB_WORKERS", "")
+	if cfg := Load(); cfg.JobWorkers != 12 || cfg.Validate() != nil {
+		t.Fatalf("default job workers = %d: %v", cfg.JobWorkers, cfg.Validate())
+	}
+	t.Setenv("JOB_WORKERS", "24")
+	if cfg := Load(); cfg.JobWorkers != 24 || cfg.Validate() != nil {
+		t.Fatalf("custom job workers = %d: %v", cfg.JobWorkers, cfg.Validate())
+	}
+	for _, value := range []string{"0", "257", "many"} {
+		t.Setenv("JOB_WORKERS", value)
+		if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), "JOB_WORKERS") {
+			t.Fatalf("JOB_WORKERS=%q was not rejected: %v", value, err)
+		}
+	}
+}
+
+func TestUsageHistoryRetentionDays(t *testing.T) {
+	t.Setenv("APP_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("SERVICE_USAGE_HISTORY_RETENTION_DAYS", "")
+	if cfg := Load(); cfg.Service.UsageHistoryRetentionDays != 14 || cfg.Validate() != nil {
+		t.Fatalf("default retention days = %d: %v", cfg.Service.UsageHistoryRetentionDays, cfg.Validate())
+	}
+	t.Setenv("SERVICE_USAGE_HISTORY_RETENTION_DAYS", "31")
+	if cfg := Load(); cfg.Service.UsageHistoryRetentionDays != 31 || cfg.Validate() != nil {
+		t.Fatalf("custom retention days = %d: %v", cfg.Service.UsageHistoryRetentionDays, cfg.Validate())
+	}
+	t.Setenv("SERVICE_USAGE_HISTORY_RETENTION_DAYS", "0")
+	if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), "SERVICE_USAGE_HISTORY_RETENTION_DAYS") {
+		t.Fatalf("invalid retention days were not rejected: %v", err)
+	}
+}
+
+func TestUsagePollingConfiguration(t *testing.T) {
+	t.Setenv("APP_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("NODE_STATS_POLL_INTERVAL", "")
+	t.Setenv("USAGE_WRITERS", "")
+	if cfg := Load(); cfg.NodeStatsPollInterval != 15*time.Second || cfg.UsageWriters != 4 || cfg.Validate() != nil {
+		t.Fatalf("default usage polling: %s, %d: %v", cfg.NodeStatsPollInterval, cfg.UsageWriters, cfg.Validate())
+	}
+	t.Setenv("NODE_STATS_POLL_INTERVAL", "10s")
+	t.Setenv("USAGE_WRITERS", "8")
+	if cfg := Load(); cfg.NodeStatsPollInterval != 10*time.Second || cfg.UsageWriters != 8 || cfg.Validate() != nil {
+		t.Fatalf("custom usage polling: %s, %d: %v", cfg.NodeStatsPollInterval, cfg.UsageWriters, cfg.Validate())
+	}
+	for key, value := range map[string]string{"NODE_STATS_POLL_INTERVAL": "31s", "USAGE_WRITERS": "0"} {
+		t.Setenv(key, value)
+		if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("%s=%q was not rejected: %v", key, value, err)
+		}
+	}
+}
+
 func TestMetricsEnabled(t *testing.T) {
 	for value, want := range map[string]bool{"": true, "true": true, "false": false, " FALSE ": false} {
 		t.Setenv("METRICS_ENABLED", value)
@@ -132,5 +186,16 @@ func TestRelativeDatabaseURLResolvesToInstallDir(t *testing.T) {
 	cfg := Load()
 	if cfg.DatabaseURL != dbFile {
 		t.Fatalf("cfg.DatabaseURL = %q, want %q", cfg.DatabaseURL, dbFile)
+	}
+}
+
+func TestDatabaseDirectURLLoadedAndTrimmed(t *testing.T) {
+	t.Setenv("DB_DRIVER", "postgres")
+	t.Setenv("DATABASE_URL", "postgres://gowave:pw@127.0.0.1:6432/gowave?sslmode=disable")
+	t.Setenv("DATABASE_DIRECT_URL", "  postgres://gowave:pw@127.0.0.1:5432/gowave?sslmode=disable  ")
+	cfg := Load()
+	want := "postgres://gowave:pw@127.0.0.1:5432/gowave?sslmode=disable"
+	if cfg.DatabaseDirectURL != want {
+		t.Fatalf("cfg.DatabaseDirectURL = %q, want %q", cfg.DatabaseDirectURL, want)
 	}
 }

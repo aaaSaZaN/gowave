@@ -479,6 +479,9 @@ func (h *Handler) GetInternalSquadAccessibleNodes(w http.ResponseWriter, r *http
 }
 
 func enqueueAffected(tx *gorm.DB, ids []uint64) error {
+	if database.GetUserChange(tx) == nil {
+		tx = database.WithUserChange(tx, ids)
+	}
 	for _, id := range ids {
 		if err := tx.Model(&database.User{}).Where("id=?", id).Updates(map[string]interface{}{"revision": gorm.Expr("revision + 1"), "updated_at": time.Now().UTC()}).Error; err != nil {
 			return err
@@ -537,6 +540,7 @@ func (h *Handler) SquadBulkAction(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		tx = database.WithUserChange(tx, ids)
 		for _, userID := range ids {
 			var user database.User
 			if err := tx.First(&user, userID).Error; err != nil {

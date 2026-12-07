@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -182,6 +183,7 @@ func Run() {
 	cfg := config.Load()
 	if customDB != "" {
 		cfg.DatabaseURL = customDB
+		cfg.DatabaseDirectURL = ""
 		if !strings.HasPrefix(customDB, "postgres://") && !strings.HasPrefix(customDB, "postgresql://") {
 			cfg.DBDriver = "sqlite"
 		}
@@ -213,6 +215,9 @@ func Run() {
 	}
 	if cfg.DBMaxConnections > 0 {
 		database.SetMaxConnections(db, cfg.DBMaxConnections)
+	}
+	if cfg.DatabaseDirectURL != "" {
+		database.SetDirectURL(db, cfg.DatabaseDirectURL)
 	}
 
 	appliedBefore := countMigrations(db)
@@ -531,18 +536,24 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		nodeClient, _ = nodes.NewNodeClient([]byte(km.CACert), []byte(km.ClientCert), []byte(km.ClientKey), []byte(km.PrivKey), []byte(km.PubKey))
 	}
 	nodeService := nodes.NewService(db, nodeClient)
-	nodeService.SetUsageOptions(nodes.UsageOptions{IgnoreBelowBytes: cfg.UserUsageIgnoreBelowBytes, DisableUserRecords: cfg.Service.DisableUserUsageRecords})
+	nodeService.SetUsageOptions(nodes.UsageOptions{
+		IgnoreBelowBytes: cfg.UserUsageIgnoreBelowBytes, DisableUserRecords: cfg.Service.DisableUserUsageRecords,
+		PollInterval: cfg.NodeStatsPollInterval, Writers: cfg.UsageWriters,
+	})
 	workQueue := jobs.New(db)
 	notifier.Register(workQueue)
 	workQueue.Register("user-sync", nodeService.ApplyUserJob)
-	workQueue.Register("user-resync", nodeService.ApplyUserResyncJob)
-	workQueue.Register("node-start", nodeService.ApplyNodeJob)
+	workQueue.Register(jobs.UserSyncBulk, nodeService.ApplyUserBatchJob)
+	workQueue.RegisterLongRunning("user-resync", 10*time.Minute, true, nodeService.ApplyUserResyncJob)
+	workQueue.RegisterLongRunning("node-start", 5*time.Minute, true, nodeService.ApplyNodeJob)
 	workQueue.Register("node-stop", nodeService.ApplyNodeJob)
 	workQueue.Register("node-retire", nodeService.ApplyRetireJob)
 	workQueue.Register("torrent-collect", nodeService.ApplyCollectJob)
 	for _, kind := range []string{"plugin-sync", "plugin-exec", "connections-drop", "geocheck"} {
 		workQueue.Register(kind, nodeService.ApplyCommandJob)
 	}
+	userService.RegisterBulkJobs(workQueue)
+	userHandler.EnableAsyncBulk()
 	userService.SetSyncer(nodeService)
 	scheduler.SetSyncer(nodeService)
 	scheduler.SetNodeFormatter(nodeService.EventData)
@@ -559,11 +570,13 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	subtemplatesHandler := subtemplates.NewHandler(db)
 	tokensHandler := tokens.NewHandler(db, cfg.AppSecret)
 	infrabillingHandler := infrabilling.NewHandler(db)
-	sshHandler := nodessh.NewHandler(db, cfg.AppSecret)
+	authenticator := middleware.NewAuthenticator(cfg.AppSecret, db)
+	sshHandler := nodessh.NewHandler(db, cfg.AppSecret, authenticator.Wrap)
 	stubHandler := stubs.NewHandler(db, cfg.AppSecret, cfg.JWTLifetime, subHandler, nodeClient)
 	stubHandler.SetSubPublicDomain(cfg.SubPublicDomain)
 	stubHandler.SetConfig(cfg)
 	stubHandler.SetClientSource(nodeService.Client)
+	stubHandler.RegisterConnectionJobs(workQueue)
 	sysHandler.OnRestored = func() {
 		nodeService.ResetClient()
 		go nodeService.SyncAllUsersToConnectedNodes()
@@ -600,7 +613,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	r.Get("/api/sub/{shortUuid}/{clientType}", subHandler.GetSubscription)
 
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Auth(cfg.AppSecret, db))
+		protected.Use(authenticator.Wrap)
 
 		protected.Get("/api/system/metadata", sysHandler.GetMetadata)
 		protected.Get("/api/system/updates/check", sysHandler.CheckUpdate)
@@ -642,13 +655,6 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		protected.Post("/api/users/bulk/revoke-subscription", userHandler.BulkRevokeSubscription)
 		protected.Post("/api/users/bulk/update", userHandler.BulkUpdate)
 		protected.Post("/api/users/bulk/update-squads", userHandler.BulkUpdateSquads)
-
-		protected.Post("/api/users/bulk-actions", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/reset-traffic", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/delete", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/status-modification", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/profile-modification", userHandler.BulkUserAction)
-		protected.Post("/api/users/bulk-actions/template-modification", userHandler.BulkUserAction)
 
 		protected.Get("/api/users/{userId}", userHandler.GetUser)
 		protected.Patch("/api/users/{userId}", userHandler.UpdateUser)
@@ -796,18 +802,55 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		r.Head("/*", spa.ServeHTTP)
 	}
 
-	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: subHandler.WaitHistoryWriter, start: func(ctx context.Context) {
-		go subHandler.RunHistoryWriter(ctx)
-		go notifier.CheckTelegram(ctx)
-		if err := notify.Emit(db, notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {
+	backgroundStopped := make(chan struct{})
+	jobsStopped := make(chan struct{})
+	waitCh := func(ch <-chan struct{}, deadline time.Time) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return
+		}
+		timer := time.NewTimer(remaining)
+		defer timer.Stop()
+		select {
+		case <-ch:
+		case <-timer.C:
+		}
+	}
+	waitForWriters := func(timeout time.Duration) {
+		deadline := time.Now().Add(timeout)
+		subHandler.WaitRequestWriters(timeout)
+		waitCh(jobsStopped, deadline)
+		waitCh(backgroundStopped, deadline)
+	}
+	backgroundWork := func(ctx context.Context) {
+		var tasks sync.WaitGroup
+		tasks.Go(func() { notifier.CheckTelegram(ctx) })
+		if err := notify.Emit(db.WithContext(ctx), notify.Event{Name: "service.panel_started", Data: map[string]string{"panelVersion": strings.TrimPrefix(system.AppVersion, "v")}}); err != nil {
 			logx.Errorf("notify", "panel_started notification: %v", err)
 		}
-		go scheduler.Start(ctx)
-		go workQueue.Start(ctx)
-		go nodeService.StartHealthCheckLoop(ctx)
 		logx.Infof("scheduler", "Scheduler started: %s", strings.Join(scheduler.TaskNames(), ", "))
-		logx.Infof("jobs", "%d job workers started", jobs.Workers)
-		go nodeService.SyncAllUsersToConnectedNodes()
+		tasks.Go(func() { scheduler.Start(ctx) })
+		tasks.Go(func() { nodeService.StartHealthCheckLoop(ctx) })
+		tasks.Go(nodeService.SyncAllUsersToConnectedNodes)
+		tasks.Wait()
+	}
+	return &App{Router: r, StaticDir: staticDir, NodeClientReady: nodeClient != nil, wait: waitForWriters, start: func(ctx context.Context) {
+		subHandler.StartRequestWriters(ctx)
+		go runReplicaCacheListener(ctx, db, subHandler, authenticator)
+		go func() {
+			defer close(backgroundStopped)
+			runBackgroundLeader(ctx, db, backgroundWork)
+		}()
+		jobWorkers := cfg.JobWorkers
+		if jobWorkers == 0 {
+			jobWorkers = config.DefaultJobWorkers
+		}
+		go func() {
+			defer close(jobsStopped)
+			workQueue.Start(ctx, jobWorkers)
+		}()
+		go nodeService.RunLiveMetricsRefresh(ctx)
+		logx.Infof("jobs", "%d job workers started", jobWorkers)
 		go metricsExporter.Run(ctx)
 		if cfg.MetricsEnabled && cfg.MetricsPort != "" {
 			go prometheus.Serve(ctx, net.JoinHostPort(cfg.AppHost, cfg.MetricsPort), prometheus.Handler(db, cfg.MetricsUser, cfg.MetricsPass))

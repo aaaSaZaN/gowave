@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -15,10 +16,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"sync"
 
 	"gowave/config"
 	"gowave/internal/auth"
@@ -31,21 +31,13 @@ import (
 	"gowave/internal/tokens"
 )
 
-type JobResult struct {
-	IsCompleted bool                   `json:"isCompleted"`
-	IsFailed    bool                   `json:"isFailed"`
-	Progress    map[string]interface{} `json:"progress,omitempty"`
-	Result      interface{}            `json:"result"`
-	CreatedAt   time.Time              `json:"-"`
-}
-
 type StubHandler struct {
 	db              *gorm.DB
 	keygenSvc       *keygen.Service
 	appSecret       string
 	jwtLifetime     int
 	nodeClient      *nodes.Client
-	jobs            sync.Map
+	historyStats    singleflight.Group
 	subPublicDomain string
 	subscriptions   *subscription.Handler
 	cfg             *config.Config
@@ -655,16 +647,21 @@ func (s *StubHandler) OAuth2Callback(w http.ResponseWriter, r *http.Request) {
 
 func (s *StubHandler) GetHwidStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var totalHwidDevices int64
-	var totalUniqueDevices int64
-	var totalUsers int64
-	s.db.Model(&database.HwidDevice{}).Count(&totalHwidDevices)
-	s.db.Model(&database.HwidDevice{}).Distinct("hwid").Count(&totalUniqueDevices)
-	s.db.Model(&database.HwidDevice{}).Distinct("user_id").Count(&totalUsers)
+	var totals struct {
+		Devices       int64
+		UniqueDevices int64
+		Users         int64
+	}
+	if err := s.db.Model(&database.HwidDevice{}).
+		Select("COUNT(*) AS devices, COUNT(DISTINCT hwid) AS unique_devices, COUNT(DISTINCT user_id) AS users").
+		Scan(&totals).Error; err != nil {
+		http.Error(w, "failed to load HWID statistics", http.StatusInternalServerError)
+		return
+	}
 
 	avg := 0.0
-	if totalUsers > 0 {
-		avg = math.Round((float64(totalHwidDevices)/float64(totalUsers))*100) / 100
+	if totals.Users > 0 {
+		avg = math.Round((float64(totals.Devices)/float64(totals.Users))*100) / 100
 	}
 
 	type AppCount struct {
@@ -677,48 +674,31 @@ func (s *StubHandler) GetHwidStats(w http.ResponseWriter, r *http.Request) {
 		ByApp    []AppCount `json:"byApp"`
 	}
 
-	var devRows []struct {
-		Platform  *string `gorm:"column:platform"`
-		UserAgent *string `gorm:"column:user_agent"`
+	app := "COALESCE(NULLIF(split_part(user_agent, '/', 1), ''), 'Unknown')"
+	if s.db.Dialector.Name() == "sqlite" {
+		app = "COALESCE(NULLIF(CASE WHEN instr(user_agent, '/') > 0 THEN substr(user_agent, 1, instr(user_agent, '/') - 1) ELSE user_agent END, ''), 'Unknown')"
 	}
-	s.db.Model(&database.HwidDevice{}).Where("platform IS NOT NULL").Select("platform, user_agent").Find(&devRows)
-
-	type platAppKey struct {
-		plat string
-		app  string
+	var rows []struct {
+		Platform string
+		App      string
+		Count    int
 	}
-	counts := make(map[platAppKey]int)
-	platTotals := make(map[string]int)
-
-	for _, d := range devRows {
-		if d.Platform == nil || *d.Platform == "" {
-			continue
-		}
-		plat := *d.Platform
-		app := "Unknown"
-		if d.UserAgent != nil && *d.UserAgent != "" {
-			ua := *d.UserAgent
-			if strings.HasPrefix(ua, "https:") {
-				continue
-			}
-			parts := strings.Split(ua, "/")
-			if len(parts) > 0 && parts[0] != "" {
-				app = parts[0]
-			}
-		}
-		k := platAppKey{plat: plat, app: app}
-		counts[k]++
-		platTotals[plat]++
+	if err := s.db.Model(&database.HwidDevice{}).
+		Select("platform, " + app + " AS app, COUNT(*) AS count").
+		Where("platform <> '' AND (user_agent IS NULL OR substr(user_agent, 1, 6) <> 'https:')").
+		Group("platform, app").Scan(&rows).Error; err != nil {
+		http.Error(w, "failed to load HWID application statistics", http.StatusInternalServerError)
+		return
 	}
-
 	platMap := make(map[string]*PlatformGroup)
-	for k, cnt := range counts {
-		pg, ok := platMap[k.plat]
-		if !ok {
-			pg = &PlatformGroup{Platform: k.plat, Count: platTotals[k.plat], ByApp: []AppCount{}}
-			platMap[k.plat] = pg
+	for _, row := range rows {
+		pg := platMap[row.Platform]
+		if pg == nil {
+			pg = &PlatformGroup{Platform: row.Platform}
+			platMap[row.Platform] = pg
 		}
-		pg.ByApp = append(pg.ByApp, AppCount{App: k.app, Count: cnt})
+		pg.Count += row.Count
+		pg.ByApp = append(pg.ByApp, AppCount{App: row.App, Count: row.Count})
 	}
 
 	byPlat := make([]PlatformGroup, 0, len(platMap))
@@ -736,8 +716,8 @@ func (s *StubHandler) GetHwidStats(w http.ResponseWriter, r *http.Request) {
 		"response": map[string]interface{}{
 			"byPlatform": byPlat,
 			"stats": map[string]interface{}{
-				"totalUniqueDevices":        totalUniqueDevices,
-				"totalHwidDevices":          totalHwidDevices,
+				"totalUniqueDevices":        totals.UniqueDevices,
+				"totalHwidDevices":          totals.Devices,
 				"averageHwidDevicesPerUser": avg,
 			},
 		},
@@ -856,263 +836,6 @@ func (s *StubHandler) GetUserHwidDevices(w http.ResponseWriter, r *http.Request)
 			"total":   len(devices),
 			"devices": devices,
 		},
-	})
-}
-
-func (s *StubHandler) ConnectionsByUser(w http.ResponseWriter, r *http.Request) {
-	userIdStr := chi.URLParam(r, "userId")
-	userIdInt, _ := strconv.Atoi(userIdStr)
-	jobId := uuid.New().String()
-
-	s.jobs.Store(jobId, &JobResult{
-		IsCompleted: false,
-		IsFailed:    false,
-		Progress: map[string]interface{}{
-			"total":     0,
-			"completed": 0,
-			"percent":   0,
-		},
-		CreatedAt: time.Now(),
-	})
-
-	go func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				s.jobs.Store(jobId, &JobResult{
-					IsCompleted: true,
-					IsFailed:    true,
-					CreatedAt:   time.Now(),
-				})
-			}
-		}()
-
-		var nodeList []database.Node
-		s.db.Where("is_connected = ? AND is_disabled = ?", true, false).Find(&nodeList)
-
-		client := s.getNodeClient()
-		type NodeUserConn struct {
-			NodeUUID    string                   `json:"nodeUuid"`
-			NodeName    string                   `json:"nodeName"`
-			CountryCode string                   `json:"countryCode"`
-			IPs         []map[string]interface{} `json:"ips"`
-		}
-		userNodes := make([]NodeUserConn, 0)
-
-		if client != nil && len(nodeList) > 0 {
-			for _, n := range nodeList {
-				users, err := client.GetUsersIpList(&n)
-				if err == nil {
-					for _, u := range users {
-						if u.UserID == userIdInt && len(u.IPs) > 0 {
-							ipsList := make([]map[string]interface{}, 0, len(u.IPs))
-							for _, ipInfo := range u.IPs {
-								ipsList = append(ipsList, map[string]interface{}{
-									"ip":       ipInfo.IP,
-									"lastSeen": formatLastSeen(ipInfo.LastSeen),
-								})
-							}
-							userNodes = append(userNodes, NodeUserConn{
-								NodeUUID:    n.UUID,
-								NodeName:    n.Name,
-								CountryCode: n.CountryCode,
-								IPs:         ipsList,
-							})
-						}
-					}
-				}
-			}
-		}
-
-		s.jobs.Store(jobId, &JobResult{
-			IsCompleted: true,
-			IsFailed:    false,
-			Progress: map[string]interface{}{
-				"total":     len(nodeList),
-				"completed": len(nodeList),
-				"percent":   100,
-			},
-			Result: map[string]interface{}{
-				"success": true,
-				"userId":  userIdInt,
-				"nodes":   userNodes,
-			},
-			CreatedAt: time.Now(),
-		})
-	}()
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"jobId": jobId,
-		},
-	})
-}
-
-func (s *StubHandler) ConnectionsByUserResult(w http.ResponseWriter, r *http.Request) {
-	jobId := chi.URLParam(r, "jobId")
-	w.Header().Set("Content-Type", "application/json")
-
-	val, ok := s.jobs.Load(jobId)
-	if !ok {
-		userIdInt, _ := strconv.Atoi(chi.URLParam(r, "userId"))
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"response": map[string]interface{}{
-				"isCompleted": true,
-				"isFailed":    false,
-				"progress": map[string]interface{}{
-					"total":     1,
-					"completed": 1,
-					"percent":   100,
-				},
-				"result": map[string]interface{}{
-					"success": true,
-					"userId":  userIdInt,
-					"nodes":   []interface{}{},
-				},
-			},
-		})
-		return
-	}
-
-	job := val.(*JobResult)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": job,
-	})
-}
-
-func (s *StubHandler) ConnectionsByNode(w http.ResponseWriter, r *http.Request) {
-	nodeUuid := chi.URLParam(r, "nodeUuid")
-	jobId := uuid.New().String()
-
-	s.jobs.Store(jobId, &JobResult{
-		IsCompleted: false,
-		IsFailed:    false,
-		CreatedAt:   time.Now(),
-	})
-
-	go func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				s.jobs.Store(jobId, &JobResult{
-					IsCompleted: true,
-					IsFailed:    true,
-					Result: map[string]interface{}{
-						"success":  false,
-						"nodeUuid": nodeUuid,
-						"users":    []interface{}{},
-					},
-					CreatedAt: time.Now(),
-				})
-			}
-		}()
-
-		var node database.Node
-		if err := s.db.Where("uuid = ?", nodeUuid).First(&node).Error; err != nil {
-			s.jobs.Store(jobId, &JobResult{
-				IsCompleted: true,
-				IsFailed:    true,
-				Result: map[string]interface{}{
-					"success":  false,
-					"nodeUuid": nodeUuid,
-					"users":    []interface{}{},
-				},
-				CreatedAt: time.Now(),
-			})
-			return
-		}
-
-		client := s.getNodeClient()
-		if client == nil {
-			s.jobs.Store(jobId, &JobResult{
-				IsCompleted: true,
-				IsFailed:    false,
-				Result: map[string]interface{}{
-					"success":  true,
-					"nodeUuid": nodeUuid,
-					"users":    []interface{}{},
-				},
-				CreatedAt: time.Now(),
-			})
-			return
-		}
-
-		rawUsers, err := client.GetUsersIpList(&node)
-		if err != nil {
-			s.jobs.Store(jobId, &JobResult{
-				IsCompleted: true,
-				IsFailed:    false,
-				Result: map[string]interface{}{
-					"success":  false,
-					"nodeUuid": nodeUuid,
-					"users":    []interface{}{},
-				},
-				CreatedAt: time.Now(),
-			})
-			return
-		}
-
-		type NodeUserFormatted struct {
-			UserID int                      `json:"userId"`
-			IPs    []map[string]interface{} `json:"ips"`
-		}
-		formattedUsers := make([]NodeUserFormatted, 0, len(rawUsers))
-		for _, u := range rawUsers {
-			ipsList := make([]map[string]interface{}, 0, len(u.IPs))
-			for _, ipInfo := range u.IPs {
-				ipsList = append(ipsList, map[string]interface{}{
-					"ip":       ipInfo.IP,
-					"lastSeen": formatLastSeen(ipInfo.LastSeen),
-				})
-			}
-			formattedUsers = append(formattedUsers, NodeUserFormatted{
-				UserID: u.UserID,
-				IPs:    ipsList,
-			})
-		}
-
-		s.jobs.Store(jobId, &JobResult{
-			IsCompleted: true,
-			IsFailed:    false,
-			Result: map[string]interface{}{
-				"success":  true,
-				"nodeUuid": nodeUuid,
-				"users":    formattedUsers,
-			},
-			CreatedAt: time.Now(),
-		})
-	}()
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"jobId": jobId,
-		},
-	})
-}
-
-func (s *StubHandler) ConnectionsByNodeResult(w http.ResponseWriter, r *http.Request) {
-	jobId := chi.URLParam(r, "jobId")
-	w.Header().Set("Content-Type", "application/json")
-
-	val, ok := s.jobs.Load(jobId)
-	if !ok {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"response": map[string]interface{}{
-				"isCompleted": true,
-				"isFailed":    false,
-				"result": map[string]interface{}{
-					"success":  true,
-					"nodeUuid": jobId,
-					"users":    []interface{}{},
-				},
-			},
-		})
-		return
-	}
-
-	job := val.(*JobResult)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": job,
 	})
 }
 
@@ -1340,44 +1063,32 @@ func (s *StubHandler) GetSubHistory(w http.ResponseWriter, r *http.Request) {
 
 func (s *StubHandler) GetSubHistoryStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	result, err, _ := s.historyStats.Do("subscription-history", func() (interface{}, error) { return s.readSubHistoryStats() })
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(result)
+}
+
+func (s *StubHandler) readSubHistoryStats() (map[string]interface{}, error) {
 	type AppStat struct {
 		App   string `json:"app"`
 		Count int    `json:"count"`
 	}
-	type userAgentCount struct {
-		UserAgent string `gorm:"column:user_agent"`
-		Count     int    `gorm:"column:count"`
+	app := `CASE WHEN strpos(user_agent, '/') > 0 THEN split_part(user_agent, '/', 1) ELSE split_part(user_agent, ' ', 1) END COLLATE "C"`
+	if s.db.Dialector.Name() == "sqlite" {
+		app = `CASE
+			WHEN instr(user_agent, '/') > 0 THEN substr(user_agent, 1, instr(user_agent, '/') - 1)
+			WHEN instr(user_agent, ' ') > 0 THEN substr(user_agent, 1, instr(user_agent, ' ') - 1)
+			ELSE user_agent END`
 	}
-	var userAgents []userAgentCount
+	byParsedApp := make([]AppStat, 0)
 	if err := s.db.Model(&database.UserSubscriptionRequestHistory{}).
-		Select("user_agent, COUNT(id) AS count").
-		Where("user_agent IS NOT NULL").
-		Group("user_agent").Scan(&userAgents).Error; err != nil {
-		http.Error(w, "failed to load subscription history statistics", http.StatusInternalServerError)
-		return
-	}
-	agentCounts := make(map[string]int)
-	for _, row := range userAgents {
-		app := row.UserAgent
-		if slash := strings.IndexByte(app, '/'); slash >= 0 {
-			app = app[:slash]
-		} else if space := strings.IndexByte(app, ' '); space >= 0 {
-			app = app[:space]
-		}
-		agentCounts[app] += row.Count
-	}
-	byParsedApp := make([]AppStat, 0, len(agentCounts))
-	for app, count := range agentCounts {
-		byParsedApp = append(byParsedApp, AppStat{App: app, Count: count})
-	}
-	sort.Slice(byParsedApp, func(i, j int) bool {
-		if byParsedApp[i].Count == byParsedApp[j].Count {
-			return byParsedApp[i].App < byParsedApp[j].App
-		}
-		return byParsedApp[i].Count > byParsedApp[j].Count
-	})
-	if len(byParsedApp) > 50 {
-		byParsedApp = byParsedApp[:50]
+		Select(app + " AS app, COUNT(*) AS count").
+		Where("user_agent IS NOT NULL").Group("app").Order("count DESC, app ASC").Limit(50).
+		Scan(&byParsedApp).Error; err != nil {
+		return nil, errors.New("failed to load subscription history statistics")
 	}
 
 	type HourlyStat struct {
@@ -1397,8 +1108,7 @@ func (s *StubHandler) GetSubHistoryStats(w http.ResponseWriter, r *http.Request)
 		Select(dateExpression+" AS date_time, COUNT(id) AS request_count").
 		Where("request_at >= ?", time.Now().UTC().Add(-48*time.Hour)).
 		Group("date_time").Order("date_time ASC").Scan(&hourlyRows).Error; err != nil {
-		http.Error(w, "failed to load hourly subscription statistics", http.StatusInternalServerError)
-		return
+		return nil, errors.New("failed to load hourly subscription statistics")
 	}
 	hourlyRequestStats := make([]HourlyStat, 0, len(hourlyRows))
 	for _, row := range hourlyRows {
@@ -1409,12 +1119,12 @@ func (s *StubHandler) GetSubHistoryStats(w http.ResponseWriter, r *http.Request)
 		hourlyRequestStats = append(hourlyRequestStats, HourlyStat{DateTime: dateTime, RequestCount: row.Count})
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	return map[string]interface{}{
 		"response": map[string]interface{}{
 			"byParsedApp":        byParsedApp,
 			"hourlyRequestStats": hourlyRequestStats,
 		},
-	})
+	}, nil
 }
 
 func colorFromUUID(id string) string {

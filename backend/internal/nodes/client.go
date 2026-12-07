@@ -19,10 +19,18 @@ import (
 	"gowave/internal/database"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/klauspost/compress/zstd"
+)
+
+const (
+	startXrayPath           = "/node/xray/start"
+	startXrayHeaderTimeout  = 75 * time.Second
+	startXrayRequestTimeout = 85 * time.Second
 )
 
 type Client struct {
 	httpClient         *http.Client
+	startHTTPClient    *http.Client
 	geocheckHTTPClient *http.Client
 	rsaPrivKey         *rsa.PrivateKey
 }
@@ -92,6 +100,8 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 		TLSClientConfig:       tlsConfig,
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
+	startTransport := transport.Clone()
+	startTransport.ResponseHeaderTimeout = startXrayHeaderTimeout
 	geocheckTransport := transport.Clone()
 	// A cold node can spend 30s fetching GeoCheck and 45s running it.
 	geocheckTransport.ResponseHeaderTimeout = 80 * time.Second
@@ -114,6 +124,10 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   30 * time.Second,
+		},
+		startHTTPClient: &http.Client{
+			Transport: startTransport,
+			Timeout:   startXrayRequestTimeout,
 		},
 		geocheckHTTPClient: &http.Client{
 			Transport: geocheckTransport,
@@ -140,9 +154,6 @@ func (c *Client) generateToken() (string, error) {
 }
 
 func (c *Client) doRequest(ctx context.Context, method, url string, body interface{}) (*http.Response, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	var bodyReader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -151,13 +162,22 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body interfa
 		}
 		bodyReader = bytes.NewReader(data)
 	}
+	return c.sendRequest(ctx, method, url, bodyReader, "")
+}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
+func (c *Client) sendRequest(ctx context.Context, method, url string, body io.Reader, encoding string) (*http.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if encoding != "" {
+		req.Header.Set("Content-Encoding", encoding)
+	}
 	// Request the real gowave-node release version instead of its compatibility version.
 	req.Header.Set("X-Better-One", "true")
 
@@ -165,8 +185,15 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body interfa
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	if req.URL.Path == GeocheckPath && c.geocheckHTTPClient != nil {
-		return c.geocheckHTTPClient.Do(req)
+	switch req.URL.Path {
+	case GeocheckPath:
+		if c.geocheckHTTPClient != nil {
+			return c.geocheckHTTPClient.Do(req)
+		}
+	case startXrayPath:
+		if c.startHTTPClient != nil {
+			return c.startHTTPClient.Do(req)
+		}
 	}
 	return c.httpClient.Do(req)
 }
@@ -189,7 +216,11 @@ type NodeHealthCheckResult struct {
 }
 
 func (c *Client) CheckHealth(node *database.Node) (NodeHealthCheckResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.checkHealth(context.Background(), node)
+}
+
+func (c *Client) checkHealth(ctx context.Context, node *database.Node) (NodeHealthCheckResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// Compatible node endpoint is /node/xray/healthcheck
 	url := fmt.Sprintf("https://%s:%d/node/xray/healthcheck", node.Address, getNodePort(node))
@@ -289,10 +320,34 @@ func (c *Client) SyncPlugin(node *database.Node, payload map[string]interface{})
 }
 
 func (c *Client) StartXray(node *database.Node, payload map[string]interface{}) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	return c.startXray(context.Background(), node, payload)
+}
+
+func (c *Client) startXray(ctx context.Context, node *database.Node, payload map[string]interface{}) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, startXrayRequestTimeout)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/xray/start", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	url := fmt.Sprintf("https://%s:%d%s", node.Address, getNodePort(node), startXrayPath)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return false, err
+	}
+	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedFastest))
+	if err != nil {
+		return false, err
+	}
+	compressed := encoder.EncodeAll(data, nil)
+	if err := encoder.Close(); err != nil {
+		return false, err
+	}
+	resp, err := c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(compressed), "zstd")
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode == http.StatusUnsupportedMediaType {
+		// Older nodes can reject the encoding before processing the request.
+		resp.Body.Close()
+		resp, err = c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(data), "")
+	}
 	if err != nil {
 		return false, err
 	}
@@ -313,6 +368,9 @@ func (c *Client) StartXray(node *database.Node, payload map[string]interface{}) 
 		} `json:"response"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		return true, nil
 	}
 
@@ -351,7 +409,11 @@ type NodeUserSession struct {
 }
 
 func (c *Client) GetUsersIpList(node *database.Node) ([]NodeUserSession, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.GetUsersIPListContext(context.Background(), node)
+}
+
+func (c *Client) GetUsersIPListContext(ctx context.Context, node *database.Node) ([]NodeUserSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	url := fmt.Sprintf("https://%s:%d/node/stats/get-users-ip-list", node.Address, getNodePort(node))
 	resp, err := c.doRequest(ctx, "GET", url, nil)
@@ -572,7 +634,11 @@ type NodeSystemStatsResponse struct {
 }
 
 func (c *Client) GetSystemStats(node *database.Node) (*NodeSystemStatsResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.getSystemStats(context.Background(), node)
+}
+
+func (c *Client) getSystemStats(ctx context.Context, node *database.Node) (*NodeSystemStatsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	url := fmt.Sprintf("https://%s:%d/node/stats/get-system-stats", node.Address, getNodePort(node))
 	resp, err := c.doRequest(ctx, "GET", url, nil)
@@ -595,7 +661,11 @@ func (c *Client) GetSystemStats(node *database.Node) (*NodeSystemStatsResponse, 
 }
 
 func (c *Client) GetUsersStats(node *database.Node, reset bool) ([]NodeUserTraffic, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.getUsersStats(context.Background(), node, reset)
+}
+
+func (c *Client) getUsersStats(ctx context.Context, node *database.Node, reset bool) ([]NodeUserTraffic, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	url := fmt.Sprintf("https://%s:%d/node/stats/get-users-stats", node.Address, getNodePort(node))
 	resp, err := c.doRequest(ctx, "POST", url, map[string]bool{"reset": reset})
@@ -632,7 +702,11 @@ type NodeCombinedStatsResponse struct {
 }
 
 func (c *Client) GetCombinedStats(node *database.Node, reset bool) (*NodeCombinedStatsResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.getCombinedStats(context.Background(), node, reset)
+}
+
+func (c *Client) getCombinedStats(ctx context.Context, node *database.Node, reset bool) (*NodeCombinedStatsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	url := fmt.Sprintf("https://%s:%d/node/stats/get-combined-stats", node.Address, getNodePort(node))
 	resp, err := c.doRequest(ctx, "POST", url, map[string]bool{"reset": reset})

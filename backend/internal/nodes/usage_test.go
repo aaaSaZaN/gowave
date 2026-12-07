@@ -1,6 +1,7 @@
 package nodes
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -84,6 +85,57 @@ func TestRecordUserUsageBillsHistoryAndFirstConnection(t *testing.T) {
 	db.Model(&database.Job{}).Where("kind = 'webhook' AND entity_id = 'user.first_connected'").Count(&events)
 	if events != 1 {
 		t.Fatalf("first_connected events = %d, want 1", events)
+	}
+}
+
+func TestBufferedUsageCoalescesHistoryAndBillsImmediately(t *testing.T) {
+	db := usageDB(t)
+	node := database.Node{UUID: "history-node", Name: "history-node", Address: "192.0.2.1", ConsumptionMultiplier: 2_000_000_000}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	users := []database.User{{Username: "buffered", ShortUUID: "buffered"}, {Username: "deleted", ShortUUID: "deleted"}}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range users {
+		if err := db.Create(&database.UserTraffic{ID: user.ID}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{db: db}
+	writer := newUsageHistoryWriter(db)
+	s.usageHistory.Store(writer)
+	day := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	for i, bytes := range []int64{100, 40, 7} {
+		stamp := day.Add(time.Duration(i) * 24 * time.Hour / 2)
+		if online := s.recordUserUsage(&node, []NodeUserTraffic{
+			{Username: itoa(users[0].ID), Uplink: bytes},
+			{Username: itoa(users[1].ID), Uplink: 10},
+		}, stamp); online != 2 {
+			t.Fatalf("online = %d, want 2", online)
+		}
+	}
+	var traffic database.UserTraffic
+	if err := db.First(&traffic, users[0].ID).Error; err != nil || traffic.UsedTrafficBytes != 294 {
+		t.Fatalf("traffic awaiting history flush: %+v (%v)", traffic, err)
+	}
+	var before int64
+	if err := db.Model(&database.NodesUserUsageHistory{}).Count(&before).Error; err != nil || before != 0 {
+		t.Fatalf("history count before flush = %d (%v)", before, err)
+	}
+	if err := db.Delete(&users[1]).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	writer.run(ctx)
+	var rows []database.NodesUserUsageHistory
+	if err := db.Order("created_at").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].UserID != users[0].ID || rows[0].TotalBytes != 140 || rows[1].TotalBytes != 7 || !rows[0].CreatedAt.Equal(day) {
+		t.Fatalf("daily history: %+v", rows)
 	}
 }
 

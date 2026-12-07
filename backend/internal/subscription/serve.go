@@ -289,7 +289,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ctx *srrContext,
 			return
 		}
 	} else {
-		h.upsertHwidQuietly(user, ctx.Hwid, ctx.IP)
+		h.recordHwid(user, ctx.Hwid, ctx.IP, false)
 	}
 
 	ctx.resolveConfigType()

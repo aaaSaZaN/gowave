@@ -638,20 +638,22 @@ type AuthChallenge struct {
 }
 
 type Job struct {
-	ID          string     `gorm:"primaryKey;type:varchar(64)" json:"id"`
-	Kind        string     `gorm:"index;type:varchar(64)" json:"kind"`
-	EntityID    string     `gorm:"index;type:varchar(64)" json:"entityId"`
-	Target      string     `gorm:"index;type:varchar(255)" json:"target"`
-	Revision    uint64     `json:"revision"`
-	Payload     string     `gorm:"type:text" json:"-"`
-	Result      string     `gorm:"type:text" json:"-"`
-	State       string     `gorm:"index;type:varchar(16);default:'pending'" json:"state"`
-	Attempts    int        `json:"attempts"`
-	AvailableAt time.Time  `gorm:"index" json:"availableAt"`
-	LeaseUntil  *time.Time `gorm:"index" json:"leaseUntil"`
-	LastError   string     `gorm:"type:text" json:"lastError"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
+	ID            string     `gorm:"primaryKey;type:varchar(64)" json:"id"`
+	Kind          string     `gorm:"index;type:varchar(64)" json:"kind"`
+	EntityID      string     `gorm:"index;type:varchar(64)" json:"entityId"`
+	Target        string     `gorm:"index;type:varchar(255)" json:"target"`
+	Revision      uint64     `json:"revision"`
+	UserIDFrom    *uint64    `json:"-"`
+	UserIDThrough *uint64    `json:"-"`
+	Payload       string     `gorm:"type:text" json:"-"`
+	Result        string     `gorm:"type:text" json:"-"`
+	State         string     `gorm:"index;type:varchar(16);default:'pending'" json:"state"`
+	Attempts      int        `json:"attempts"`
+	AvailableAt   time.Time  `gorm:"index" json:"availableAt"`
+	LeaseUntil    *time.Time `gorm:"index" json:"leaseUntil"`
+	LastError     string     `gorm:"type:text" json:"lastError"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 type ScheduledExecution struct {
@@ -672,9 +674,10 @@ type UserMeta struct {
 func (UserMeta) TableName() string { return "user_meta" }
 
 type NodeMeta struct {
-	NodeID   uint64 `gorm:"primaryKey;column:node_id" json:"nodeId"`
-	Metadata string `gorm:"type:text" json:"metadata"`
-	Node     Node   `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
+	NodeID      uint64  `gorm:"primaryKey;column:node_id" json:"nodeId"`
+	Metadata    string  `gorm:"type:text" json:"metadata"`
+	LiveMetrics *string `gorm:"type:text" json:"-"`
+	Node        Node    `gorm:"foreignKey:NodeID;references:ID;constraint:OnDelete:CASCADE" json:"-"`
 }
 
 func (NodeMeta) TableName() string { return "node_meta" }

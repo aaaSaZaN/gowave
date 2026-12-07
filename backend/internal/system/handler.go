@@ -439,33 +439,36 @@ func (h *Handler) GetBandwidthStats(w http.ResponseWriter, r *http.Request) {
 	prevYearStart := curYearStart.AddDate(-1, 0, 0)
 	prevYearEnd := curYearStart.Add(-time.Nanosecond)
 
-	getUsage := func(start, end time.Time) int64 {
-		var total int64
-		h.db.Raw("SELECT COALESCE(SUM(total_bytes), 0) FROM nodes_usage_history WHERE created_at >= ? AND created_at <= ?", start, end).Scan(&total)
-		return total
+	timeRanges := [][2]time.Time{
+		{todayStart, todayEnd}, {yesterdayStart, yesterdayEnd},
+		{last7Start, last7End}, {prev7Start, prev7End},
+		{last30Start, last30End}, {prev30Start, prev30End},
+		{curMonthStart, curMonthEnd}, {prevMonthStart, prevMonthEnd},
+		{curYearStart, curYearEnd}, {prevYearStart, prevYearEnd},
+	}
+	const sum = "COALESCE(SUM(total_bytes) FILTER (WHERE created_at BETWEEN ? AND ?), 0)"
+	sums := make([]string, len(timeRanges))
+	values := make([]int64, len(timeRanges))
+	destinations := make([]interface{}, len(timeRanges))
+	args := make([]interface{}, 0, len(timeRanges)*2+2)
+	for i, dates := range timeRanges {
+		sums[i] = sum
+		destinations[i] = &values[i]
+		args = append(args, dates[0], dates[1])
+	}
+	args = append(args, prevYearStart, todayEnd)
+	row := h.db.Raw("SELECT "+strings.Join(sums, ", ")+" FROM nodes_usage_history WHERE created_at BETWEEN ? AND ?", args...).Row()
+	if err := row.Scan(destinations...); err != nil {
+		http.Error(w, "failed to load bandwidth statistics", http.StatusInternalServerError)
+		return
 	}
 
-	todayUsage := getUsage(todayStart, todayEnd)
-	yesterdayUsage := getUsage(yesterdayStart, yesterdayEnd)
-
-	last7Usage := getUsage(last7Start, last7End)
-	prev7Usage := getUsage(prev7Start, prev7End)
-
-	last30Usage := getUsage(last30Start, last30End)
-	prev30Usage := getUsage(prev30Start, prev30End)
-
-	curMonthUsage := getUsage(curMonthStart, curMonthEnd)
-	prevMonthUsage := getUsage(prevMonthStart, prevMonthEnd)
-
-	curYearUsage := getUsage(curYearStart, curYearEnd)
-	prevYearUsage := getUsage(prevYearStart, prevYearEnd)
-
 	var resp BandwidthStatsResponse
-	resp.Response.BandwidthLastTwoDays = calcBaseStat(todayUsage, yesterdayUsage)
-	resp.Response.BandwidthLastSevenDays = calcBaseStat(last7Usage, prev7Usage)
-	resp.Response.BandwidthLast30Days = calcBaseStat(last30Usage, prev30Usage)
-	resp.Response.BandwidthCalendarMonth = calcBaseStat(curMonthUsage, prevMonthUsage)
-	resp.Response.BandwidthCurrentYear = calcBaseStat(curYearUsage, prevYearUsage)
+	resp.Response.BandwidthLastTwoDays = calcBaseStat(values[0], values[1])
+	resp.Response.BandwidthLastSevenDays = calcBaseStat(values[2], values[3])
+	resp.Response.BandwidthLast30Days = calcBaseStat(values[4], values[5])
+	resp.Response.BandwidthCalendarMonth = calcBaseStat(values[6], values[7])
+	resp.Response.BandwidthCurrentYear = calcBaseStat(values[8], values[9])
 
 	json.NewEncoder(w).Encode(resp)
 }
@@ -513,38 +516,28 @@ func (h *Handler) GetNodesStatistics(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetRecap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	result, err, _ := h.stats.Do("recap", func() (interface{}, error) { return h.computeRecap() })
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(result)
+}
+
+func (h *Handler) computeRecap() (*RecapResponse, error) {
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	var totalUsers int64
-	var newUsersThisMonth int64
-	if err := h.db.Model(&database.User{}).Count(&totalUsers).Error; err != nil {
-		http.Error(w, "failed to load user recap", http.StatusInternalServerError)
-		return
+	var totals struct {
+		TotalUsers, NewUsers, TotalTraffic, MonthlyTraffic, TotalNodes, Countries int64
 	}
-	if err := h.db.Model(&database.User{}).Where("created_at >= ?", monthStart).Count(&newUsersThisMonth).Error; err != nil {
-		http.Error(w, "failed to load monthly user recap", http.StatusInternalServerError)
-		return
-	}
-
-	var thisMonthTrafficBytes, totalTrafficBytes int64
-	if err := h.db.Model(&database.NodesUsageHistory{}).Select("COALESCE(SUM(total_bytes), 0)").Where("created_at >= ?", monthStart).Scan(&thisMonthTrafficBytes).Error; err != nil {
-		http.Error(w, "failed to load monthly traffic recap", http.StatusInternalServerError)
-		return
-	}
-	if err := h.db.Model(&database.NodesUsageHistory{}).Select("COALESCE(SUM(total_bytes), 0)").Scan(&totalTrafficBytes).Error; err != nil {
-		http.Error(w, "failed to load total traffic recap", http.StatusInternalServerError)
-		return
-	}
-
-	var totalNodes int64
-	var distinctCountries int64
-	if err := h.db.Model(&database.Node{}).Count(&totalNodes).Error; err != nil {
-		http.Error(w, "failed to load node recap", http.StatusInternalServerError)
-		return
-	}
-	if err := h.db.Raw(`SELECT COUNT(DISTINCT CASE WHEN country_code IS NOT NULL AND country_code != '' AND country_code != 'XX' THEN country_code END) FROM nodes`).Scan(&distinctCountries).Error; err != nil {
-		http.Error(w, "failed to load country recap", http.StatusInternalServerError)
-		return
+	if err := h.db.Raw(`SELECT * FROM
+		(SELECT COUNT(*) AS total_users, COUNT(*) FILTER (WHERE created_at >= ?) AS new_users FROM users) AS users_summary
+		CROSS JOIN (SELECT COALESCE(SUM(total_bytes), 0) AS total_traffic,
+			COALESCE(SUM(total_bytes) FILTER (WHERE created_at >= ?), 0) AS monthly_traffic FROM nodes_usage_history) AS traffic_summary
+		CROSS JOIN (SELECT COUNT(*) AS total_nodes,
+			COUNT(DISTINCT CASE WHEN country_code <> '' AND country_code <> 'XX' THEN country_code END) AS countries FROM nodes) AS nodes_summary`,
+		monthStart, monthStart).Scan(&totals).Error; err != nil {
+		return nil, errors.New("failed to load system recap")
 	}
 
 	var initDate time.Time
@@ -556,18 +549,18 @@ func (h *Handler) GetRecap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var resp RecapResponse
-	resp.Response.ThisMonth.Users = int(newUsersThisMonth)
-	resp.Response.ThisMonth.Traffic = fmt.Sprintf("%d", thisMonthTrafficBytes)
-	resp.Response.Total.Users = int(totalUsers)
-	resp.Response.Total.Nodes = int(totalNodes)
-	resp.Response.Total.Traffic = fmt.Sprintf("%d", totalTrafficBytes)
+	resp.Response.ThisMonth.Users = int(totals.NewUsers)
+	resp.Response.ThisMonth.Traffic = fmt.Sprintf("%d", totals.MonthlyTraffic)
+	resp.Response.Total.Users = int(totals.TotalUsers)
+	resp.Response.Total.Nodes = int(totals.TotalNodes)
+	resp.Response.Total.Traffic = fmt.Sprintf("%d", totals.TotalTraffic)
 	resp.Response.Total.NodesRam = "0 B"
 	resp.Response.Total.NodesCpuCores = 0
-	resp.Response.Total.DistinctCountries = int(distinctCountries)
+	resp.Response.Total.DistinctCountries = int(totals.Countries)
 	resp.Response.Version = AppVersion
 	resp.Response.InitDate = initDate.UTC().Format(time.RFC3339)
 
-	json.NewEncoder(w).Encode(resp)
+	return &resp, nil
 }
 
 func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {

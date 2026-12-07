@@ -17,6 +17,16 @@ func TestMissingComputedProfileReturnsNotFound(t *testing.T) {
 	}
 }
 
+func TestLegacyBulkActionStubsAreNotExposed(t *testing.T) {
+	e := newProbeEnv(t)
+	for _, suffix := range []string{"", "/reset-traffic", "/delete", "/status-modification", "/profile-modification", "/template-modification"} {
+		status, body := e.do(http.MethodPost, "/api/users/bulk-actions"+suffix, nil)
+		if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+			t.Fatalf("obsolete bulk action %q: %d %s", suffix, status, body)
+		}
+	}
+}
+
 func TestHwidTopUsersReturnsRankedPage(t *testing.T) {
 	e := newProbeEnv(t)
 	if err := e.db.Exec("INSERT INTO users (id, username, short_uuid) VALUES (10, 'first', 'first'), (20, 'second', 'second')").Error; err != nil {

@@ -22,6 +22,7 @@ type Handler struct {
 	subPublicDomain string
 	disableHistory  bool
 	history         *historyWriter
+	hwid            *hwidWriter
 	cache           *subCache
 	userCache       *UserLRUCache
 }
@@ -31,6 +32,7 @@ func NewHandler(db *gorm.DB, subPublicDomain string, userCacheSize int, userCach
 		db:              db,
 		subPublicDomain: subPublicDomain,
 		history:         newHistoryWriter(db),
+		hwid:            &hwidWriter{db: db},
 		cache:           &subCache{now: time.Now},
 		userCache:       newUserLRUCache(userCacheSize, userCacheTTL),
 	}
@@ -56,12 +58,14 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 		return user, squads, nil
 	}
 
-	generation := h.userCache.Generation()
+	tok := h.userCache.BeginLoad()
+	defer h.userCache.EndLoad()
 	started := h.userCache.now()
-	// A request must not join a load from before a local invalidation or
-	// one old enough to outlive the freshness window for external writes.
+	// A request must not block behind a load started before an invalidation or
+	// old enough to outlive the TTL window. SetIfFresh still checks the resolved
+	// user ID so unrelated concurrent invalidations do not drop cold cache fills.
 	window := started.UnixNano() / int64(h.userCache.ttl)
-	key := strconv.FormatUint(generation, 10) + ":" + strconv.FormatInt(window, 10) + ":" + shortUUID
+	key := strconv.FormatUint(tok.purgeGen, 10) + ":" + strconv.FormatUint(tok.evictSeq, 10) + ":" + strconv.FormatInt(window, 10) + ":" + shortUUID
 	val, err, _ := h.userCache.sf.Do(key, func() (interface{}, error) {
 		if cached, ok := h.userCache.Get(shortUUID); ok {
 			return cached, nil
@@ -79,7 +83,7 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 			InternalSquads: squads,
 			ExpiresAt:      started.Add(h.userCache.ttl),
 		}
-		h.userCache.Set(shortUUID, data, generation)
+		h.userCache.SetIfFresh(shortUUID, data, tok)
 		return data, nil
 	})
 	if err != nil {
@@ -89,13 +93,18 @@ func (h *Handler) findUserWithSquads(shortUUID string) (*database.User, []string
 	return cloneUser(data.User), cloneSquads(data.InternalSquads), nil
 }
 
-// RunHistoryWriter records subscription requests in the background until ctx
-// ends. Without it, requests write their history inline.
-func (h *Handler) RunHistoryWriter(ctx context.Context) { h.history.Run(ctx) }
+// StartRequestWriters moves best-effort subscription records to background writers.
+func (h *Handler) StartRequestWriters(ctx context.Context) {
+	h.hwid.start(ctx)
+	go h.history.Run(ctx)
+}
 
-// WaitHistoryWriter waits for queued history rows after RunHistoryWriter's
-// context was cancelled.
-func (h *Handler) WaitHistoryWriter(timeout time.Duration) { h.history.Wait(timeout) }
+// WaitRequestWriters shares the shutdown deadline between both writers.
+func (h *Handler) WaitRequestWriters(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	h.history.Wait(timeout)
+	h.hwid.wait(time.Until(deadline))
+}
 
 // SetDisableHistory follows SERVICE_DISABLE_SRH_RECORDS.
 func (h *Handler) SetDisableHistory(disabled bool) {

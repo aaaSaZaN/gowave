@@ -14,9 +14,24 @@ import (
 
 // The public subscription path reads the same settings, templates, external
 // squads and host graph on every request. They are cached in memory and
-// dropped after local writes. The TTL bounds visibility of changes from
-// another process (CLI import or a second instance).
+// dropped after writes. The TTL also bounds staleness if a database
+// notification is unavailable.
 var CacheTTL = 5 * time.Second
+
+// InvalidateConfig drops cached settings, templates, and host mappings.
+func (h *Handler) InvalidateConfig() { h.cache.generation.Add(1) }
+
+// InvalidateUsers evicts the affected users. A nil list evicts all users.
+func (h *Handler) InvalidateUsers(ids []uint64) {
+	if h.userCache == nil {
+		return
+	}
+	if ids == nil {
+		h.userCache.Purge()
+	} else {
+		h.userCache.invalidateUsers(ids)
+	}
+}
 
 // cachedTables are every table the cached values are read from, plus the
 // parents whose deletes cascade into them.
@@ -41,28 +56,44 @@ var (
 // Register once at handler construction. Schedule invalidations after the SQL
 // statement so they run on commit of the actual containing transaction.
 func (h *Handler) registerCacheInvalidation() {
-	notice := func(tx *gorm.DB) {
+	notice := func(tx *gorm.DB, change *database.UserChange) {
 		if tx.Error != nil || tx.DryRun {
 			return
 		}
-		if change := database.GetUserTrafficChange(tx); change != nil {
-			if h.userCache != nil {
-				database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
-			}
+		if touchesCachedTables(tx.Statement) {
+			database.AfterCommit(tx, h.cache, h.InvalidateConfig)
+		}
+		if h.userCache == nil || !touchesUserTables(tx.Statement) {
 			return
 		}
-		if touchesCachedTables(tx.Statement) {
-			database.AfterCommit(tx, h.cache, func() { h.cache.generation.Add(1) })
+		if change == nil {
+			change = database.GetUserChange(tx)
 		}
-		if h.userCache != nil && touchesUserTables(tx.Statement) {
+		if change != nil {
+			if len(change.IDs) != 0 {
+				database.AfterCommit(tx, change, func() { h.userCache.invalidateUsers(change.IDs) })
+			}
+		} else {
 			database.AfterCommit(tx, h.userCache, h.userCache.Purge)
 		}
 	}
+	write := func(tx *gorm.DB) { notice(tx, nil) }
+	create := func(tx *gorm.DB) {
+		// The database assigns the ID during a normal user insert. Upserts
+		// can write a different existing row through a unique constraint.
+		if user, ok := tx.Statement.Dest.(*database.User); ok && user != nil && user.ID != 0 {
+			if _, upsert := tx.Statement.Clauses["ON CONFLICT"]; !upsert {
+				notice(tx, &database.UserChange{IDs: []uint64{user.ID}})
+				return
+			}
+		}
+		write(tx)
+	}
 	callbacks := h.db.Callback()
-	_ = callbacks.Create().After("gorm:create").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_create", notice)
-	_ = callbacks.Update().After("gorm:update").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_update", notice)
-	_ = callbacks.Delete().After("gorm:delete").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_delete", notice)
-	_ = callbacks.Raw().After("gorm:raw").Register("subscription:cache_raw", notice)
+	_ = callbacks.Create().After("gorm:create").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_create", create)
+	_ = callbacks.Update().After("gorm:update").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_update", write)
+	_ = callbacks.Delete().After("gorm:delete").Before("gorm:commit_or_rollback_transaction").Register("subscription:cache_delete", write)
+	_ = callbacks.Raw().After("gorm:raw").Register("subscription:cache_raw", write)
 }
 
 func touchesCachedTables(statement *gorm.Statement) bool {

@@ -10,7 +10,11 @@ import (
 
 // commitPool lets write callbacks attach invalidations to the SQL transaction
 // that owns the write, including explicit GORM transactions and raw Exec.
-type commitPool struct{ *sql.DB }
+type commitPool struct {
+	*sql.DB
+	cacheOrigin string
+	directURL   string
+}
 
 func (p *commitPool) GetDBConn() (*sql.DB, error) { return p.DB, nil }
 
@@ -65,17 +69,17 @@ func AfterCommit(db *gorm.DB, key any, action func()) {
 	}
 }
 
-const userTrafficChangeKey = "gowave:user_traffic_change"
+const userChangeKey = "gowave:user_change"
 
-// UserTrafficChange describes the users affected by a scoped traffic write.
-type UserTrafficChange struct{ IDs []uint64 }
+// UserChange describes the known affected users for one or more writes.
+type UserChange struct{ IDs []uint64 }
 
-func WithUserTrafficChange(db *gorm.DB, ids []uint64) *gorm.DB {
-	return db.Session(&gorm.Session{}).Set(userTrafficChangeKey, &UserTrafficChange{IDs: ids})
+func WithUserChange(db *gorm.DB, ids []uint64) *gorm.DB {
+	return db.Session(&gorm.Session{}).Set(userChangeKey, &UserChange{IDs: ids}).Session(&gorm.Session{})
 }
 
-func GetUserTrafficChange(db *gorm.DB) *UserTrafficChange {
-	value, _ := db.Get(userTrafficChangeKey)
-	change, _ := value.(*UserTrafficChange)
+func GetUserChange(db *gorm.DB) *UserChange {
+	value, _ := db.Get(userChangeKey)
+	change, _ := value.(*UserChange)
 	return change
 }

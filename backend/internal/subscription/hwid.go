@@ -88,26 +88,15 @@ func optionalIP(ip string) *string {
 	return &ip
 }
 
-// upsertHwidDevice ports UpsertHwidUserDeviceCommand: absent fields keep
-// their stored values and no event is emitted.
-func upsertHwidDevice(db *gorm.DB, userID uint64, headers *hwidHeaders, ip string) error {
+func newHwidDevice(userID uint64, headers *hwidHeaders, ip string) database.HwidDevice {
 	now := time.Now().UTC()
-	device := database.HwidDevice{HWID: headers.HWID, UserID: userID, Platform: headers.Platform, OSVersion: headers.OSVersion,
+	return database.HwidDevice{HWID: headers.HWID, UserID: userID, Platform: headers.Platform, OSVersion: headers.OSVersion,
 		DeviceModel: headers.DeviceModel, UserAgent: headers.UserAgent, RequestIP: optionalIP(ip), CreatedAt: now, UpdatedAt: now}
-	columns := []string{"updated_at"}
-	for column, value := range map[string]*string{"platform": device.Platform, "os_version": device.OSVersion, "device_model": device.DeviceModel, "user_agent": device.UserAgent, "request_ip": device.RequestIP} {
-		if value != nil {
-			columns = append(columns, column)
-		}
-	}
-	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "hwid"}, {Name: "user_id"}}, DoUpdates: clause.AssignmentColumns(columns)}).Create(&device).Error
 }
 
-// upsertHwidQuietly ports checkAndUpsertHwidUserDevice: failures are logged
-// upstream and never affect the response.
-func (h *Handler) upsertHwidQuietly(user *database.User, headers *hwidHeaders, ip string) {
-	if headers != nil {
-		_ = upsertHwidDevice(h.db, user.ID, headers, ip)
+func (h *Handler) recordHwid(user *database.User, headers *hwidHeaders, ip string, existingOnly bool) {
+	if headers != nil && h.hwid != nil {
+		h.hwid.add(hwidUpdate{device: newHwidDevice(user.ID, headers, ip), existingOnly: existingOnly})
 	}
 }
 
@@ -116,11 +105,7 @@ var errLimitReached = errors.New("limit reached")
 // checkHwidDeviceLimit ports SubscriptionService.checkHwidDeviceLimit.
 func (h *Handler) checkHwidDeviceLimit(user *database.User, headers *hwidHeaders, settings hwidSettings, ip string) hwidCheckup {
 	if user.HWIDDeviceLimit != nil && *user.HWIDDeviceLimit == 0 {
-		if headers != nil {
-			if err := upsertHwidDevice(h.db, user.ID, headers, ip); err != nil {
-				return checkupLimited
-			}
-		}
+		h.recordHwid(user, headers, ip, false)
 		return checkupBypassed
 	}
 	if headers == nil {
@@ -128,9 +113,7 @@ func (h *Handler) checkHwidDeviceLimit(user *database.User, headers *hwidHeaders
 	}
 	var exists int64
 	if err := h.db.Model(&database.HwidDevice{}).Where("hwid = ? AND user_id = ?", headers.HWID, user.ID).Count(&exists).Error; err == nil && exists > 0 {
-		if err := upsertHwidDevice(h.db, user.ID, headers, ip); err != nil {
-			return checkupLimited
-		}
+		h.recordHwid(user, headers, ip, true)
 		return checkupAllowed
 	}
 	limit := settings.FallbackDeviceLimit
@@ -163,9 +146,7 @@ func (h *Handler) checkHwidDeviceLimit(user *database.User, headers *hwidHeaders
 		if count >= int64(limit) {
 			return errLimitReached
 		}
-		now := time.Now().UTC()
-		device := database.HwidDevice{HWID: headers.HWID, UserID: user.ID, Platform: headers.Platform, OSVersion: headers.OSVersion,
-			DeviceModel: headers.DeviceModel, UserAgent: headers.UserAgent, RequestIP: optionalIP(ip), CreatedAt: now, UpdatedAt: now}
+		device := newHwidDevice(user.ID, headers, ip)
 		if err := tx.Create(&device).Error; err != nil {
 			return err
 		}
@@ -175,9 +156,7 @@ func (h *Handler) checkHwidDeviceLimit(user *database.User, headers *hwidHeaders
 		return checkupLimited
 	}
 	if existed {
-		if err := upsertHwidDevice(h.db, user.ID, headers, ip); err != nil {
-			return checkupLimited
-		}
+		h.recordHwid(user, headers, ip, true)
 	}
 	return checkupAllowed
 }

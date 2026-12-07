@@ -90,6 +90,32 @@ func TestGetStatsCountsUsersByStatus(t *testing.T) {
 	}
 }
 
+func TestBandwidthAggregatesOverlappingIntervals(t *testing.T) {
+	db := testdb.Open(t)
+	node := database.Node{UUID: "traffic-node", Name: "traffic-node", Address: "192.0.2.1"}
+	if err := db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	for distance, bytes := range map[int]uint64{0: 100, 1: 40, 10: 25} {
+		row := database.NodesUsageHistory{NodeUUID: node.UUID, CreatedAt: today.AddDate(0, 0, -distance), TotalBytes: bytes}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := httptest.NewRecorder()
+	NewHandler(db).GetBandwidthStats(w, httptest.NewRequest(http.MethodGet, "/api/system/stats/bandwidth?tz=UTC", nil))
+	var got BandwidthStatsResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("bandwidth response: %d %s", w.Code, w.Body.String())
+	}
+	if got.Response.BandwidthLastTwoDays != calcBaseStat(100, 40) ||
+		got.Response.BandwidthLastSevenDays != calcBaseStat(140, 25) ||
+		got.Response.BandwidthLast30Days != calcBaseStat(165, 0) {
+		t.Fatalf("unexpected bandwidth totals: %+v", got.Response)
+	}
+}
+
 func TestReadProcMeminfo(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "meminfo")
 	content := "MemTotal:       16318412 kB\nMemFree:         1048576 kB\nMemAvailable:    8000000 kB\n"

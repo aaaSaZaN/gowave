@@ -2,13 +2,13 @@ package nodes
 
 import (
 	"cmp"
-	"errors"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"gowave/config"
 	"gowave/internal/database"
 	"gowave/internal/logx"
 	"gowave/internal/users"
@@ -22,6 +22,8 @@ import (
 type UsageOptions struct {
 	IgnoreBelowBytes   int64
 	DisableUserRecords bool
+	PollInterval       time.Duration
+	Writers            int
 }
 
 // SetUsageOptions applies the environment's usage accounting switches.
@@ -86,7 +88,7 @@ func (s *Service) recordUserUsage(node *database.Node, stats []NodeUserTraffic, 
 		batch := usage[start:min(start+500, len(usage))]
 		var err error
 		for attempt := 1; attempt <= usageWriteAttempts; attempt++ {
-			if err = s.writeUsageBatch(node, batch, now, day); err == nil || !retryableTxError(err) {
+			if err = s.writeUsageBatch(node, batch, now, day); !database.IsRetryableTransactionError(err) {
 				break
 			}
 		}
@@ -98,20 +100,30 @@ func (s *Service) recordUserUsage(node *database.Node, stats []NodeUserTraffic, 
 	return online
 }
 
-const (
-	usageWriteAttempts = 3
-	// usageWriters bounds concurrent usage transactions. Hundreds of nodes
-	// poll every few seconds; unbounded, their transactions (and the row
-	// locks they wait on) took every pooled connection and API requests
-	// queued behind them for seconds. Waiting polls hold no connection.
-	usageWriters = 4
-)
+const usageWriteAttempts = 3
 
 func (s *Service) writeUsageBatch(node *database.Node, batch []userUsage, now, day time.Time) error {
-	s.usageOnce.Do(func() { s.usageSlots = make(chan struct{}, usageWriters) })
+	writer := s.usageHistory.Load()
+	history, err := s.commitUsageBatch(node, batch, now, day, writer == nil)
+	if err == nil && writer != nil && len(history) > 0 {
+		writer.add(history)
+	}
+	return err
+}
+
+func (s *Service) commitUsageBatch(node *database.Node, batch []userUsage, now, day time.Time, inlineHistory bool) ([]database.NodesUserUsageHistory, error) {
+	// Waiting polls hold no connection and leave pool capacity for the API.
+	s.usageOnce.Do(func() {
+		writers := s.usage.Writers
+		if writers <= 0 {
+			writers = config.DefaultUsageWriters
+		}
+		s.usageSlots = make(chan struct{}, writers)
+	})
 	s.usageSlots <- struct{}{}
 	defer func() { <-s.usageSlots }()
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var history []database.NodesUserUsageHistory
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		ids := make([]uint64, len(batch))
 		for i, entry := range batch {
 			ids[i] = entry.id
@@ -149,7 +161,7 @@ func (s *Service) writeUsageBatch(node *database.Node, batch []userUsage, now, d
 			args = append(args, entry.id, entry.billed)
 		}
 		args = append(args, now, now, node.UUID)
-		if err := database.WithUserTrafficChange(tx, ids).Exec(`UPDATE user_traffic SET
+		if err := database.WithUserChange(tx, ids).Exec(`UPDATE user_traffic SET
 			used_traffic_bytes = used_traffic_bytes + v.b,
 			lifetime_used_traffic_bytes = lifetime_used_traffic_bytes + v.b,
 			online_at = ?,
@@ -160,20 +172,14 @@ func (s *Service) writeUsageBatch(node *database.Node, batch []userUsage, now, d
 			return err
 		}
 		if !s.usage.DisableUserRecords {
-			history := make([]database.NodesUserUsageHistory, 0, len(batch))
+			history = make([]database.NodesUserUsageHistory, 0, len(batch))
 			for _, entry := range batch {
 				if entry.raw > 0 {
 					history = append(history, database.NodesUserUsageHistory{NodeID: node.ID, UserID: entry.id, TotalBytes: uint64(entry.raw), CreatedAt: day, UpdatedAt: now})
 				}
 			}
-			if len(history) > 0 {
-				if err := tx.Clauses(clause.OnConflict{
-					Columns: []clause.Column{{Name: "node_id"}, {Name: "created_at"}, {Name: "user_id"}},
-					DoUpdates: clause.Assignments(map[string]interface{}{
-						"total_bytes": gorm.Expr("nodes_user_usage_history.total_bytes + excluded.total_bytes"),
-						"updated_at":  gorm.Expr("excluded.updated_at"),
-					}),
-				}).Create(&history).Error; err != nil {
+			if inlineHistory && len(history) > 0 {
+				if err := writeNodeUsageHistory(tx, history); err != nil {
 					return err
 				}
 			}
@@ -183,19 +189,7 @@ func (s *Service) writeUsageBatch(node *database.Node, batch []userUsage, now, d
 		}
 		return nil
 	})
-}
-
-// retryableTxError reports PostgreSQL deadlocks and serialization failures,
-// which succeed when the transaction is simply run again.
-func retryableTxError(err error) bool {
-	var state interface{ SQLState() string }
-	if errors.As(err, &state) {
-		switch state.SQLState() {
-		case "40P01", "40001":
-			return true
-		}
-	}
-	return false
+	return history, err
 }
 
 func (s *Service) takePendingUsage(nodeUUID string) map[uint64]int64 {

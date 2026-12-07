@@ -66,6 +66,24 @@ func TestMigrationsFreshAndExisting(t *testing.T) {
 			if err := db.First(&host, "uuid = ?", host.UUID).Error; err != nil || host.Remark != "existing" || len(host.IncludeInSrrRules) != 0 {
 				t.Fatalf("existing host changed: %+v (%v)", host, err)
 			}
+			for _, statement := range []string{
+				"ALTER TABLE jobs DROP COLUMN user_id_from",
+				"ALTER TABLE jobs DROP COLUMN user_id_through",
+				"DELETE FROM gowave_migrations WHERE name = '012_job_user_ranges.sql'",
+				"INSERT INTO jobs (id, kind, target, state, payload) VALUES ('old-job', 'user-sync-bulk', 'old-node', 'pending', '[]')",
+			} {
+				if err := db.Exec(statement).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := AutoMigrate(db); err != nil {
+				t.Fatal("job ranges migration:", err)
+			}
+			var job Job
+			if err := db.First(&job, "id = ?", "old-job").Error; err != nil || job.Target != "old-node" || job.State != "pending" ||
+				job.Payload != "[]" || job.UserIDFrom != nil || job.UserIDThrough != nil {
+				t.Fatalf("existing job changed: %+v (%v)", job, err)
+			}
 			if err := AutoMigrate(db); err != nil {
 				t.Fatal("migration replay:", err)
 			}
@@ -81,8 +99,12 @@ func TestMigrationsFreshAndExisting(t *testing.T) {
 			}
 			var count int64
 			db.Table("gowave_migrations").Count(&count)
-			if count != 11 {
-				t.Fatalf("expected 11 migrations, got %d", count)
+			expected := int64(14)
+			if dialect == "postgres" {
+				expected = 17 // Cache notifications and tuning are PostgreSQL-only.
+			}
+			if count != expected {
+				t.Fatalf("expected %d migrations, got %d", expected, count)
 			}
 		})
 	}

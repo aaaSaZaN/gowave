@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"gowave/config"
 	"gowave/internal/configrender"
 	"gowave/internal/database"
 	"gowave/internal/jobs"
@@ -56,20 +58,25 @@ type NodeVersionsResponse struct {
 }
 
 type Service struct {
-	db          *gorm.DB
-	client      *Client
-	metricsMu   sync.RWMutex
-	nodeMetrics map[string]*NodeHotMetrics
-	pollMu      sync.Mutex
-	polling     map[string]bool
-	checking    map[string]bool
-	usage       UsageOptions
+	db           *gorm.DB
+	client       *Client
+	metricsMu    sync.RWMutex
+	nodeMetrics  map[string]*NodeHotMetrics
+	monitoring   bool
+	shareMetrics atomic.Bool
+	pollMu       sync.Mutex
+	polling      map[string]bool
+	checking     map[string]bool
+	usage        UsageOptions
+	startMu      sync.Mutex
+	startGroups  map[string]*profileStartGroup
 	// pendingUsage keeps per-node raw bytes whose write failed after the node
 	// had already reset its counters; the next poll of that node retries them.
 	pendingMu    sync.Mutex
 	pendingUsage map[string]map[uint64]int64
 	usageOnce    sync.Once
 	usageSlots   chan struct{}
+	usageHistory atomic.Pointer[usageHistoryWriter]
 }
 
 func NewService(db *gorm.DB, client *Client) *Service {
@@ -89,14 +96,20 @@ func (s *Service) initMetricsFromDB() {
 		s.metricsMu.Lock()
 		defer s.metricsMu.Unlock()
 		for _, m := range metas {
-			if m.Metadata == "" {
+			data := m.Metadata
+			// Older PostgreSQL panels stored versions in the live snapshot.
+			shared := m.LiveMetrics != nil
+			if shared {
+				data = *m.LiveMetrics
+			}
+			if data == "" {
 				continue
 			}
 			var hot NodeHotMetrics
-			if err := json.Unmarshal([]byte(m.Metadata), &hot); err == nil {
+			if err := json.Unmarshal([]byte(data), &hot); err == nil {
 				var node database.Node
 				if err := s.db.Select("uuid", "is_connected", "is_disabled").Where("id = ?", m.NodeID).First(&node).Error; err == nil && node.UUID != "" {
-					if !node.IsConnected || node.IsDisabled {
+					if shared || !node.IsConnected || node.IsDisabled {
 						clearLiveMetrics(&hot)
 					}
 					s.nodeMetrics[node.UUID] = &hot
@@ -158,20 +171,23 @@ func isSystemOrUnsecureProtocol(proto string) bool {
 	}
 }
 
-func (s *Service) GetNodeActiveInboundTags(node *database.Node) []string {
+func (s *Service) GetNodeActiveInboundTags(ctx context.Context, node *database.Node) ([]string, error) {
 	var activeTags []string
-	s.db.Table("config_profile_inbounds_to_nodes").
+	db := s.db.WithContext(ctx)
+	err := db.Table("config_profile_inbounds_to_nodes").
 		Select("config_profile_inbounds.tag").
 		Joins("JOIN config_profile_inbounds ON config_profile_inbounds_to_nodes.config_profile_inbound_uuid = config_profile_inbounds.uuid").
 		Where("config_profile_inbounds_to_nodes.node_uuid = ?", node.UUID).
-		Pluck("tag", &activeTags)
-
-	if len(activeTags) == 0 && node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
-		s.db.Table("config_profile_inbounds").
-			Where("profile_uuid = ?", *node.ActiveConfigProfileUUID).
-			Pluck("tag", &activeTags)
+		Pluck("tag", &activeTags).Error
+	if err != nil {
+		return nil, err
 	}
-	return activeTags
+	if len(activeTags) == 0 && node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
+		err = db.Table("config_profile_inbounds").
+			Where("profile_uuid = ?", *node.ActiveConfigProfileUUID).
+			Pluck("tag", &activeTags).Error
+	}
+	return activeTags, err
 }
 
 func (s *Service) GetNodeMetrics(nodeUUID string) *NodeHotMetrics {
@@ -232,12 +248,20 @@ type CreateNodeDTO struct {
 }
 
 func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
+	return s.checkNodeHealth(context.Background(), node)
+}
+
+func (s *Service) checkNodeHealth(ctx context.Context, node *database.Node) (bool, string) {
+	db := s.db.WithContext(ctx)
 	client := s.Client()
 	if client == nil {
 		return false, "node client not configured"
 	}
 	wasConnected := node.IsConnected
-	hr, err := client.CheckHealth(node)
+	hr, err := client.checkHealth(ctx, node)
+	if ctx.Err() != nil {
+		return false, ctx.Err().Error()
+	}
 	alive := hr.IsAlive
 	msg := hr.StatusMsg
 	now := time.Now().UTC()
@@ -254,11 +278,11 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		updates["last_status_message"] = &msg
 	}
 	var stored database.Node
-	if err := s.db.Select("is_connected").Where("uuid = ?", node.UUID).First(&stored).Error; err == nil {
+	if err := db.Select("is_connected").Where("uuid = ?", node.UUID).First(&stored).Error; err == nil {
 		wasConnected = stored.IsConnected
 	}
 	// Only a state flip notifies, so repeated failed checks stay quiet.
-	changed := s.db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ? AND is_connected = ?", node.UUID, false, wasConnected).Updates(updates)
+	changed := db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ? AND is_connected = ?", node.UUID, false, wasConnected).Updates(updates)
 	if changed.Error != nil {
 		return false, "node disabled or unavailable"
 	}
@@ -274,13 +298,13 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		} else {
 			logx.Infof("nodes", "Node %s (%s:%d) is connected again", node.Name, node.Address, getNodePort(node))
 		}
-		if err := s.emitNodeByUUID(s.db, node.UUID, event); err != nil {
+		if err := s.emitNodeByUUID(db, node.UUID, event); err != nil {
 			logx.Errorf("nodes", "%s notification: %v", event, err)
 		}
 	}
 	if changed.RowsAffected != 1 {
 		// Another check flipped the state first, or the node is disabled.
-		retry := s.db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ?", node.UUID, false).Updates(updates)
+		retry := db.Model(&database.Node{}).Where("uuid = ? AND is_disabled = ?", node.UUID, false).Updates(updates)
 		if retry.Error != nil || retry.RowsAffected != 1 {
 			return false, "node disabled or unavailable"
 		}
@@ -331,9 +355,17 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 		}
 	})
 
-	if versionsResp != nil && node.ID > 0 && toSave != nil {
+	if db.Dialector.Name() == "postgres" {
+		if s.shareMetrics.Load() {
+			if toSave != nil || !alive {
+				s.publishLiveMetrics(ctx, node)
+			}
+		} else if toSave != nil {
+			s.storeLiveMetrics(ctx, node, &NodeHotMetrics{Versions: toSave.Versions})
+		}
+	} else if node.ID > 0 && toSave != nil {
 		if data, err := json.Marshal(toSave); err == nil {
-			s.db.Clauses(clause.OnConflict{
+			db.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "node_id"}},
 				DoUpdates: clause.AssignmentColumns([]string{"metadata"}),
 			}).Create(&database.NodeMeta{
@@ -346,7 +378,7 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 	if !alive {
 		if !node.IsDisabled && err == nil {
 			revision := uint64(time.Now().Unix() / 60)
-			if err := jobs.Enqueue(s.db, "node-start", node.UUID, node.UUID, revision, map[string]string{"uuid": node.UUID}); err != nil {
+			if err := jobs.Enqueue(db, "node-start", node.UUID, node.UUID, revision, map[string]string{"uuid": node.UUID}); err != nil {
 				logx.Errorf("nodes", "enqueue start for %s: %v", node.UUID, err)
 			}
 		}
@@ -367,6 +399,10 @@ func (s *Service) CheckNodeHealth(node *database.Node) (bool, string) {
 }
 
 func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
+	return s.startNode(context.Background(), node, force, false)
+}
+
+func (s *Service) startNode(ctx context.Context, node *database.Node, force, shareProfile bool) (bool, error) {
 	client := s.Client()
 	if client == nil {
 		return false, errors.New("node client not configured")
@@ -385,7 +421,6 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 		}
 	}()
 
-	configMap := map[string]interface{}{}
 	profileUUID := ""
 	if node.ActiveConfigProfileUUID != nil && *node.ActiveConfigProfileUUID != "" {
 		profileUUID = *node.ActiveConfigProfileUUID
@@ -398,48 +433,22 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 			Pluck("profile_uuid", &profileUUID)
 	}
 
-	if profileUUID != "" {
-		var cp database.ConfigProfile
-		if err := s.db.Where("uuid = ?", profileUUID).First(&cp).Error; err == nil {
-			expanded, err := configrender.Expand(s.db, cp.Config)
-			if err != nil {
-				return false, err
-			}
-			configMap = expanded
-		}
+	activeTags, err := s.GetNodeActiveInboundTags(ctx, node)
+	if err != nil {
+		return false, err
 	}
-
-	activeTags := s.GetNodeActiveInboundTags(node)
-	if len(activeTags) > 0 {
-		activeTagMap := make(map[string]bool, len(activeTags))
-		for _, t := range activeTags {
-			activeTagMap[t] = true
-		}
-		if rawInbounds, ok := configMap["inbounds"].([]interface{}); ok {
-			filtered := make([]interface{}, 0, len(rawInbounds))
-			for _, item := range rawInbounds {
-				if ib, ok := item.(map[string]interface{}); ok {
-					tag, _ := ib["tag"].(string)
-					protocol, _ := ib["protocol"].(string)
-					if activeTagMap[tag] || isSystemOrUnsecureProtocol(protocol) {
-						filtered = append(filtered, ib)
-					}
-				} else {
-					filtered = append(filtered, item)
-				}
-			}
-			configMap["inbounds"] = filtered
-		}
+	prepared, err := s.prepareStartProfile(ctx, profileUUID, activeTags, shareProfile)
+	if err != nil {
+		return false, err
+	}
+	configMap, hashes, err := prepared.forNode(activeTags)
+	if err != nil {
+		return false, err
 	}
 
 	tags := []string{}
 	if len(node.Tags) > 0 {
 		tags = []string(node.Tags)
-	}
-
-	hashes, err := s.populateConfigUsers(configMap, profileUUID)
-	if err != nil {
-		return false, err
 	}
 
 	payload := map[string]interface{}{
@@ -498,7 +507,7 @@ func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
 	}
 
 	startupSuccessful = true
-	ok, err := client.StartXray(node, payload)
+	ok, err := client.startXray(ctx, node, payload)
 	if err != nil {
 		logx.Errorf("nodes", "Node %s (%s:%d) failed to start Xray: %v", node.Name, node.Address, getNodePort(node), err)
 		// Gowave Node validates a config before stopping the running Xray,
@@ -564,18 +573,23 @@ func (s *Service) RestartNodesByProfile(profileUUID string) {
 		logx.Errorf("nodes", "RestartNodesByProfile query error: %v", err)
 		return
 	}
-	for i := range nodesList {
-		node := nodesList[i]
-		if node.ActiveConfigProfileUUID == nil || *node.ActiveConfigProfileUUID == "" {
-			node.ActiveConfigProfileUUID = &profileUUID
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		for _, node := range nodesList {
+			if err := jobs.EnqueueNode(tx, node.UUID, "node-start"); err != nil {
+				return err
+			}
 		}
-		if err := jobs.EnqueueNode(s.db, node.UUID, "node-start"); err != nil {
-			logx.Errorf("nodes", "enqueue restart: %v", err)
-		}
+		return nil
+	}); err != nil {
+		logx.Errorf("nodes", "enqueue profile restart: %v", err)
 	}
 }
 
 func (s *Service) PollNodeStats(node *database.Node) {
+	s.pollNodeStats(context.Background(), node)
+}
+
+func (s *Service) pollNodeStats(ctx context.Context, node *database.Node) {
 	s.pollMu.Lock()
 	if s.polling[node.UUID] {
 		s.pollMu.Unlock()
@@ -597,12 +611,12 @@ func (s *Service) PollNodeStats(node *database.Node) {
 	if metrics.Versions == nil && s.beginHealthCheck(node.UUID) {
 		go func(n database.Node) {
 			defer s.endHealthCheck(n.UUID)
-			s.CheckNodeHealth(&n)
+			s.checkNodeHealth(ctx, &n)
 		}(*node)
 	}
 
 	// 1. Fetch system stats
-	sysStats, err := client.GetSystemStats(node)
+	sysStats, err := client.getSystemStats(ctx, node)
 	if err == nil && sysStats != nil {
 		metrics.System = sysStats
 		if sysStats.XrayInfo != nil {
@@ -615,7 +629,7 @@ func (s *Service) PollNodeStats(node *database.Node) {
 
 	// 2. Fetch users stats (traffic delta) and account it.
 	now := time.Now().UTC()
-	usersTraffic, err := client.GetUsersStats(node, true)
+	usersTraffic, err := client.getUsersStats(ctx, node, true)
 	activeCount := 0
 	if err == nil {
 		activeCount = s.recordUserUsage(node, usersTraffic, now)
@@ -625,7 +639,7 @@ func (s *Service) PollNodeStats(node *database.Node) {
 	// 3. Node usage ports RecordNodeUsageQueueProcessor: outbound totals feed
 	// the hourly history and the node's traffic; nothing is recorded when
 	// they are zero. Inbound/outbound counters go to Prometheus.
-	if combinedStats, err := client.GetCombinedStats(node, true); err == nil && combinedStats != nil {
+	if combinedStats, err := client.getCombinedStats(ctx, node, true); err == nil && combinedStats != nil {
 		var nodeDownlink, nodeUplink int64
 		for _, ob := range combinedStats.Outbounds {
 			nodeDownlink += ob.Downlink
@@ -685,11 +699,11 @@ func (s *Service) PollNodeStats(node *database.Node) {
 		m.OnlineUsers = onlineUsers
 		m.LastSeen = time.Now()
 	})
+	s.publishLiveMetrics(ctx, node)
 }
 
 const (
 	healthCheckInterval = 15 * time.Second
-	statsPollInterval   = 5 * time.Second
 	// healthCheckWorkers bounds concurrent health checks. Each check holds an
 	// HTTP request and a few database statements, so the limit keeps a large
 	// fleet from taking the whole connection pool at once.
@@ -700,17 +714,35 @@ const (
 // schedules. A node that does not answer only delays its own next check: it
 // holds back neither the other nodes nor the stats polls.
 func (s *Service) StartHealthCheckLoop(ctx context.Context) {
-	go s.runHealthChecks(ctx)
+	s.metricsMu.Lock()
+	s.monitoring = true
+	s.metricsMu.Unlock()
+	defer func() {
+		s.metricsMu.Lock()
+		s.monitoring = false
+		s.metricsMu.Unlock()
+	}()
+	if !s.usage.DisableUserRecords {
+		writer := newUsageHistoryWriter(s.db)
+		s.usageHistory.Store(writer)
+		go writer.run(ctx)
+		defer func() { <-writer.done }()
+	}
+	var loops sync.WaitGroup
+	loops.Go(func() { s.runHealthChecks(ctx) })
 	s.runStatsPolls(ctx)
+	loops.Wait()
 }
 
 func (s *Service) runHealthChecks(ctx context.Context) {
 	ticker := time.NewTicker(healthCheckInterval)
 	defer ticker.Stop()
 	slots := make(chan struct{}, healthCheckWorkers)
+	var checks sync.WaitGroup
+	defer checks.Wait()
 	for {
 		var nodes []database.Node
-		if err := s.db.Where("is_disabled = ?", false).Find(&nodes).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where("is_disabled = ?", false).Find(&nodes).Error; err != nil {
 			logx.Errorf("nodes", "health check: %v", err)
 		}
 		for i := range nodes {
@@ -718,7 +750,7 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 			if !s.beginHealthCheck(node.UUID) {
 				continue
 			}
-			go func() {
+			checks.Go(func() {
 				defer s.endHealthCheck(node.UUID)
 				select {
 				case slots <- struct{}{}:
@@ -726,8 +758,8 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 					return
 				}
 				defer func() { <-slots }()
-				s.CheckNodeHealth(&node)
-			}()
+				s.checkNodeHealth(ctx, &node)
+			})
 		}
 		select {
 		case <-ctx.Done():
@@ -741,8 +773,14 @@ func (s *Service) runHealthChecks(ctx context.Context) {
 // starting every node at the same instant, which turned into a burst of
 // concurrent usage transactions every few seconds.
 func (s *Service) runStatsPolls(ctx context.Context) {
-	ticker := time.NewTicker(statsPollInterval)
+	interval := s.usage.PollInterval
+	if interval <= 0 {
+		interval = config.DefaultNodeStatsPollInterval
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var polls sync.WaitGroup
+	defer polls.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -750,14 +788,14 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 		case <-ticker.C:
 		}
 		var nodes []database.Node
-		if err := s.db.Where("is_disabled = ? AND is_connected = ?", false, true).Find(&nodes).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where("is_disabled = ? AND is_connected = ?", false, true).Find(&nodes).Error; err != nil {
 			logx.Errorf("nodes", "stats poll: %v", err)
 			continue
 		}
 		for i := range nodes {
 			node := nodes[i]
-			delay := statsPollInterval * time.Duration(i) / time.Duration(len(nodes))
-			go func() {
+			delay := interval * time.Duration(i) / time.Duration(len(nodes))
+			polls.Go(func() {
 				timer := time.NewTimer(delay)
 				defer timer.Stop()
 				select {
@@ -765,8 +803,8 @@ func (s *Service) runStatsPolls(ctx context.Context) {
 					return
 				case <-timer.C:
 				}
-				s.PollNodeStats(&node)
-			}()
+				s.pollNodeStats(ctx, &node)
+			})
 		}
 	}
 }
@@ -892,7 +930,8 @@ func (s *Service) Create(dto CreateNodeDTO) (*database.Node, error) {
 	}
 
 	if s.Client() != nil {
-		go s.CheckNodeHealth(node)
+		nodeCopy := *node
+		go s.CheckNodeHealth(&nodeCopy)
 	}
 
 	return node, nil
@@ -1134,14 +1173,17 @@ func (s *Service) GetUserResolvedInbounds(userID uint64) ([]InboundInfo, error) 
 	return unique, nil
 }
 
-func (s *Service) syncUserToSingleNode(node *database.Node, user *database.User, prevVlessUUID *string, inbounds []InboundInfo) error {
+func (s *Service) syncUserToSingleNode(ctx context.Context, node *database.Node, user *database.User, prevVlessUUID *string, inbounds []InboundInfo) error {
 	client := s.Client()
 	if client == nil || user == nil || node == nil {
 		return errors.New("node client unavailable")
 	}
 	isActive := strings.ToUpper(user.Status) == "ACTIVE"
 
-	activeTags := s.GetNodeActiveInboundTags(node)
+	activeTags, err := s.GetNodeActiveInboundTags(ctx, node)
+	if err != nil {
+		return err
+	}
 	tagSet := make(map[string]bool)
 	for _, t := range activeTags {
 		tagSet[t] = true
@@ -1280,7 +1322,7 @@ func (s *Service) ApplyUserJob(ctx context.Context, job *database.Job) error {
 	if payload.PreviousUUID != "" {
 		previous = &payload.PreviousUUID
 	}
-	return s.syncUserToSingleNode(&node, &user, previous, inbounds)
+	return s.syncUserToSingleNode(ctx, &node, &user, previous, inbounds)
 }
 
 // ApplyRetireJob stops Xray on a deleted node using the job's snapshot.
@@ -1334,7 +1376,7 @@ func (s *Service) ApplyNodeJob(ctx context.Context, job *database.Job) error {
 	if node.IsDisabled {
 		return nil
 	}
-	ok, err := s.StartNode(node, true)
+	ok, err := s.startNode(ctx, node, true, true)
 	var rejected *ConfigRejectedError
 	if errors.As(err, &rejected) && rejected.Invalid {
 		// Retrying cannot fix a config Xray rejects; saving a fixed profile

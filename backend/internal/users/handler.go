@@ -20,6 +20,7 @@ import (
 type Handler struct {
 	service         *Service
 	subPublicDomain string
+	asyncBulk       bool
 }
 
 func NewHandler(service *Service, subPublicDomain string) *Handler {
@@ -27,6 +28,12 @@ func NewHandler(service *Service, subPublicDomain string) *Handler {
 		service:         service,
 		subPublicDomain: subPublicDomain,
 	}
+}
+
+// EnableAsyncBulk moves whole-table and status-scoped bulk mutations (202
+// Accepted) onto the persistent job queue registered via Service.RegisterBulkJobs.
+func (h *Handler) EnableAsyncBulk() {
+	h.asyncBulk = true
 }
 
 type UsersListResponse struct {
@@ -621,7 +628,17 @@ func (h *Handler) BulkAllExtendExpirationDate(w http.ResponseWriter, r *http.Req
 		http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
 		return
 	}
-	if err := h.service.BulkAllExtendExpirationDate(body.ExtendDays); err != nil {
+	var err error
+	if h.asyncBulk {
+		err = h.service.EnqueueBulkAllExtendExpirationDate(body.ExtendDays)
+	} else {
+		err = h.service.BulkAllExtendExpirationDate(body.ExtendDays)
+	}
+	if err != nil {
+		if errors.Is(err, errInvalidBulkInput) {
+			http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
+			return
+		}
 		logx.Errorf("users", "bulk extend expiration date of all users failed: %v", err)
 		http.Error(w, `{"message":"Failed to extend expiration date"}`, http.StatusInternalServerError)
 		return
@@ -653,7 +670,17 @@ func (h *Handler) BulkAllUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
 		return
 	}
-	if err := h.service.BulkAllUpdate(fields); err != nil {
+	var err error
+	if h.asyncBulk {
+		err = h.service.EnqueueBulkAllUpdate(fields)
+	} else {
+		err = h.service.BulkAllUpdate(fields)
+	}
+	if err != nil {
+		if errors.Is(err, errInvalidBulkInput) {
+			http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
+			return
+		}
 		logx.Errorf("users", "bulk update of all users failed: %v", err)
 		http.Error(w, `{"message":"Failed to update users"}`, http.StatusInternalServerError)
 		return
@@ -678,7 +705,13 @@ func (h *Handler) BulkResetTraffic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) BulkAllResetTraffic(w http.ResponseWriter, r *http.Request) {
-	if err := h.service.BulkAllResetTraffic(); err != nil {
+	var err error
+	if h.asyncBulk {
+		err = h.service.EnqueueBulkAllResetTraffic()
+	} else {
+		err = h.service.BulkAllResetTraffic()
+	}
+	if err != nil {
 		logx.Errorf("users", "bulk traffic reset of all users failed: %v", err)
 		http.Error(w, `{"message":"Failed to reset traffic"}`, http.StatusInternalServerError)
 		return
@@ -726,7 +759,17 @@ func (h *Handler) BulkDeleteByStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
 		return
 	}
-	if err := h.service.BulkDeleteByStatus(body.Status); err != nil {
+	var err error
+	if h.asyncBulk {
+		err = h.service.EnqueueBulkDeleteByStatus(body.Status)
+	} else {
+		err = h.service.BulkDeleteByStatus(body.Status)
+	}
+	if err != nil {
+		if errors.Is(err, errInvalidBulkInput) {
+			http.Error(w, `{"message":"Invalid request body"}`, http.StatusBadRequest)
+			return
+		}
 		logx.Errorf("users", "bulk delete by status failed: %v", err)
 		http.Error(w, `{"message":"Failed to delete users by status"}`, http.StatusInternalServerError)
 		return
@@ -749,15 +792,6 @@ func (h *Handler) BulkUpdateSquads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *Handler) BulkUserAction(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"response": map[string]interface{}{
-			"success": true,
-		},
-	})
 }
 
 func (h *Handler) PatchUser(w http.ResponseWriter, r *http.Request) {

@@ -93,16 +93,32 @@ func fnv32(key string) uint32 {
 	return h
 }
 
+const (
+	userCacheBulkPurgeThreshold = 4096
+	maxTrackedInvalidations     = 16384
+)
+
+// UserLoadToken snapshots the cache state when a cold DB read starts so SetIfFresh
+// only rejects entries whose own user ID was invalidated (or after a full Purge).
+type UserLoadToken struct {
+	purgeGen uint64
+	evictSeq uint64
+}
+
 // UserLRUCache is a thread-safe, bounded in-memory cache for user records
 // and their squad memberships, automatically invalidated on user writes.
 type UserLRUCache struct {
-	shards     []*userCacheShard
-	mask       uint32
-	capacity   int
-	ttl        time.Duration
-	now        func() time.Time
-	sf         singleflight.Group
-	generation atomic.Uint64
+	shards      []*userCacheShard
+	mask        uint32
+	capacity    int
+	ttl         time.Duration
+	now         func() time.Time
+	sf          singleflight.Group
+	generation  atomic.Uint64
+	evictMu     sync.Mutex
+	activeLoads int
+	evictSeq    uint64
+	invalidated map[uint64]uint64
 }
 
 func (c *UserLRUCache) shard(key string) *userCacheShard {
@@ -164,20 +180,67 @@ func (c *UserLRUCache) Generation() uint64 {
 	return c.generation.Load()
 }
 
-// Set only publishes a load if no invalidation occurred since it started.
-func (c *UserLRUCache) Set(shortUUID string, data *CachedUserData, generation uint64) {
-	if c == nil || c.capacity <= 0 {
-		return
+// BeginLoad starts tracking per-user invalidations for an in-flight DB fetch.
+// Every call must be paired with EndLoad.
+func (c *UserLRUCache) BeginLoad() UserLoadToken {
+	c.evictMu.Lock()
+	c.activeLoads++
+	tok := UserLoadToken{
+		purgeGen: c.generation.Load(),
+		evictSeq: c.evictSeq,
 	}
-	if generation != c.generation.Load() {
-		return
+	c.evictMu.Unlock()
+	return tok
+}
+
+// EndLoad releases an in-flight DB fetch and drops temporary invalidation state
+// once no cold loads remain active.
+func (c *UserLRUCache) EndLoad() {
+	c.evictMu.Lock()
+	c.activeLoads--
+	if c.activeLoads <= 0 {
+		c.activeLoads = 0
+		clear(c.invalidated)
+	}
+	c.evictMu.Unlock()
+}
+
+// Set only publishes a load if no full Purge occurred since generation was read.
+func (c *UserLRUCache) Set(shortUUID string, data *CachedUserData, generation uint64) {
+	c.setEntry(shortUUID, data, UserLoadToken{purgeGen: generation}, false)
+}
+
+// SetIfFresh publishes data only if neither a full Purge nor an invalidation of
+// data.User.ID occurred since tok was captured by BeginLoad.
+func (c *UserLRUCache) SetIfFresh(shortUUID string, data *CachedUserData, tok UserLoadToken) bool {
+	return c.setEntry(shortUUID, data, tok, true)
+}
+
+func (c *UserLRUCache) setEntry(shortUUID string, data *CachedUserData, tok UserLoadToken, checkUser bool) bool {
+	if c == nil || c.capacity <= 0 || data == nil || data.User == nil {
+		return false
+	}
+	if tok.purgeGen != c.generation.Load() {
+		return false
 	}
 	s := c.shard(shortUUID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if generation != c.generation.Load() {
-		return
+	if tok.purgeGen != c.generation.Load() {
+		return false
+	}
+	if checkUser {
+		// Lock ordering: s.mu -> evictMu. invalidateUsers never nests both locks,
+		// so either we observe the recorded seq here or invalidateUsers acquires
+		// s.mu after us and evicts the item we just inserted.
+		c.evictMu.Lock()
+		staleGen := tok.purgeGen != c.generation.Load()
+		seq, dirty := c.invalidated[data.User.ID]
+		c.evictMu.Unlock()
+		if staleGen || (dirty && seq > tok.evictSeq) {
+			return false
+		}
 	}
 
 	now := c.now()
@@ -185,10 +248,10 @@ func (c *UserLRUCache) Set(shortUUID string, data *CachedUserData, generation ui
 		data.ExpiresAt = now.Add(c.ttl)
 	}
 	if !now.Before(data.ExpiresAt) {
-		return
+		return false
 	}
 	if item, ok := s.items[shortUUID]; ok && item.data.ExpiresAt.After(data.ExpiresAt) {
-		return
+		return false
 	}
 
 	if item, ok := s.byID[data.User.ID]; ok && item.shortUUID != shortUUID {
@@ -209,12 +272,36 @@ func (c *UserLRUCache) Set(shortUUID string, data *CachedUserData, generation ui
 	item.element = s.evict.PushFront(item)
 	s.items[shortUUID] = item
 	s.byID[data.User.ID] = item
+	return true
 }
 
 func (c *UserLRUCache) invalidateUsers(ids []uint64) {
-	// A cold load may not have reached the ID index yet. Advancing the
-	// generation prevents it from publishing a pre-commit traffic value.
-	c.generation.Add(1)
+	if c == nil || len(ids) == 0 {
+		return
+	}
+	if len(ids) >= userCacheBulkPurgeThreshold {
+		c.Purge()
+		return
+	}
+	// Record affected IDs only while cold loads are in flight so unrelated users
+	// keep populating the cache during steady background traffic batch commits.
+	c.evictMu.Lock()
+	if c.activeLoads > 0 {
+		c.evictSeq++
+		seq := c.evictSeq
+		if len(c.invalidated)+len(ids) > maxTrackedInvalidations {
+			c.generation.Add(1)
+			clear(c.invalidated)
+		} else {
+			if c.invalidated == nil {
+				c.invalidated = make(map[uint64]uint64, len(ids))
+			}
+			for _, id := range ids {
+				c.invalidated[id] = seq
+			}
+		}
+	}
+	c.evictMu.Unlock()
 	for _, s := range c.shards {
 		s.mu.Lock()
 		for _, id := range ids {

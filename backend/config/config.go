@@ -22,18 +22,19 @@ type Config struct {
 	// AppHost is the address the panel and metrics listeners bind to. It
 	// defaults to loopback so the panel is only reachable through a reverse
 	// proxy with HTTPS; Docker sets 0.0.0.0 inside the container.
-	AppHost         string
-	AppPort         string
-	MetricsPort     string
-	MetricsEnabled  bool // METRICS_ENABLED=false keeps METRICS_PORT closed
-	AppSecret       string
-	DBDriver        string
-	DatabaseURL     string
-	FrontEndDomain  string
-	PanelDomain     string
-	PanelBasePath   string
-	SubPublicDomain string
-	JWTLifetime     int
+	AppHost           string
+	AppPort           string
+	MetricsPort       string
+	MetricsEnabled    bool // METRICS_ENABLED=false keeps METRICS_PORT closed
+	AppSecret         string
+	DBDriver          string
+	DatabaseURL       string
+	DatabaseDirectURL string
+	FrontEndDomain    string
+	PanelDomain       string
+	PanelBasePath     string
+	SubPublicDomain   string
+	JWTLifetime       int
 	// HTTPLogging is IS_HTTP_LOGGING_ENABLED; like upstream it is off by
 	// default because every request, subscription fetches included, would
 	// otherwise reach the service log.
@@ -51,9 +52,12 @@ type Config struct {
 	UserUsageIgnoreBelowBytes int64
 	// DBMaxConnections is DB_MAX_CONNECTIONS, the PostgreSQL pool size; 0
 	// keeps database.DefaultMaxConnections.
-	DBMaxConnections int
-	MetricsUser      string
-	MetricsPass      string
+	DBMaxConnections      int
+	JobWorkers            int
+	NodeStatsPollInterval time.Duration
+	UsageWriters          int
+	MetricsUser           string
+	MetricsPass           string
 
 	// SubUserCacheSize is SUB_USER_CACHE_SIZE: max users cached in RAM (default 10000, 0 to disable).
 	SubUserCacheSize int
@@ -62,6 +66,13 @@ type Config struct {
 
 	errors []string
 }
+
+const (
+	DefaultJobWorkers                = 12
+	DefaultUsageHistoryRetentionDays = 14
+	DefaultNodeStatsPollInterval     = 15 * time.Second
+	DefaultUsageWriters              = 4
+)
 
 // NotificationsConfig mirrors the upstream webhook, Telegram and threshold
 // variables. A nil slice means the feature is disabled.
@@ -87,10 +98,11 @@ type NotificationsConfig struct {
 }
 
 type ServiceConfig struct {
-	CleanUsageHistory       bool
-	DisableUserUsageRecords bool
-	DisableSrhRecords       bool
-	ExportToStream          bool
+	CleanUsageHistory         bool
+	UsageHistoryRetentionDays int
+	DisableUserUsageRecords   bool
+	DisableSrhRecords         bool
+	ExportToStream            bool
 }
 
 // hasGowaveMarkers checks if a directory contains characteristic Gowave files.
@@ -250,24 +262,25 @@ func Load() *Config {
 	}
 
 	cfg := &Config{
-		InstallDir:      installDir,
-		AppHost:         host,
-		AppPort:         port,
-		MetricsPort:     metricsPort,
-		MetricsEnabled:  !strings.EqualFold(strings.TrimSpace(os.Getenv("METRICS_ENABLED")), "false"),
-		AppSecret:       secret,
-		DBDriver:        dbDriver,
-		DatabaseURL:     dbURL,
-		FrontEndDomain:  feDomain,
-		PanelDomain:     panelDomain,
-		PanelBasePath:   os.Getenv("PANEL_BASE_PATH"),
-		SubPublicDomain: subDomain,
-		JWTLifetime:     jwtLifetime,
-		HTTPLogging:     envBool("IS_HTTP_LOGGING_ENABLED"),
-		LogLevel:        os.Getenv("LOG_LEVEL"),
-		LogFormat:       os.Getenv("LOG_FORMAT"),
-		MetricsUser:     os.Getenv("METRICS_USER"),
-		MetricsPass:     os.Getenv("METRICS_PASS"),
+		InstallDir:        installDir,
+		AppHost:           host,
+		AppPort:           port,
+		MetricsPort:       metricsPort,
+		MetricsEnabled:    !strings.EqualFold(strings.TrimSpace(os.Getenv("METRICS_ENABLED")), "false"),
+		AppSecret:         secret,
+		DBDriver:          dbDriver,
+		DatabaseURL:       dbURL,
+		DatabaseDirectURL: strings.TrimSpace(os.Getenv("DATABASE_DIRECT_URL")),
+		FrontEndDomain:    feDomain,
+		PanelDomain:       panelDomain,
+		PanelBasePath:     os.Getenv("PANEL_BASE_PATH"),
+		SubPublicDomain:   subDomain,
+		JWTLifetime:       jwtLifetime,
+		HTTPLogging:       envBool("IS_HTTP_LOGGING_ENABLED"),
+		LogLevel:          os.Getenv("LOG_LEVEL"),
+		LogFormat:         os.Getenv("LOG_FORMAT"),
+		MetricsUser:       os.Getenv("METRICS_USER"),
+		MetricsPass:       os.Getenv("METRICS_PASS"),
 	}
 	cfg.loadOptional()
 	return cfg
@@ -341,10 +354,19 @@ func (c *Config) loadOptional() {
 	n.ExpirationNotifications = c.envList("EXPIRATION_NOTIFICATIONS_ENABLED", "EXPIRATION_NOTIFICATIONS")
 
 	c.Service = ServiceConfig{
-		CleanUsageHistory:       envBool("SERVICE_CLEAN_USAGE_HISTORY"),
-		DisableUserUsageRecords: envBool("SERVICE_DISABLE_USER_USAGE_RECORDS"),
-		DisableSrhRecords:       envBool("SERVICE_DISABLE_SRH_RECORDS"),
-		ExportToStream:          envBool("EXPORT_TO_STREAM_ENABLED"),
+		CleanUsageHistory:         envBool("SERVICE_CLEAN_USAGE_HISTORY"),
+		UsageHistoryRetentionDays: DefaultUsageHistoryRetentionDays,
+		DisableUserUsageRecords:   envBool("SERVICE_DISABLE_USER_USAGE_RECORDS"),
+		DisableSrhRecords:         envBool("SERVICE_DISABLE_SRH_RECORDS"),
+		ExportToStream:            envBool("EXPORT_TO_STREAM_ENABLED"),
+	}
+	if raw := os.Getenv("SERVICE_USAGE_HISTORY_RETENTION_DAYS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 36500 {
+			c.errors = append(c.errors, "SERVICE_USAGE_HISTORY_RETENTION_DAYS must be between 1 and 36500")
+		} else {
+			c.Service.UsageHistoryRetentionDays = value
+		}
 	}
 
 	c.ShortUUIDLength = 16
@@ -362,6 +384,33 @@ func (c *Config) loadOptional() {
 			c.errors = append(c.errors, "DB_MAX_CONNECTIONS must be between 1 and 500")
 		} else {
 			c.DBMaxConnections = value
+		}
+	}
+	c.JobWorkers = DefaultJobWorkers
+	if raw := os.Getenv("JOB_WORKERS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 256 {
+			c.errors = append(c.errors, "JOB_WORKERS must be between 1 and 256")
+		} else {
+			c.JobWorkers = value
+		}
+	}
+	c.NodeStatsPollInterval = DefaultNodeStatsPollInterval
+	if raw := os.Getenv("NODE_STATS_POLL_INTERVAL"); raw != "" {
+		value, err := time.ParseDuration(raw)
+		if err != nil || value < time.Second || value > 30*time.Second {
+			c.errors = append(c.errors, "NODE_STATS_POLL_INTERVAL must be a duration between 1s and 30s")
+		} else {
+			c.NodeStatsPollInterval = value
+		}
+	}
+	c.UsageWriters = DefaultUsageWriters
+	if raw := os.Getenv("USAGE_WRITERS"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 128 {
+			c.errors = append(c.errors, "USAGE_WRITERS must be between 1 and 128")
+		} else {
+			c.UsageWriters = value
 		}
 	}
 	if raw := os.Getenv("USER_USAGE_IGNORE_BELOW_BYTES"); raw != "" {
