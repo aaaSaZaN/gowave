@@ -69,8 +69,8 @@ func ClientIP(r *http.Request) string {
 			if host, _, err := net.SplitHostPort(first); err == nil {
 				first = host
 			}
-			if net.ParseIP(first) != nil {
-				return first
+			if ip := net.ParseIP(first); ip != nil {
+				return ip.String()
 			}
 		}
 	}

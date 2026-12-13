@@ -449,3 +449,17 @@ func TestCheckUpdateExplainsRateLimit(t *testing.T) {
 		t.Fatalf("calls after a failure = %d, want 1", stub.calls)
 	}
 }
+
+func TestExtractTarGzRejectsExistingSymlinkEscape(t *testing.T) {
+	dest, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dest, "assets")); err != nil {
+		t.Fatal(err)
+	}
+	archive := writeTarGz(t, []tar.Header{{Name: "assets/file", Typeflag: tar.TypeReg}}, nil)
+	if err := extractTarGz(archive, dest); err == nil {
+		t.Fatal("followed symlink outside extraction root")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "file")); !os.IsNotExist(err) {
+		t.Fatalf("outside file: %v", err)
+	}
+}

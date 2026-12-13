@@ -23,10 +23,13 @@ func (w *statusWriter) WriteHeader(code int) {
 	if code >= 200 && code < 300 {
 		code = w.want
 	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if code == http.StatusNoContent {
 		w.noBody = true
 		w.Header().Del("Content-Type")
 		w.Header().Del("Content-Length")
+	} else if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
 	w.ResponseWriter.WriteHeader(code)
 }

@@ -40,7 +40,7 @@ func FixPermissions(databaseURL string) error {
 		return nil
 	}
 	gid, err := strconv.Atoi(u.Gid)
-	if err != nil {
+	if err != nil || gid < 0 || int64(gid) >= 1<<32-1 {
 		return nil
 	}
 
@@ -140,8 +140,8 @@ func fixDirectoryPermissions(dir string, gid int) error {
 		return err
 	}
 	if stat, ok := fi.Sys().(*syscall.Stat_t); ok && fi.IsDir() {
-		if stat.Gid != uint32(gid) {
-			if err := f.Chown(int(stat.Uid), gid); err != nil {
+		if int64(stat.Gid) != int64(gid) {
+			if err := f.Chown(-1, gid); err != nil {
 				return err
 			}
 		}

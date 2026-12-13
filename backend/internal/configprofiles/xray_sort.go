@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 )
 
 // XrayConfigKeyOrder defines canonical order of root Xray keys matching xray-typed
@@ -209,7 +208,7 @@ func SortInboundConfig(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func encodeOrderedValue(w io.Writer, val interface{}, indent string) error {
+func encodeOrderedValue(w *bytes.Buffer, val interface{}, indent string) error {
 	switch v := val.(type) {
 	case *OrderedObject:
 		if len(v.Keys) == 0 {

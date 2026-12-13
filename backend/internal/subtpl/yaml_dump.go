@@ -396,7 +396,7 @@ func (l *scalarLayout) render() string {
 	case styleFolded:
 		return ">" + blockHeader(value, l.shiftOfParent, l.shiftOfContent) + dropEndingNewline(indentLines(foldBlockScalar(value, l.availableWidth()), l.shiftOfContent))
 	}
-	return `"` + escapeYAMLString(value) + `"`
+	return quoteYAMLString(value)
 }
 
 var lineBreakRun = regexp.MustCompile(`(\n+)([^\n]*)`)
@@ -518,8 +518,9 @@ func foldBlockScalar(s string, width int) string {
 	return string(utf16.Decode(result))
 }
 
-func escapeYAMLString(s string) string {
+func quoteYAMLString(s string) string {
 	var b strings.Builder
+	b.WriteByte('"')
 	for _, r := range s {
 		switch {
 		case r == '"':
@@ -532,6 +533,7 @@ func escapeYAMLString(s string) string {
 			b.WriteRune(r)
 		}
 	}
+	b.WriteByte('"')
 	return b.String()
 }
 

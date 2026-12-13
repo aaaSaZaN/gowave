@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"gopkg.in/yaml.v3"
 	"gowave/internal/subtpl/ojson"
 )
 
@@ -34,5 +35,17 @@ func TestDumpYAMLMatchesJsYaml(t *testing.T) {
 		if got != vector.Output {
 			t.Errorf("vector %d %.80s\n got: %q\nwant: %q", i, vector.Input, got, vector.Output)
 		}
+	}
+}
+
+func TestDumpYAMLQuotedScalarRoundTrip(t *testing.T) {
+	input := "\x00\\\"\ninjected: true\n#"
+	data, err := DumpYAML(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := yaml.Unmarshal([]byte(data), &got); err != nil || got != input {
+		t.Fatalf("decoding %q: got %q, %v", data, got, err)
 	}
 }

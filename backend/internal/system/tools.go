@@ -55,11 +55,22 @@ func (t *Tools) authenticate(next http.Handler) http.Handler {
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: "rw-tools", Value: id, Path: "/api/backend-tools", Expires: expires, MaxAge: 7200, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
-			target := *r.URL
-			query := target.Query()
+			// Only redirect to registered tools, even for absolute-form requests.
+			target := "/api/backend-tools/queues"
+			switch r.URL.Path {
+			case "/api/backend-tools/swagger":
+				target = "/api/backend-tools/swagger"
+			case "/api/backend-tools/scalar":
+				target = "/api/backend-tools/scalar"
+			case "/api/backend-tools/openapi.json":
+				target = "/api/backend-tools/openapi.json"
+			}
+			query := r.URL.Query()
 			query.Del("ott")
-			target.RawQuery = query.Encode()
-			http.Redirect(w, r, target.String(), 303)
+			if len(query) > 0 {
+				target += "?" + query.Encode()
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		cookie, err := r.Cookie("rw-tools")

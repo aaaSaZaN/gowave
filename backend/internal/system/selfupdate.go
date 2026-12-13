@@ -329,6 +329,11 @@ func extractTarGz(archive, dest string) error {
 		return err
 	}
 	defer gz.Close()
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	tr := tar.NewReader(gz)
 	var total int64
 	for {
@@ -343,23 +348,23 @@ func extractTarGz(archive, dest string) error {
 		if name == "." {
 			continue
 		}
-		if path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
+		target := filepath.FromSlash(name)
+		if !filepath.IsLocal(target) {
 			return fmt.Errorf("unsafe path %q in archive", header.Name)
 		}
-		target := filepath.Join(dest, filepath.FromSlash(name))
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := root.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
 			if total += header.Size; total > maxFrontendContent {
 				return errors.New("archive is too large")
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			out, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 			if err != nil {
 				return err
 			}

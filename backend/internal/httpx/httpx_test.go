@@ -28,6 +28,11 @@ func TestClientIP(t *testing.T) {
 			want:    "2001:db8::1",
 		},
 		{
+			name:    "canonical forwarded address",
+			headers: map[string]string{"X-Forwarded-For": "[2001:0db8:0:0::1]:443, 10.0.0.1"},
+			want:    "2001:db8::1",
+		},
+		{
 			name: "socket address",
 			want: "192.0.2.1",
 		},

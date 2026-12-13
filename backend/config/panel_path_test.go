@@ -9,7 +9,7 @@ func TestPanelBasePath(t *testing.T) {
 			t.Errorf("%q: got %q, %v; want %q", input, got, err, want)
 		}
 	}
-	for _, input := range []string{"//evil", "/../panel", "../panel", "/a/./b", "/a//b", "a//b", "/api", "api", "api/sub/", "/api/sub/", "/metrics/", "metrics", "/p?x=y", "/p#x", "/a%2fb", "/a.b", "/<script>", "/space here", "space here"} {
+	for _, input := range []string{"//evil", `/\evil`, "/../panel", "../panel", "/a/./b", "/a//b", "a//b", "/api", "api", "api/sub/", "/api/sub/", "/metrics/", "metrics", "/p?x=y", "/p#x", "/a%2fb", "/a.b", "/<script>", "/space here", "space here"} {
 		if _, err := NormalizePanelBasePath(input); err == nil {
 			t.Errorf("accepted invalid path %q", input)
 		}

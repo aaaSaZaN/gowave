@@ -65,21 +65,24 @@ func TestCheckHealthExplainsForeignCertificate(t *testing.T) {
 }
 
 func TestNodeRequestsIdentifyGowave(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("X-Better-One"); got != "true" {
 			t.Errorf("X-Better-One = %q, want true", got)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	client := &Client{httpClient: server.Client()}
+	client := testNodeClient(t, server)
+	host, portText, _ := net.SplitHostPort(server.Listener.Addr().String())
+	port, _ := strconv.Atoi(portText)
+	node := &database.Node{Address: host, Port: &port}
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		t.Run(method, func(t *testing.T) {
 			var body interface{}
 			if method == http.MethodPost {
 				body = map[string]string{"test": "request"}
 			}
-			response, err := client.doRequest(t.Context(), method, server.URL, body)
+			response, err := client.doRequest(t.Context(), node, method, "/node/test", body)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,10 +129,9 @@ func decodeNodeRequest(r *http.Request, target interface{}) error {
 }
 
 func TestStartXrayUsesCompressedDedicatedClientAndLegacyFallback(t *testing.T) {
-	client, err := NewNodeClient(nil, nil, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	client := testNodeClient(t, server)
 	if deadline := client.startHTTPClient.Transport.(*http.Transport).ResponseHeaderTimeout; deadline < 60*time.Second {
 		t.Fatalf("response header timeout = %s, want at least a minute", deadline)
 	}
@@ -176,10 +178,9 @@ func (b cancelOnReadBody) Read([]byte) (int, error) {
 func (cancelOnReadBody) Close() error { return nil }
 
 func TestStartXrayReturnsErrorWhenContextCanceledDuringBodyRead(t *testing.T) {
-	client, err := NewNodeClient(nil, nil, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	client := testNodeClient(t, server)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client.startHTTPClient.Transport = nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -191,5 +192,63 @@ func TestStartXrayReturnsErrorWhenContextCanceledDuringBodyRead(t *testing.T) {
 	ok, err := client.startXray(ctx, &database.Node{Address: "example.com"}, map[string]interface{}{})
 	if ok || !errors.Is(err, context.Canceled) {
 		t.Fatalf("startXray = (%v, %v), want (false, context.Canceled)", ok, err)
+	}
+}
+
+func testNodeClient(t *testing.T, server *httptest.Server) *Client {
+	t.Helper()
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	client, err := NewNodeClient(ca, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func TestNodeClientRequiresTrustedCA(t *testing.T) {
+	for _, ca := range [][]byte{nil, []byte("invalid")} {
+		if _, err := NewNodeClient(ca, nil, nil, nil, nil); err == nil {
+			t.Fatal("accepted missing or invalid CA")
+		}
+	}
+}
+
+func TestNodeRequestDestinations(t *testing.T) {
+	client := &Client{httpClient: &http.Client{Transport: nodeRoundTrip(func(r *http.Request) (*http.Response, error) {
+		t.Fatalf("unexpected request to %s", r.URL)
+		return nil, nil
+	})}}
+	for _, host := range []string{"", "node@other", "node/path", "node?x", "node#x", "node:443", "https://node", "fe80::1%eth0", "169.254.169.254", "::ffff:169.254.169.254", "0.0.0.0", "::", "ff02::1"} {
+		if _, err := client.CheckHealth(&database.Node{Address: host}); err == nil {
+			t.Errorf("accepted host %q", host)
+		}
+	}
+	for _, path := range []string{"/other", "/node/../other", "/node/%2e%2e/other", "/node//other"} {
+		if _, err := client.Call(t.Context(), &database.Node{Address: "node"}, path, nil); err == nil {
+			t.Errorf("accepted path %q", path)
+		}
+	}
+	for _, host := range []string{"2001:db8::1", "[2001:db8::1]"} {
+		if got, err := nodeAuthority(&database.Node{Address: host}); err != nil || got != "[2001:db8::1]:443" {
+			t.Errorf("%s: got %q, %v", host, got, err)
+		}
+	}
+}
+
+func TestNodeRedirectAndQueryIsolation(t *testing.T) {
+	const repo = "org/repo&extra=value#fragment"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/node/updates/check" || r.URL.Query().Get("repo") != repo || len(r.URL.Query()) != 1 {
+			t.Errorf("unexpected request %s", r.URL)
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	client := testNodeClient(t, server)
+	host, portText, _ := net.SplitHostPort(server.Listener.Addr().String())
+	port, _ := strconv.Atoi(portText)
+	if _, err := client.CheckUpdates(&database.Node{Address: host, Port: &port}, repo); err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("expected redirect rejection, got %v", err)
 	}
 }

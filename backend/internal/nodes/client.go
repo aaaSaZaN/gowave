@@ -11,9 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gowave/internal/database"
@@ -35,59 +40,44 @@ type Client struct {
 	rsaPrivKey         *rsa.PrivateKey
 }
 
-func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPubKeyPEM []byte) (*Client, error) {
-	var certPool *x509.CertPool
-	if len(caCertPEM) > 0 {
-		certPool = x509.NewCertPool()
-		certPool.AppendCertsFromPEM(caCertPEM)
+func nodeTLSWithCAVerification(caCertPEM, jwtPubKeyPEM []byte) (*tls.Config, error) {
+	certPool := x509.NewCertPool()
+	if !certPool.AppendCertsFromPEM(caCertPEM) {
+		return nil, errors.New("missing or invalid node CA")
 	}
-
-	var serverName string
-	if len(caCertPEM) > 0 && len(jwtPubKeyPEM) > 0 {
-		serverName = DeriveSNI(string(caCertPEM), string(jwtPubKeyPEM))
-	}
-
 	tlsConfig := &tls.Config{
-		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true, // skip default IP hostname validation
-		ServerName:         serverName,
-	}
-
-	if certPool != nil {
-		tlsConfig.RootCAs = certPool
-		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
+		MinVersion: tls.VersionTLS13,
+		// Node certificates have no DNS SAN. The derived SNI is for node
+		// routing only. Verify server authentication against the panel CA on
+		// every connection, including resumed sessions.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 {
 				return errors.New("no certificates presented by node")
 			}
-			certs := make([]*x509.Certificate, len(rawCerts))
-			for i, asn1Data := range rawCerts {
-				cert, err := x509.ParseCertificate(asn1Data)
-				if err != nil {
-					return fmt.Errorf("failed to parse node certificate: %w", err)
-				}
-				certs[i] = cert
-			}
-
-			opts := x509.VerifyOptions{
-				Roots:       certPool,
-				CurrentTime: time.Now(),
-			}
-			for _, cert := range certs[1:] {
-				if opts.Intermediates == nil {
-					opts.Intermediates = x509.NewCertPool()
-				}
+			opts := x509.VerifyOptions{Roots: certPool, Intermediates: x509.NewCertPool()}
+			for _, cert := range state.PeerCertificates[1:] {
 				opts.Intermediates.AddCert(cert)
 			}
-
-			_, err := certs[0].Verify(opts)
+			_, err := state.PeerCertificates[0].Verify(opts)
 			var unknownCA x509.UnknownAuthorityError
 			if errors.As(err, &unknownCA) {
 				return fmt.Errorf("%w: the service on this port is not a node of this panel; another program may hold NODE_PORT, or the node uses a SECRET_KEY from another panel", err)
 			}
 			return err
-		}
+		},
 	}
+	if len(jwtPubKeyPEM) > 0 {
+		tlsConfig.ServerName = DeriveSNI(string(caCertPEM), string(jwtPubKeyPEM))
+	}
+	return tlsConfig, nil
+}
 
+func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPubKeyPEM []byte) (*Client, error) {
+	tlsConfig, err := nodeTLSWithCAVerification(caCertPEM, jwtPubKeyPEM)
+	if err != nil {
+		return nil, err
+	}
 	if len(clientCertPEM) > 0 && len(clientKeyPEM) > 0 {
 		cert, err := tls.X509KeyPair(clientCertPEM, clientKeyPEM)
 		if err != nil {
@@ -98,6 +88,7 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 
 	transport := &http.Transport{
 		TLSClientConfig:       tlsConfig,
+		DialContext:           dialNode,
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
 	startTransport := transport.Clone()
@@ -120,18 +111,22 @@ func NewNodeClient(caCertPEM, clientCertPEM, clientKeyPEM, jwtPrivKeyPEM, jwtPub
 		}
 	}
 
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
 		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   30 * time.Second,
+			CheckRedirect: noRedirect,
+			Transport:     transport,
+			Timeout:       30 * time.Second,
 		},
 		startHTTPClient: &http.Client{
-			Transport: startTransport,
-			Timeout:   startXrayRequestTimeout,
+			CheckRedirect: noRedirect,
+			Transport:     startTransport,
+			Timeout:       startXrayRequestTimeout,
 		},
 		geocheckHTTPClient: &http.Client{
-			Transport: geocheckTransport,
-			Timeout:   85 * time.Second,
+			CheckRedirect: noRedirect,
+			Transport:     geocheckTransport,
+			Timeout:       85 * time.Second,
 		},
 		rsaPrivKey: rsaKey,
 	}, nil
@@ -153,7 +148,53 @@ func (c *Client) generateToken() (string, error) {
 	return token.SignedString(c.rsaPrivKey)
 }
 
-func (c *Client) doRequest(ctx context.Context, method, url string, body interface{}) (*http.Response, error) {
+// Check the resolved address at connect time, including after DNS changes.
+// Private networks and explicitly configured loopback nodes are supported.
+func dialNode(ctx context.Context, network, address string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	literal, _ := netip.ParseAddr(host)
+	dialer := net.Dialer{Control: func(_, resolved string, _ syscall.RawConn) error {
+		endpoint, err := netip.ParseAddrPort(resolved)
+		if err != nil {
+			return err
+		}
+		ip := endpoint.Addr().Unmap()
+		if ip.IsGlobalUnicast() || ip.IsLoopback() && (literal.IsLoopback() || strings.EqualFold(host, "localhost")) {
+			return nil
+		}
+		return errors.New("invalid node destination")
+	}}
+	return dialer.DialContext(ctx, network, address)
+}
+
+var nodeHostname = regexp.MustCompile(`^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*\.?$`)
+var nodeAPIPath = regexp.MustCompile(`^/node/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$`)
+
+func nodeAuthority(node *database.Node) (string, error) {
+	host := node.Address
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+		ip = ip.Unmap()
+		if !ip.IsGlobalUnicast() && !ip.IsLoopback() {
+			return "", errors.New("invalid node destination")
+		}
+		host = ip.String()
+	} else if !nodeHostname.MatchString(host) || len(host) > 254 {
+		return "", errors.New("invalid node address")
+	}
+	port := getNodePort(node)
+	if port > 65535 {
+		return "", errors.New("invalid node port")
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port)), nil
+}
+
+func (c *Client) doRequest(ctx context.Context, node *database.Node, method, endpoint string, body interface{}) (*http.Response, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -162,14 +203,23 @@ func (c *Client) doRequest(ctx context.Context, method, url string, body interfa
 		}
 		bodyReader = bytes.NewReader(data)
 	}
-	return c.sendRequest(ctx, method, url, bodyReader, "")
+	return c.sendRequest(ctx, node, method, endpoint, bodyReader, "")
 }
 
-func (c *Client) sendRequest(ctx context.Context, method, url string, body io.Reader, encoding string) (*http.Response, error) {
+func (c *Client) sendRequest(ctx context.Context, node *database.Node, method, endpoint string, body io.Reader, encoding string) (*http.Response, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	authority, err := nodeAuthority(node)
+	if err != nil {
+		return nil, err
+	}
+	path, query, _ := strings.Cut(endpoint, "?")
+	if !nodeAPIPath.MatchString(path) {
+		return nil, errors.New("invalid node API path")
+	}
+	target := url.URL{Scheme: "https", Host: authority, Path: path, RawQuery: query}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -223,8 +273,7 @@ func (c *Client) checkHealth(ctx context.Context, node *database.Node) (NodeHeal
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// Compatible node endpoint is /node/xray/healthcheck
-	url := fmt.Sprintf("https://%s:%d/node/xray/healthcheck", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, node, "GET", "/node/xray/healthcheck", nil)
 	if err != nil {
 		return NodeHealthCheckResult{IsAlive: false, StatusMsg: err.Error()}, err
 	}
@@ -286,8 +335,7 @@ func (c *Client) checkHealth(ctx context.Context, node *database.Node) (NodeHeal
 func (c *Client) CollectTorrentReports(node *database.Node) ([]json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/plugin/torrent-blocker/collect", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, map[string]interface{}{})
+	resp, err := c.doRequest(ctx, node, "POST", "/node/plugin/torrent-blocker/collect", map[string]interface{}{})
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +357,7 @@ func (c *Client) CollectTorrentReports(node *database.Node) ([]json.RawMessage, 
 func (c *Client) SyncPlugin(node *database.Node, payload map[string]interface{}) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/plugin/sync", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	resp, err := c.doRequest(ctx, node, "POST", "/node/plugin/sync", payload)
 	if err != nil {
 		return false, err
 	}
@@ -326,7 +373,6 @@ func (c *Client) StartXray(node *database.Node, payload map[string]interface{}) 
 func (c *Client) startXray(ctx context.Context, node *database.Node, payload map[string]interface{}) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, startXrayRequestTimeout)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d%s", node.Address, getNodePort(node), startXrayPath)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return false, err
@@ -339,14 +385,14 @@ func (c *Client) startXray(ctx context.Context, node *database.Node, payload map
 	if err := encoder.Close(); err != nil {
 		return false, err
 	}
-	resp, err := c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(compressed), "zstd")
+	resp, err := c.sendRequest(ctx, node, http.MethodPost, startXrayPath, bytes.NewReader(compressed), "zstd")
 	if err != nil {
 		return false, err
 	}
 	if resp.StatusCode == http.StatusUnsupportedMediaType {
 		// Older nodes can reject the encoding before processing the request.
 		resp.Body.Close()
-		resp, err = c.sendRequest(ctx, http.MethodPost, url, bytes.NewReader(data), "")
+		resp, err = c.sendRequest(ctx, node, http.MethodPost, startXrayPath, bytes.NewReader(data), "")
 	}
 	if err != nil {
 		return false, err
@@ -388,8 +434,7 @@ func (c *Client) startXray(ctx context.Context, node *database.Node, payload map
 func (c *Client) StopXray(node *database.Node) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/xray/stop", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, node, "GET", "/node/xray/stop", nil)
 	if err != nil {
 		return false, err
 	}
@@ -415,8 +460,7 @@ func (c *Client) GetUsersIpList(node *database.Node) ([]NodeUserSession, error) 
 func (c *Client) GetUsersIPListContext(ctx context.Context, node *database.Node) ([]NodeUserSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/stats/get-users-ip-list", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, node, "GET", "/node/stats/get-users-ip-list", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -460,8 +504,7 @@ func (c *Client) GetUsersIPListContext(ctx context.Context, node *database.Node)
 func (c *Client) GetUserIpList(node *database.Node, userID string) ([]NodeUserIPInfo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/stats/get-user-ip-list", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, map[string]string{"userId": userID})
+	resp, err := c.doRequest(ctx, node, "POST", "/node/stats/get-user-ip-list", map[string]string{"userId": userID})
 	if err != nil {
 		return nil, err
 	}
@@ -503,8 +546,8 @@ func (c *Client) GetLogs(node *database.Node, logType string, lines int) ([]stri
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/logs?type=%s&lines=%d", node.Address, getNodePort(node), logType, lines)
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	endpoint := fmt.Sprintf("/node/logs?type=%s&lines=%d", url.QueryEscape(logType), lines)
+	resp, err := c.doRequest(ctx, node, "GET", endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -528,11 +571,11 @@ func (c *Client) GetLogs(node *database.Node, logType string, lines int) ([]stri
 func (c *Client) CheckUpdates(node *database.Node, repo string) (map[string]interface{}, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/updates/check", node.Address, getNodePort(node))
+	endpoint := "/node/updates/check"
 	if repo != "" {
-		url += "?repo=" + repo
+		endpoint += "?repo=" + url.QueryEscape(repo)
 	}
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, node, "GET", endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -556,8 +599,7 @@ var errNodeLocalCore = errors.New("Xray core is managed locally")
 func (c *Client) ApplyUpdate(node *database.Node, payload map[string]interface{}) (map[string]interface{}, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/updates/apply", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	resp, err := c.doRequest(ctx, node, "POST", "/node/updates/apply", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -640,8 +682,7 @@ func (c *Client) GetSystemStats(node *database.Node) (*NodeSystemStatsResponse, 
 func (c *Client) getSystemStats(ctx context.Context, node *database.Node) (*NodeSystemStatsResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/stats/get-system-stats", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, node, "GET", "/node/stats/get-system-stats", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -667,8 +708,7 @@ func (c *Client) GetUsersStats(node *database.Node, reset bool) ([]NodeUserTraff
 func (c *Client) getUsersStats(ctx context.Context, node *database.Node, reset bool) ([]NodeUserTraffic, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/stats/get-users-stats", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, map[string]bool{"reset": reset})
+	resp, err := c.doRequest(ctx, node, "POST", "/node/stats/get-users-stats", map[string]bool{"reset": reset})
 	if err != nil {
 		return nil, err
 	}
@@ -708,8 +748,7 @@ func (c *Client) GetCombinedStats(node *database.Node, reset bool) (*NodeCombine
 func (c *Client) getCombinedStats(ctx context.Context, node *database.Node, reset bool) (*NodeCombinedStatsResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/stats/get-combined-stats", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, map[string]bool{"reset": reset})
+	resp, err := c.doRequest(ctx, node, "POST", "/node/stats/get-combined-stats", map[string]bool{"reset": reset})
 	if err != nil {
 		return nil, err
 	}
@@ -757,8 +796,7 @@ type RemoveUserRequestPayload struct {
 func (c *Client) AddUser(node *database.Node, payload AddUserRequestPayload) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/handler/add-user", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	resp, err := c.doRequest(ctx, node, "POST", "/node/handler/add-user", payload)
 	if err != nil {
 		return err
 	}
@@ -786,8 +824,7 @@ func (c *Client) AddUser(node *database.Node, payload AddUserRequestPayload) err
 func (c *Client) RemoveUser(node *database.Node, payload RemoveUserRequestPayload) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/handler/remove-user", node.Address, getNodePort(node))
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	resp, err := c.doRequest(ctx, node, "POST", "/node/handler/remove-user", payload)
 	if err != nil {
 		return err
 	}
@@ -846,8 +883,7 @@ func (c *Client) RemoveUsers(ctx context.Context, node *database.Node, payload R
 func (c *Client) bulkUserCommand(ctx context.Context, node *database.Node, command string, payload interface{}) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	url := fmt.Sprintf("https://%s:%d/node/handler/%s", node.Address, getNodePort(node), command)
-	resp, err := c.doRequest(ctx, "POST", url, payload)
+	resp, err := c.doRequest(ctx, node, "POST", "/node/handler/"+command, payload)
 	if err != nil {
 		return err
 	}

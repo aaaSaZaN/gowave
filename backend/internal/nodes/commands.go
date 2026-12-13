@@ -8,9 +8,6 @@ import (
 	"gowave/internal/database"
 	"gowave/internal/jobs"
 	"io"
-	"net"
-	"strconv"
-	"strings"
 )
 
 type Command struct {
@@ -23,11 +20,7 @@ const GeocheckPath = "/node/stats/get-geocheck"
 // Call is restricted to the node's pinned control API and retains mutual TLS
 // and signed node authentication from Client.doRequest.
 func (c *Client) Call(ctx context.Context, node *database.Node, path string, body interface{}) (map[string]interface{}, error) {
-	if !strings.HasPrefix(path, "/node/") {
-		return nil, fmt.Errorf("invalid node API path")
-	}
-	address := "https://" + net.JoinHostPort(node.Address, strconv.Itoa(getNodePort(node))) + path
-	response, err := c.doRequest(ctx, "POST", address, body)
+	response, err := c.doRequest(ctx, node, "POST", path, body)
 	if err != nil {
 		return nil, err
 	}

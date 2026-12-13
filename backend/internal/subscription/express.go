@@ -3,7 +3,7 @@ package subscription
 import (
 	"crypto/sha1"
 	"encoding/base64"
-	"mime"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -21,6 +21,8 @@ func expressETag(body []byte) string {
 	if len(body) == 0 {
 		return `W/"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"`
 	}
+	// Express requires SHA-1 over the complete representation for cache
+	// revalidation. This digest is never used to store or verify credentials.
 	sum := sha1.Sum(body)
 	return `W/"` + strconv.FormatInt(int64(len(body)), 16) + "-" + base64.StdEncoding.EncodeToString(sum[:])[:27] + `"`
 }
@@ -63,40 +65,20 @@ func expressFresh(r *http.Request, etag, lastModified string) bool {
 	return true
 }
 
-// withCharset ports Express' setCharset(type, 'utf-8').
-func withCharset(contentType string) string {
-	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return contentType
-	}
-	params["charset"] = "utf-8"
-	return mime.FormatMediaType(mediaType, params)
-}
-
-// expressType ports res.type: bare extensions go through the mime table.
-func expressType(contentType string) string {
-	if strings.Contains(contentType, "/") {
-		return contentType
-	}
-	if found := mime.TypeByExtension("." + strings.TrimPrefix(contentType, ".")); found != "" {
-		return found
-	}
-	return "application/octet-stream"
-}
-
 // expressSend ports res.status(status).type(contentType).send(string).
 func expressSend(w http.ResponseWriter, r *http.Request, status int, contentType string, body string) {
 	header := w.Header()
-	if contentType != "" {
-		header.Set("Content-Type", withCharset(expressType(contentType)))
-	} else if existing := header.Get("Content-Type"); existing != "" {
-		header.Set("Content-Type", withCharset(existing))
-	} else {
-		header.Set("Content-Type", "text/html; charset=utf-8")
+	// Response rules must never turn configuration data into active content.
+	switch contentType {
+	case "application/json":
+		header.Set("Content-Type", "application/json; charset=utf-8")
+	case "text/yaml":
+		header.Set("Content-Type", "text/yaml; charset=utf-8")
+	default:
+		header.Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	payload := []byte(body)
 	if header.Get("ETag") == "" {
-		header.Set("ETag", expressETag(payload))
+		header.Set("ETag", expressETag([]byte(body)))
 	}
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (status >= 200 && status < 300 || status == http.StatusNotModified) &&
 		expressFresh(r, header.Get("ETag"), header.Get("Last-Modified")) {
@@ -106,22 +88,19 @@ func expressSend(w http.ResponseWriter, r *http.Request, status int, contentType
 		header.Del("Content-Type")
 		header.Del("Content-Length")
 		header.Del("Transfer-Encoding")
-		payload = nil
+		body = ""
 	} else {
-		header.Set("Content-Length", strconv.Itoa(len(payload)))
+		header.Set("Content-Length", strconv.Itoa(len(body)))
 	}
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(payload)
+		_, _ = io.WriteString(w, body)
 	}
 }
 
 // expressJSON ports res.status(status).json(value) for ojson values.
 func expressJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json")
-	}
-	expressSend(w, r, status, "", ojson.Stringify(value))
+	expressSend(w, r, status, "application/json", ojson.Stringify(value))
 }
 
 // nestError ports Nest's BaseExceptionFilter reply for an HttpException

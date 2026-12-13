@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
 	"gowave/internal/database"
 	"gowave/internal/testdb"
 )
@@ -53,5 +54,31 @@ func TestBackendToolsRejectsCrossOriginGETWithCookie(t *testing.T) {
 	}
 	if code := send(http.MethodPost, "/api/backend-tools/queues/none/cancel", ""); code != http.StatusForbidden {
 		t.Fatalf("POST without Origin = %d, want 403", code)
+	}
+}
+
+func TestBackendToolsLoginRedirectIsLocal(t *testing.T) {
+	db := testdb.Open(t)
+	const secret = "private-test-secret-at-least-32-characters"
+	expires := time.Now().Add(time.Minute)
+	if err := db.Create(&database.Admin{UUID: "admin", Username: "admin", Role: "ADMIN"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.AuthChallenge{ID: "token", Purpose: "ott", AdminUUID: "admin", ExpiresAt: expires}).Error; err != nil {
+		t.Fatal(err)
+	}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"iss": "backend-tools", "sub": "admin", "scope": "ott", "jti": "token", "exp": expires.Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	NewTools(db, secret).Register(router)
+	req := httptest.NewRequest(http.MethodGet, "https://foreign.example/api/backend-tools/scalar?tab=1&ott="+token, nil)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/api/backend-tools/scalar?tab=1" {
+		t.Fatalf("unexpected redirect %d %q", w.Code, w.Header().Get("Location"))
 	}
 }

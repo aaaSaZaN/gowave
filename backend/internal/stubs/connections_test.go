@@ -3,6 +3,7 @@ package stubs
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -45,7 +46,8 @@ func TestConnectionJobResultCanBeReadByAnotherHandler(t *testing.T) {
 	if err := db.Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	client, err := nodes.NewNodeClient(nil, nil, nil, nil, nil)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: agent.Certificate().Raw})
+	client, err := nodes.NewNodeClient(ca, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -915,3 +915,15 @@ func TestUserLRUCacheSingleflightRefetchesWhenTargetInvalidatedMidFlight(t *test
 		t.Fatalf("second request after commit saw stale status=%q, want DISABLED", secondStatus)
 	}
 }
+
+func TestSubscriptionResponseCannotBecomeHTML(t *testing.T) {
+	const body = "<script>alert(1)</script>"
+	for _, contentType := range []string{"", "text/html", "image/svg+xml"} {
+		w := httptest.NewRecorder()
+		w.Header().Set("Content-Type", "text/html")
+		expressSend(w, httptest.NewRequest(http.MethodGet, "/", nil), 200, contentType, body)
+		if w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Body.String() != body {
+			t.Fatalf("unexpected response %v %q", w.Header(), w.Body.String())
+		}
+	}
+}

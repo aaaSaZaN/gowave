@@ -3,6 +3,7 @@ package prometheus
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"net"
 	"net/http"
 	"time"
@@ -42,8 +43,13 @@ func dropConnection(w http.ResponseWriter) {
 
 func writeJSON(w http.ResponseWriter, status int, value *ojson.Object) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	body, err := json.Marshal(value)
+	if err != nil {
+		http.Error(w, "invalid response", http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(ojson.Stringify(value)))
+	_, _ = w.Write(body)
 }
 
 // serveMetrics ports PrometheusReporterController with BasicAuthGuard.
