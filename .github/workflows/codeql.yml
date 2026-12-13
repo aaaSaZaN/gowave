@@ -48,10 +48,10 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Build all Go packages
+      - name: Compile Go packages and tests
         if: matrix.language == 'go'
         working-directory: backend
-        run: CGO_ENABLED=0 go build ./...
+        run: CGO_ENABLED=0 go test -c -o /dev/null ./...
 
       - uses: github/codeql-action/analyze@v4
         with:
