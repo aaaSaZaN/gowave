@@ -9,12 +9,6 @@ on:
       version:
         required: true
         type: string
-      source-branch:
-        required: true
-        type: string
-      source-sha:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -23,8 +17,6 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
-    with:
-      source-sha: ${{ inputs.source-sha || '' }}
 
   build:
     name: Build release assets
@@ -32,7 +24,6 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ inputs.version || github.ref_name }}
-      source-sha: ${{ inputs.source-sha || github.sha }}
 
   release:
     name: Publish GitHub Release
@@ -43,10 +34,9 @@ jobs:
 
     steps:
       - name: Checkout release candidate commit
-        if: inputs.source-branch != ''
+        if: inputs.version != ''
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha }}
           path: release-source
 
       - name: Download release assets
@@ -58,7 +48,7 @@ jobs:
         run: sha256sum -c SHA256SUMS
 
       - name: Create GitHub Release
-        if: inputs.source-branch == ''
+        if: inputs.version == ''
         uses: softprops/action-gh-release@v3
         with:
           # v1.2.0-beta.1 becomes a pre-release, which releases/latest (and the updater) ignores
@@ -71,12 +61,12 @@ jobs:
           generate_release_notes: true
 
       - name: Publish release candidate
-        if: inputs.source-branch != ''
+        if: inputs.version != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ inputs.version }}
-          SOURCE_BRANCH: ${{ inputs.source-branch }}
-          SOURCE_SHA: ${{ inputs.source-sha }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           # A non-forced push rejects a conflicting tag and allows a retry at the same SHA.
           git -C release-source push origin "$SOURCE_SHA:refs/tags/$VERSION"
@@ -100,7 +90,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha || '' }}
           persist-credentials: false
 
       - name: Image name
@@ -116,7 +105,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.version || github.ref_name }}
           labels: |
-            org.opencontainers.image.revision=${{ inputs.source-sha || github.sha }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - uses: docker/setup-qemu-action@v4
 
@@ -136,7 +125,7 @@ jobs:
           build-args: |
             TELEGRAM_CHAT_URL=${{ vars.TELEGRAM_CHAT_URL }}
             VERSION=${{ inputs.version || github.ref_name }}
-            COMMIT_SHA=${{ inputs.source-sha || github.sha }}
+            COMMIT_SHA=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

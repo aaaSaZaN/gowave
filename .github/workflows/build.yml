@@ -6,9 +6,6 @@ on:
       version:
         required: true
         type: string
-      source-sha:
-        required: true
-        type: string
       channel:
         default: stable
         type: string
@@ -22,14 +19,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ inputs.version }}
-      SOURCE_SHA: ${{ inputs.source-sha }}
+      SOURCE_SHA: ${{ github.sha }}
       CHANNEL: ${{ inputs.channel }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source-sha }}
           persist-credentials: false
 
       - name: Set up Go

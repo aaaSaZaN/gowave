@@ -69,7 +69,6 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.meta.outputs.version }}
-      source-sha: ${{ github.sha }}
       channel: dev
 
   release:
