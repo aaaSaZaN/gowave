@@ -2,7 +2,9 @@ package users
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -528,21 +530,31 @@ func normalizeUserFields(raw map[string]interface{}) (map[string]interface{}, []
 		case "username":
 			updates["username"] = v
 		case "status":
-			updates["status"] = v
+			if v != nil {
+				updates["status"] = v
+			}
 		case "trafficLimitBytes":
 			updates["traffic_limit_bytes"] = v
+			updates["last_triggered_threshold"] = 0
 		case "trafficLimitStrategy":
 			updates["traffic_limit_strategy"] = v
 		case "expireAt":
-			if str, ok := v.(string); ok {
-				if t, err := time.Parse(time.RFC3339Nano, str); err == nil {
+			switch val := v.(type) {
+			case string:
+				if t, err := time.Parse(time.RFC3339Nano, val); err == nil {
 					updates["expire_at"] = t.UTC()
-				} else if t, err := time.Parse(time.RFC3339, str); err == nil {
+				} else if t, err := time.Parse(time.RFC3339, val); err == nil {
 					updates["expire_at"] = t.UTC()
 				} else {
-					updates["expire_at"] = str
+					updates["expire_at"] = val
 				}
-			} else {
+			case time.Time:
+				updates["expire_at"] = val.UTC()
+			case *time.Time:
+				if val != nil {
+					updates["expire_at"] = val.UTC()
+				}
+			default:
 				updates["expire_at"] = v
 			}
 		case "description":
@@ -579,29 +591,111 @@ func normalizeUserFields(raw map[string]interface{}) (map[string]interface{}, []
 	return updates, activeSquads, hasSquads
 }
 
+func asUint64(v interface{}) (uint64, bool) {
+	switch n := v.(type) {
+	case uint64:
+		return n, true
+	case uint:
+		return uint64(n), true
+	case int:
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
+	case int64:
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
+	case json.Number:
+		u, err := strconv.ParseUint(n.String(), 10, 64)
+		return u, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func asTime(v interface{}) (time.Time, bool) {
+	switch t := v.(type) {
+	case time.Time:
+		return t.UTC(), true
+	case *time.Time:
+		if t == nil {
+			return time.Time{}, false
+		}
+		return t.UTC(), true
+	default:
+		return time.Time{}, false
+	}
+}
+
+func needsStatusReconcile(fields map[string]interface{}) bool {
+	if _, hasStatus := fields["status"]; hasStatus {
+		return false
+	}
+	_, hasExpire := fields["expire_at"]
+	_, hasLimit := fields["traffic_limit_bytes"]
+	return hasExpire || hasLimit
+}
+
+// reconcileStatusForUpdate mirrors upstream's status transitions on update:
+// a LIMITED user whose traffic limit is raised (or removed with 0) and an
+// EXPIRED user whose expiration moves to a different future timestamp return
+// to ACTIVE unless an explicit status was provided.
+func reconcileStatusForUpdate(old *database.User, fields map[string]interface{}, now time.Time) (string, bool) {
+	if _, hasStatus := fields["status"]; hasStatus {
+		return "", false
+	}
+	if rawLimit, ok := fields["traffic_limit_bytes"]; ok && old.Status == "LIMITED" {
+		if newLimit, ok := asUint64(rawLimit); ok && (newLimit == 0 || newLimit > old.TrafficLimitBytes) {
+			return "ACTIVE", true
+		}
+	}
+	if rawExpire, ok := fields["expire_at"]; ok && old.Status == "EXPIRED" {
+		if newExpire, ok := asTime(rawExpire); ok && !newExpire.Equal(old.ExpireAt) && newExpire.After(now) {
+			return "ACTIVE", true
+		}
+	}
+	return "", false
+}
+
 // Update applies the fields and returns the user as GetByID would. The row,
 // its event and node work are loaded once inside the transaction; the outbox
 // entry written there is the node sync, so nothing is enqueued after commit.
 func (s *Service) Update(id uint64, updates map[string]interface{}) (*database.User, error) {
+	now := time.Now().UTC()
 	dbFields, activeSquads, hasSquads := normalizeUserFields(updates)
-	dbFields["updated_at"] = time.Now().UTC()
+	dbFields["updated_at"] = now
 	dbFields["revision"] = gorm.Expr("revision + 1")
+
+	_, rotateVless := dbFields["vless_uuid"]
+	reconcile := needsStatusReconcile(dbFields)
 
 	var user database.User
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		tx = database.WithUserChange(tx, []uint64{id})
-		// Nodes need the old credential only when it changes.
+		// Read the existing row only when rotating credentials or reconciling status.
 		var previous *string
-		if _, ok := dbFields["vless_uuid"]; ok {
+		if rotateVless || reconcile {
 			var old database.User
-			query := tx.Select("vless_uuid").Where("id = ?", id)
+			query := tx.Select("vless_uuid", "status", "expire_at", "traffic_limit_bytes").Where("id = ?", id)
 			if tx.Dialector.Name() == "postgres" {
 				query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 			}
 			if err := query.First(&old).Error; err != nil {
 				return err
 			}
-			previous = &old.VlessUUID
+			if rotateVless {
+				previous = &old.VlessUUID
+			}
+			if nextStatus, ok := reconcileStatusForUpdate(&old, dbFields, now); ok {
+				dbFields["status"] = nextStatus
+			}
 		}
 		if err := tx.Model(&database.User{}).Where("id = ?", id).Updates(dbFields).Error; err != nil {
 			return err

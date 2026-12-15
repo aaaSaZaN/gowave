@@ -164,7 +164,7 @@ func (s *Service) ApplyBulkJob(ctx context.Context, job *database.Job) error {
 			return jobs.Permanent(err)
 		}
 		match = allUsers
-		columns = bulkUpdateColumns(status, hasSquads, changesCredentials)
+		columns = bulkUpdateColumns(status, hasSquads, changesCredentials, needsStatusReconcile(fields))
 		update = func(tx *gorm.DB, users []database.User, instant time.Time) error {
 			return updateFieldsBatch(tx, users, instant, fields, status, squads, hasSquads, changesCredentials)
 		}
@@ -461,10 +461,13 @@ func prepareBulkFields(raw map[string]interface{}) (map[string]interface{}, []st
 	return fields, squads, hasSquads, status, changesCredentials, nil
 }
 
-func bulkUpdateColumns(status string, hasSquads, changesCredentials bool) []string {
+func bulkUpdateColumns(status string, hasSquads, changesCredentials, reconcile bool) []string {
 	columns := []string{"id"}
-	if status != "" || hasSquads || changesCredentials {
+	if status != "" || hasSquads || changesCredentials || reconcile {
 		columns = append(columns, "status", "vless_uuid")
+	}
+	if reconcile {
+		columns = append(columns, "expire_at", "traffic_limit_bytes")
 	}
 	return columns
 }
@@ -474,7 +477,8 @@ func (s *Service) updateMany(ids []uint64, all bool, raw map[string]interface{})
 	if err != nil {
 		return err
 	}
-	columns := bulkUpdateColumns(status, hasSquads, changesCredentials)
+	reconcile := needsStatusReconcile(fields)
+	columns := bulkUpdateColumns(status, hasSquads, changesCredentials, reconcile)
 	now := time.Now().UTC()
 	update := func(tx *gorm.DB, users []database.User, instant time.Time) error {
 		return updateFieldsBatch(tx, users, instant, fields, status, squads, hasSquads, changesCredentials)
@@ -487,13 +491,18 @@ func (s *Service) updateMany(ids []uint64, all bool, raw map[string]interface{})
 
 func updateFieldsBatch(tx *gorm.DB, users []database.User, now time.Time, fields map[string]interface{}, status string, squads []string, hasSquads, changesCredentials bool) error {
 	ids := make([]uint64, 0, len(users))
+	var reactivatedIDs []uint64
 	var nodeUpdates []jobs.UserSync
-	for _, user := range users {
+	for i := range users {
+		user := &users[i]
 		ids = append(ids, user.ID)
 		wasActive := user.Status == "ACTIVE"
 		isActive := wasActive
 		if status != "" {
 			isActive = status == "ACTIVE"
+		} else if nextStatus, ok := reconcileStatusForUpdate(user, fields, now); ok {
+			isActive = nextStatus == "ACTIVE"
+			reactivatedIDs = append(reactivatedIDs, user.ID)
 		}
 		if wasActive != isActive || (isActive && (hasSquads || changesCredentials)) {
 			entry := jobs.UserSync{ID: user.ID, VlessUUID: user.VlessUUID}
@@ -512,6 +521,11 @@ func updateFieldsBatch(tx *gorm.DB, users []database.User, now time.Time, fields
 	tx = database.WithUserChange(tx, ids)
 	if err := tx.Model(&database.User{}).Where("id IN ?", ids).Updates(updates).Error; err != nil {
 		return err
+	}
+	if len(reactivatedIDs) > 0 {
+		if err := tx.Model(&database.User{}).Where("id IN ?", reactivatedIDs).Update("status", "ACTIVE").Error; err != nil {
+			return err
+		}
 	}
 	if hasSquads {
 		if err := tx.Where("user_id IN ?", ids).Delete(&database.InternalSquadMember{}).Error; err != nil {
