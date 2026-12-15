@@ -164,6 +164,30 @@ func RunRescue(db *gorm.DB, cfg *config.Config, args []string) {
 		case "--print-secret-key":
 			PrintNodeSecretKey(db)
 			return
+		case "--truncate-hwid", "--reset-hwid":
+			n, err := TruncateHwidDevices(db)
+			if err != nil {
+				fmt.Printf("[-] Failed to clean up HWID devices: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("[+] HWID devices cleaned up (%d removed).\n", n)
+			return
+		case "--truncate-srh":
+			n, err := TruncateSubscriptionRequestHistory(db)
+			if err != nil {
+				fmt.Printf("[-] Failed to clean up subscription request history: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("[+] Subscription request history cleaned up (%d removed).\n", n)
+			return
+		case "--truncate-users-usage":
+			n, err := TruncateUsersUsageHistory(db)
+			if err != nil {
+				fmt.Printf("[-] Failed to clean up users usage history: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("[+] Users usage history cleaned up (%d removed).\n", n)
+			return
 		case "--import-pasarguard", "import-pasarguard":
 			source := ""
 			if len(args) > 1 {
@@ -307,6 +331,9 @@ func PrintUsage() {
 	fmt.Println("  --enable-password-auth          Force-enable password authentication in database")
 	fmt.Println("  --print-secret-key-raw          Print only the node secret key (for scripts)")
 	fmt.Println("  --print-secret-key              Generate and print a valid SECRET_KEY for Gowave Node")
+	fmt.Println("  --truncate-hwid                 Remove all HWID devices from the database (alias: --reset-hwid)")
+	fmt.Println("  --truncate-srh                  Remove all subscription request history records")
+	fmt.Println("  --truncate-users-usage          Remove all user traffic usage history records and vacuum")
 	fmt.Println("  --db <path>                     Override database path (e.g. /path/to/gowave.db)")
 	fmt.Println("  --keep-root-db                  Keep database files owned by root (do not chown to gowave)")
 	fmt.Println("  --yes-I-know-root-db-mode-enough-go-ahead-please")
@@ -332,8 +359,11 @@ func interactiveMenu(db *gorm.DB, cfg *config.Config) {
 		fmt.Println("9) Move Gowave to Docker (SQLite -> PostgreSQL)")
 		fmt.Println("10) Migrate from upstream panel PostgreSQL -> Gowave PostgreSQL")
 		fmt.Println("11) Import database from 3x-ui (SQLite)")
+		fmt.Println("12) Clean up HWID devices (hwid_user_devices)")
+		fmt.Println("13) Clean up subscription request history (user_subscription_request_history)")
+		fmt.Println("14) Clean up users usage history (nodes_user_usage_history)")
 		fmt.Println("0) Exit")
-		fmt.Print("\nSelect an option [0-11]: ")
+		fmt.Print("\nSelect an option [0-14]: ")
 
 		input, err := reader.ReadString('\n')
 		if err != nil {
@@ -366,11 +396,17 @@ func interactiveMenu(db *gorm.DB, cfg *config.Config) {
 			MigratePGToPGInteractive(cfg, reader)
 		case "11":
 			Import3xUIInteractive(db, reader)
+		case "12":
+			confirmAndTruncate(db, reader, "HWID devices", "hwid_user_devices", TruncateHwidDevices)
+		case "13":
+			confirmAndTruncate(db, reader, "subscription request history", "user_subscription_request_history", TruncateSubscriptionRequestHistory)
+		case "14":
+			confirmAndTruncate(db, reader, "users usage history", "nodes_user_usage_history", TruncateUsersUsageHistory)
 		case "0", "q", "exit":
 			fmt.Println("Exiting Rescue CLI.")
 			return
 		default:
-			fmt.Println("Invalid option, please choose between 0 and 10.")
+			fmt.Println("Invalid option, please choose between 0 and 14.")
 		}
 	}
 }
@@ -492,4 +528,83 @@ func createAdminInteractive(db *gorm.DB, cfg *config.Config, reader *bufio.Reade
 	}
 
 	fmt.Printf("[+] Admin '%s' created successfully!\n", username)
+}
+
+func truncateTable(db *gorm.DB, table string, restartIdentity, vacuum bool) (int64, error) {
+	var count int64
+	if err := db.Table(table).Count(&count).Error; err != nil {
+		return 0, err
+	}
+	if db.Dialector.Name() == "postgres" {
+		stmt := fmt.Sprintf("TRUNCATE TABLE %s", table)
+		if restartIdentity {
+			stmt += " RESTART IDENTITY"
+		}
+		if err := db.Exec(stmt).Error; err != nil {
+			return 0, err
+		}
+		if vacuum {
+			if err := db.Exec(fmt.Sprintf("VACUUM %s", table)).Error; err != nil {
+				return count, err
+			}
+			if err := db.Exec(fmt.Sprintf("REINDEX TABLE %s", table)).Error; err != nil {
+				return count, err
+			}
+		}
+		return count, nil
+	}
+	if err := db.Exec(fmt.Sprintf("DELETE FROM %s", table)).Error; err != nil {
+		return 0, err
+	}
+	if restartIdentity {
+		// sqlite_sequence exists only after an AUTOINCREMENT insert has happened.
+		_ = db.Exec("DELETE FROM sqlite_sequence WHERE name = ?", table).Error
+	}
+	if vacuum {
+		if err := db.Exec("VACUUM").Error; err != nil {
+			return count, err
+		}
+	}
+	return count, nil
+}
+
+// TruncateHwidDevices removes all rows from hwid_user_devices.
+func TruncateHwidDevices(db *gorm.DB) (int64, error) {
+	return truncateTable(db, "hwid_user_devices", false, false)
+}
+
+// TruncateSubscriptionRequestHistory clears user_subscription_request_history
+// and resets its identity sequence.
+func TruncateSubscriptionRequestHistory(db *gorm.DB) (int64, error) {
+	return truncateTable(db, "user_subscription_request_history", true, false)
+}
+
+// TruncateUsersUsageHistory clears nodes_user_usage_history and reclaims space.
+func TruncateUsersUsageHistory(db *gorm.DB) (int64, error) {
+	return truncateTable(db, "nodes_user_usage_history", true, true)
+}
+
+func confirmAndTruncate(db *gorm.DB, reader *bufio.Reader, label, table string, fn func(*gorm.DB) (int64, error)) {
+	var count int64
+	if err := db.Table(table).Count(&count).Error; err != nil {
+		fmt.Printf("[-] Failed to count %s: %v\n", label, err)
+		return
+	}
+	fmt.Printf("Are you sure you want to permanently remove all %d record(s) from %s? [y/N]: ", count, table)
+	answer, err := reader.ReadString('\n')
+	if err != nil {
+		fmt.Println("[-] Aborted.")
+		return
+	}
+	choice := strings.ToLower(strings.TrimSpace(answer))
+	if choice != "y" && choice != "yes" {
+		fmt.Println("[i] Aborted.")
+		return
+	}
+	removed, err := fn(db)
+	if err != nil {
+		fmt.Printf("[-] Failed to clean up %s: %v\n", label, err)
+		return
+	}
+	fmt.Printf("[+] Cleaned up %s (%d removed).\n", label, removed)
 }
