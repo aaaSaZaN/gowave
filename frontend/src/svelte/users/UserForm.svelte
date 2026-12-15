@@ -2,7 +2,6 @@
     import { CreateUserCommand, UpdateUserCommand } from '@remnawave/backend-contract'
     import { createMutation, createQuery } from '@tanstack/svelte-query'
     import { type Snippet, untrack } from 'svelte'
-    import { ZodError } from 'zod'
     import { submitCommand } from '../commands'
     import { externalSquadsQuery } from '../external-squads/queries'
     import { locale } from '../i18n.svelte'
@@ -15,12 +14,19 @@
     import FormCard from '../ui/FormCard.svelte'
     import Icon from '../ui/Icon.svelte'
     import NumberInput from '../ui/NumberInput.svelte'
+    import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import Textarea from '../ui/Textarea.svelte'
     import TextInput from '../ui/TextInput.svelte'
     import ExpirationPicker from './ExpirationPicker.svelte'
-    import { isoDateTime, localDateTime, numberField, textField } from './form-values'
+    import {
+        extractUserFormError,
+        isoDateTime,
+        localDateTime,
+        numberField,
+        textField
+    } from './form-values'
     import {
         trafficStrategies,
         type User,
@@ -78,7 +84,7 @@
         const month = new Intl.DateTimeFormat(locale.language, { month: 'long' }).format(date)
         return `${month} ${date.getDate()}, ${date.getFullYear()} - ${expireAt.slice(11, 16)}`
     })
-    let error = $state('')
+    let fieldErrors = $state<Record<string, string>>({})
     let chosenSquads = $state(original?.activeInternalSquads.map(({ uuid }) => uuid) ?? [])
     let t = $derived(locale.t)
     const hwidDescription = $derived(
@@ -112,6 +118,22 @@
             choices.unshift({ value: id, label: id })
         return choices
     })
+    function clearFieldError(name: string): void {
+        if (!(name in fieldErrors)) return
+        const { [name]: _, ...rest } = fieldErrors
+        fieldErrors = rest
+    }
+
+    function reportError(reason: unknown): void {
+        const parsed = extractUserFormError(reason, t('common.message.error'))
+        fieldErrors = parsed.fieldErrors
+        notifications.show({
+            title: t('common.message.error'),
+            message: parsed.message,
+            color: 'red'
+        })
+    }
+
     const save = createMutation(() => ({
         mutationFn: (body: unknown) =>
             original
@@ -122,20 +144,13 @@
             await queryClient.invalidateQueries({ queryKey: usersQueryKey })
             onclose()
         },
-        onError: (reason) => {
-            error =
-                reason instanceof ZodError
-                    ? reason.issues
-                          .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-                          .join('\n')
-                    : reason.message
-        }
+        onError: reportError
     }))
 
     function submit(event: SubmitEvent): void {
         event.preventDefault()
         if (!(event.currentTarget instanceof HTMLFormElement) || save.isPending) return
-        error = ''
+        fieldErrors = {}
         const data = new FormData(event.currentTarget)
         const status = textField(data, 'status')
         const expire = textField(data, 'expireAt')
@@ -171,7 +186,7 @@
                     : (original?.externalSquadUuid ?? null)
             })
         } catch (reason) {
-            error = reason instanceof Error ? reason.message : t('common.message.error')
+            reportError(reason)
         }
     }
 </script>
@@ -206,9 +221,11 @@
                                 description={t(
                                     'create-user-modal.widget.username-cannot-be-changed-later'
                                 )}
+                                error={fieldErrors['username']}
                                 leftIcon="PiUserDuotone"
                                 name="username"
                                 value={original?.username ?? ''}
+                                oninput={() => clearFieldError('username')}
                                 required
                             />
                             <input type="hidden" name="status" value="ACTIVE">
@@ -225,18 +242,22 @@
                     {#snippet children()}
                         <NumberInput
                             label="Telegram ID"
+                            error={fieldErrors['telegramId']}
                             leftIcon="PiTelegramLogoDuotone"
                             name="telegramId"
                             step={1}
                             value={original?.telegramId ?? undefined}
+                            oninput={() => clearFieldError('telegramId')}
                             placeholder="Enter user's Telegram ID (optional)"
                         />
                         <TextInput
                             label="Email"
+                            error={fieldErrors['email']}
                             leftIcon="PiEnvelopeDuotone"
                             type="email"
                             name="email"
                             value={original?.email ?? ''}
+                            oninput={() => clearFieldError('email')}
                             placeholder="Enter user's email (optional)"
                         />
                     {/snippet}
@@ -278,11 +299,13 @@
                             <NumberInput
                                 id={deviceLimitId}
                                 name="hwidDeviceLimit"
+                                error={fieldErrors['hwidDeviceLimit']}
                                 leftIcon="TbDevices2"
                                 min={0}
                                 step={1}
                                 value={original?.hwidDeviceLimit || undefined}
                                 disabled={noDeviceLimit}
+                                oninput={() => clearFieldError('hwidDeviceLimit')}
                                 placeholder="Fallback Device Limit in use"
                             />
                         </div>
@@ -290,6 +313,7 @@
                             name="tag"
                             label={t('common.field.tag')}
                             description={t('create-user-modal.widget.create-or-select-tag')}
+                            error={fieldErrors['tag']}
                             leading="PiTagDuotone"
                             placeholder="EXAMPLE_TAG_1"
                             autocomplete="create"
@@ -303,13 +327,18 @@
                             onchoose={(value) => {
                                 tag = value
                                 touched.add('tag')
+                                clearFieldError('tag')
                             }}
                         />
                         <Textarea
                             label={t('common.field.description')}
                             description={t('create-user-modal.widget.user-description')}
+                            error={fieldErrors['description']}
                             name="description"
-                            oninput={() => touched.add('description')}
+                            oninput={() => {
+                                touched.add('description')
+                                clearFieldError('description')
+                            }}
                             rows={2}
                             value={original?.description ?? ''}
                         />
@@ -329,9 +358,13 @@
                             <NumberInput
                                 label={t('traffic-limits-card.traffic-limit')}
                                 description={t('traffic-limits-card.traffic-limit-description')}
+                                error={fieldErrors['trafficLimitBytes']}
                                 leftIcon="TbChartLine"
                                 name="trafficLimit"
-                                oninput={() => touched.add('trafficLimit')}
+                                oninput={() => {
+                                    touched.add('trafficLimit')
+                                    clearFieldError('trafficLimitBytes')
+                                }}
                                 min={0}
                                 step="any"
                                 value={initialBytes / (units.get(initialUnit) ?? 1)}
@@ -392,6 +425,7 @@
                             id={expirationId}
                             label={t('create-user-modal.widget.expiry-date')}
                             description={t('create-user-modal.widget.expire-at-description')}
+                            error={fieldErrors['expireAt']}
                             leftIcon="PiCalendarDuotone"
                         >
                             <input type="hidden" name="expireAt" value={expireAt}>
@@ -486,9 +520,6 @@
                 </FormCard>
             </div>
         </div>
-        {#if error}
-            <p class="error" role="alert">{error}</p>
-        {/if}
         <div class="user-footer">
             {@render actions?.()}
             <Button
@@ -509,6 +540,7 @@
             close={() => (expirationOpen = false)}
             onchoose={(value) => {
                 expireAt = value
+                clearFieldError('expireAt')
                 expirationOpen = false
             }}
         />
@@ -706,9 +738,6 @@
             calc(-1 * var(--mantine-spacing-md));
         border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
         background: color-mix(in srgb, var(--mantine-color-body) 91%, transparent);
-    }
-    .error {
-        white-space: pre-wrap;
     }
     @media (max-width: 64rem) {
         .form-columns {

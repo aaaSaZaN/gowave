@@ -5,11 +5,25 @@
     import { locale } from '../i18n.svelte'
     import Icon from './Icon.svelte'
     import { notifications } from './notification-state.svelte'
+    import { hidePopoverLayer, promotePopoverLayer } from './popover-layer'
 
     const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)')
+    let container = $state<HTMLDivElement>()
     let hovered = $state(false)
     let focused = $state(false)
+    const latestId = $derived(notifications.visible.at(-1)?.id)
     $effect(() => notifications.pause(hovered || focused))
+    $effect(() => {
+        const element = container
+        const count = notifications.visible.length
+        const latest = latestId
+        if (count > 0 && latest !== undefined) {
+            promotePopoverLayer(element)
+        }
+    })
+    $effect(() => () => {
+        hidePopoverLayer(container)
+    })
 
     function dismiss(id: number): void {
         focused = false
@@ -19,6 +33,8 @@
 </script>
 
 <div
+    bind:this={container}
+    popover="manual"
     class="notifications"
     role="presentation"
     onpointerenter={() => (hovered = true)}
@@ -39,6 +55,9 @@
                 x: '100%',
                 duration: reducedMotion.current ? 0 : 250,
                 easing: backOut
+            }}
+            onoutroend={() => {
+                if (notifications.visible.length === 0) hidePopoverLayer(container)
             }}
         >
             <div class="mantine-Notification-body">
@@ -62,9 +81,14 @@
 <style>
     .notifications {
         position: fixed;
+        inset: var(--mantine-spacing-md) var(--mantine-spacing-md) auto auto;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        overflow: visible;
         z-index: 400;
-        top: var(--mantine-spacing-md);
-        right: var(--mantine-spacing-md);
         width: min(440px, calc(100vw - 2 * var(--mantine-spacing-md)));
         pointer-events: none;
     }
@@ -72,6 +96,9 @@
         max-height: 200px;
         overflow-wrap: anywhere;
         pointer-events: auto;
+    }
+    .notice :global(.mantine-Notification-description) {
+        white-space: pre-line;
     }
     .notice + .notice {
         margin-top: var(--mantine-spacing-md);

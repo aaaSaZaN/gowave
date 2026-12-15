@@ -456,6 +456,49 @@ async function verify({
         getButton('Save', clearEdit).click()
         await until(() => !clearEdit.isConnected, 'The user field clears did not save')
 
+        getButton('Create', select('.users-panel .table-title')).click()
+        const createUserDialog = await until(
+            () =>
+                select<HTMLDialogElement>('dialog[open]')?.querySelector(
+                    'input[name=username]:not([type=hidden])'
+                )
+                    ? select<HTMLDialogElement>('dialog[open]')
+                    : null,
+            'Create user dialog did not open'
+        )
+        const createUsername = required(
+            createUserDialog.querySelector<HTMLInputElement>('input[name=username]')
+        )
+        setValue(createUsername, 'bad name!')
+        getButton('Create', createUserDialog).click()
+        const createErrorToast = await until(
+            () => select<HTMLElement>('.mantine-Notification-root[role=alert]'),
+            'Invalid user creation did not show a notification toast'
+        )
+        const toastText =
+            createErrorToast.querySelector<HTMLElement>('.mantine-Notification-description')
+                ?.textContent ?? ''
+        if (!toastText.includes('Username can only contain'))
+            throw new Error(`Unexpected create-user toast text: ${toastText}`)
+        const toastBox = createErrorToast.getBoundingClientRect()
+        const hitTarget = document.elementFromPoint(
+            toastBox.left + toastBox.width / 2,
+            toastBox.top + toastBox.height / 2
+        )
+        if (!hitTarget || !createErrorToast.contains(hitTarget))
+            throw new Error('Create-user notification toast was covered by the modal dialog')
+        if (createUsername.getAttribute('aria-invalid') !== 'true')
+            throw new Error('Invalid username field was not marked aria-invalid')
+        if (createUserDialog.querySelector('p.error[role=alert]'))
+            throw new Error('User form still rendered an inline bottom error paragraph')
+        getButton('Close', createErrorToast).click()
+        await until(
+            () => !createErrorToast.isConnected,
+            'Create-user notification toast did not close'
+        )
+        getButton('Close', createUserDialog).click()
+        await until(() => !createUserDialog.isConnected, 'Create user dialog did not close')
+
         const header = select('header.dashboard-header')
         const logo = required(header).querySelector<HTMLImageElement>('.brand img')
         await required(logo).decode()

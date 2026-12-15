@@ -10,6 +10,7 @@
         name,
         label,
         description,
+        error,
         size = 'sm',
         leadingSize = 16,
         emptyText,
@@ -31,6 +32,7 @@
         name?: string
         label: string
         description?: string | undefined
+        error?: string | undefined
         size?: 'sm' | 'md'
         leadingSize?: number
         emptyText?: string
@@ -158,6 +160,7 @@
         data-variant="default"
         data-with-left-section={selected?.flag || selected?.avatar || leading ? true : undefined}
         data-with-right-section
+        data-error={!!error || undefined}
     >
         {#if name}
             <input type="hidden" {name} {value} disabled={unavailable}>
@@ -173,7 +176,10 @@
             aria-haspopup="listbox"
             aria-activedescendant={open && active !== undefined ? optionId(active) : undefined}
             aria-controls={open ? `${id}-options` : undefined}
-            aria-describedby={description ? `${id}-description` : undefined}
+            aria-describedby={[description && `${id}-description`, error && `${id}-error`]
+                .filter(Boolean)
+                .join(' ') || undefined}
+            aria-invalid={error ? true : undefined}
             aria-expanded={open}
             aria-required={required || undefined}
             disabled={unavailable}
@@ -250,6 +256,9 @@
             >
         {/if}
     </div>
+    {#if error}
+        <div class="mantine-InputWrapper-error" id={`${id}-error`}>{error}</div>
+    {/if}
     {#if open && anchor}
         <TablePopup
             {anchor}
@@ -323,6 +332,9 @@
     }
     .select-input {
         --input-fz: var(--mantine-font-size-sm);
+    }
+    .select-input :global(.mantine-Input-input[aria-invalid="true"]) {
+        --input-bd: var(--mantine-color-error);
     }
     .select-input.medium {
         --input-height: var(--input-height-md);
