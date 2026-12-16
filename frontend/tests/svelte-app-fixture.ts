@@ -380,6 +380,15 @@ async function verify({
             () => select<HTMLDialogElement>('dialog.hwid-modal[open]'),
             'The HWID devices dialog did not open'
         )
+        await until(
+            () => hwidDialog.querySelector('.platform-cell svg'),
+            'The HWID platform icon did not render'
+        )
+        const hwidScroll = required(hwidDialog.querySelector<HTMLElement>('.table-scroll'))
+        if (hwidScroll.getBoundingClientRect().height > 200)
+            throw new Error(
+                `Single-device HWID table kept empty height ${hwidScroll.getBoundingClientRect().height}`
+            )
         const deviceColumns = () => [...hwidDialog.querySelectorAll('th[data-reorder-key]')]
         const originalColumns = deviceColumns()
         dragBetween(
@@ -402,6 +411,40 @@ async function verify({
         )
         getButton('Close', hwidDialog).click()
         await until(() => !hwidDialog.isConnected, 'The HWID devices dialog did not close')
+
+        getButton('Request history', firstUserDialog).click()
+        const srhDialog = await until(
+            () => select<HTMLDialogElement>('dialog.srh-modal[open]'),
+            'The subscription request history dialog did not open'
+        )
+        const responseTypeButton = await until(
+            () =>
+                [...srhDialog.querySelectorAll<HTMLButtonElement>('button.cell-copy')].find(
+                    (button) => button.textContent.trim() === 'XRAY_JSON'
+                ),
+            'The subscription request history record did not render'
+        )
+        if (responseTypeButton.getBoundingClientRect().height > 32)
+            throw new Error('The subscription response type wrapped across lines')
+        getButton('Close', srhDialog).click()
+        await until(() => !srhDialog.isConnected, 'The request history dialog did not close')
+
+        getButton('More actions', firstUserDialog).click()
+        const moreActionsMenu = await until(
+            () => firstUserDialog.querySelector<HTMLElement>('.action-menu:popover-open'),
+            'The user actions menu did not open'
+        )
+        if (findButton('Metadata', moreActionsMenu))
+            throw new Error('User actions menu still includes duplicate Metadata item')
+        if (moreActionsMenu.querySelectorAll('[role="menuitem"] svg').length !== 4)
+            throw new Error('User actions menu items are missing icons')
+        getButton('Revoke', moreActionsMenu).click()
+        const revokeDialog = await until(
+            () => select<HTMLDialogElement>('dialog.revoke-modal[open]'),
+            'The revoke modal did not open'
+        )
+        getButton('Close', revokeDialog).click()
+        await until(() => !revokeDialog.isConnected, 'The revoke modal did not close')
 
         const squadChoice = await until(
             () => firstUserDialog.querySelector<HTMLInputElement>('.squad input[type=checkbox]'),
@@ -4535,7 +4578,41 @@ export function startSvelteFixture(output: string) {
                     })
                 }
                 if (pathname === '/api/hwid/devices/42' && request.method === 'GET') {
-                    return result({ total: 0, devices: [] })
+                    return result({
+                        total: 1,
+                        devices: [
+                            {
+                                hwid: 'fixture-hwid-1',
+                                userId: 42,
+                                platform: 'macOS',
+                                osVersion: '15.2',
+                                deviceModel: 'Mac (27.2.1)',
+                                userAgent: 'Happ/6.6.0/macos',
+                                requestIp: '198.51.100.42',
+                                createdAt: userDate,
+                                updatedAt: userDate
+                            }
+                        ]
+                    })
+                }
+                if (
+                    pathname === '/api/users/42/subscription-request-history' &&
+                    request.method === 'GET'
+                ) {
+                    return result({
+                        total: 1,
+                        records: [
+                            {
+                                id: 207460,
+                                userId: 42,
+                                requestAt: userDate,
+                                requestIp: '198.51.100.42',
+                                userAgent: 'Happ/6.6.0/macos catalyst/2612071400547',
+                                srrRuleName: 'Xray JSON Clients',
+                                srrResponseType: 'XRAY_JSON'
+                            }
+                        ]
+                    })
                 }
                 if (pathname === '/api/users/' && request.method === 'GET') {
                     await Bun.sleep(250)

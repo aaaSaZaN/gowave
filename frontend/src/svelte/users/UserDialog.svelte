@@ -23,6 +23,7 @@
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import ThemeIcon from '../ui/ThemeIcon.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { changeUserStatus, deleteUser, resetUserTraffic, revokeSubscription } from './actions'
     import ConnectionKeys from './ConnectionKeys.svelte'
@@ -76,6 +77,7 @@
         trafficPercent > 95 ? 'red' : trafficPercent > 80 ? 'yellow' : 'teal'
     )
     let subscriberHelp = $state(false)
+    let revokeOpen = $state(false)
     type Action = 'enable' | 'disable' | 'reset' | 'revoke' | 'passwords' | 'delete'
 
     const mutation = createMutation(() => ({
@@ -121,8 +123,20 @@
         })
     }
 
-    async function run(action: Action, label: string): Promise<void> {
-        if (!user || mutation.isPending || !(await confirmAction(`${label} · ${user.username}?`)))
+    async function run(
+        action: Action,
+        message: string,
+        confirm?: { label: string; tone?: 'red' | 'orange' }
+    ): Promise<void> {
+        if (!user || mutation.isPending) return
+        if (
+            confirm &&
+            !(await confirmAction(message, {
+                title: t('common.action.confirm-action'),
+                label: confirm.label,
+                tone: confirm.tone ?? 'red'
+            }))
+        )
             return
         mutation.mutate({ id: user.id, action })
     }
@@ -396,34 +410,34 @@
                 preferAbove
                 width={240}
             >
+                <div class="menu-label">{t('view-user-modal.widget.danger-zone')}</div>
                 <button
                     type="button"
                     role="menuitem"
                     tabindex="-1"
-                    onclick={() => {
-                        metadataUser = user.id
-                    }}
+                    data-tone="red"
+                    disabled={mutation.isPending}
+                    onclick={() =>
+                        run('delete', `${t('common.action.delete')} · ${user.username}?`, {
+                            label: t('common.action.delete'),
+                            tone: 'red'
+                        })}
                 >
-                    Metadata
+                    <Icon name="TbTrash" size={16} />
+                    {t('common.action.delete')}
                 </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
-                    onclick={() => {
-                        showTorrentReports = true
-                    }}
-                >
-                    {t('constants.tb-reports')}
-                </button>
+                <hr class="menu-divider">
+                <div class="menu-label">{t('view-user-modal.widget.management')}</div>
                 {#if user.status === 'DISABLED'}
                     <button
                         type="button"
                         role="menuitem"
                         tabindex="-1"
+                        data-tone="teal"
                         disabled={mutation.isPending}
-                        onclick={() => run('enable', t('common.action.enable'))}
+                        onclick={() => run('enable', '')}
                     >
+                        <Icon name="PiCellSignalFullDuotone" size={16} />
                         {t('common.action.enable')}
                     </button>
                 {:else}
@@ -431,9 +445,11 @@
                         type="button"
                         role="menuitem"
                         tabindex="-1"
+                        data-tone="yellow"
                         disabled={mutation.isPending}
-                        onclick={() => run('disable', t('common.action.disable'))}
+                        onclick={() => run('disable', '')}
                     >
+                        <Icon name="PiCellSignalSlashDuotone" size={16} />
                         {t('common.action.disable')}
                     </button>
                 {/if}
@@ -442,36 +458,30 @@
                     role="menuitem"
                     tabindex="-1"
                     disabled={mutation.isPending}
-                    onclick={() => run('reset', t('common.action.reset-traffic'))}
+                    onclick={() =>
+                        run(
+                            'reset',
+                            `${t('reset-usage-user.feature.reset-usage')} · ${user.username}?`,
+                            {
+                                label: t('common.action.reset'),
+                                tone: 'red'
+                            }
+                        )}
                 >
-                    {t('common.action.reset-traffic')}
+                    <Icon name="PiClockCounterClockwiseDuotone" size={16} />
+                    {t('reset-usage-user.feature.reset-usage')}
                 </button>
                 <button
                     type="button"
                     role="menuitem"
                     tabindex="-1"
                     disabled={mutation.isPending}
-                    onclick={() => run('revoke', 'Revoke subscription')}
+                    onclick={() => {
+                        revokeOpen = true
+                    }}
                 >
-                    Revoke subscription
-                </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
-                    disabled={mutation.isPending}
-                    onclick={() => run('passwords', 'Revoke passwords only')}
-                >
-                    Revoke passwords only
-                </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
-                    disabled={mutation.isPending}
-                    onclick={() => run('delete', t('common.action.delete'))}
-                >
-                    {t('common.action.delete')}
+                    <Icon name="PiKeyDuotone" size={16} />
+                    {t('revoke-subscription-user.feature.revoke')}
                 </button>
             </ActionMenu>
         {/snippet}
@@ -514,6 +524,7 @@
             {/if}
             {#if detail}
                 <Overlay
+                    class={detail === 'history' ? 'srh-modal' : ''}
                     drawer={detail !== 'history'}
                     width={detail === 'access' ? 800 : detail === 'history' ? 1000 : 620}
                     title={t(
@@ -540,6 +551,66 @@
             {/if}
             {#if nodeId}
                 <NodeDetails {nodeId} onclose={() => (nodeId = '')} />
+            {/if}
+            {#if revokeOpen}
+                <Overlay
+                    class="revoke-modal"
+                    title={t('revoke-subscription-user.feature.revoke')}
+                    icon="PiKeyDuotone"
+                    tone="teal"
+                    width={480}
+                    fullscreenOnMobile={false}
+                    close={() => (revokeOpen = false)}
+                >
+                    <div class="revoke-options">
+                        <button
+                            type="button"
+                            class="revoke-card mantine-UnstyledButton-root"
+                            disabled={mutation.isPending}
+                            onclick={() => {
+                                revokeOpen = false
+                                mutation.mutate({ id: user.id, action: 'revoke' })
+                            }}
+                        >
+                            <ThemeIcon icon="TbAlertTriangle" tone="red" size={42} iconSize={22} />
+                            <span class="revoke-copy">
+                                <strong>{t('revoke-subscription-user.feature.full-revoke')}</strong>
+                                <small
+                                    >{t(
+                                        'revoke-subscription-user.feature.full-revoke-description'
+                                    )}</small
+                                >
+                            </span>
+                            <span class="revoke-arrow" aria-hidden="true"
+                                ><Icon name="TbChevronRight" size={20} /></span
+                            >
+                        </button>
+                        <button
+                            type="button"
+                            class="revoke-card mantine-UnstyledButton-root"
+                            disabled={mutation.isPending}
+                            onclick={() => {
+                                revokeOpen = false
+                                mutation.mutate({ id: user.id, action: 'passwords' })
+                            }}
+                        >
+                            <ThemeIcon icon="TbKey" tone="yellow" size={42} iconSize={22} />
+                            <span class="revoke-copy">
+                                <strong
+                                    >{t('revoke-subscription-user.feature.passwords-only')}</strong
+                                >
+                                <small
+                                    >{t(
+                                        'revoke-subscription-user.feature.passwords-only-description'
+                                    )}</small
+                                >
+                            </span>
+                            <span class="revoke-arrow" aria-hidden="true"
+                                ><Icon name="TbChevronRight" size={20} /></span
+                            >
+                        </button>
+                    </div>
+                </Overlay>
             {/if}
         {/snippet}
     </UserForm>
@@ -739,5 +810,48 @@
         .identity-metrics {
             grid-template-columns: minmax(0, 1fr);
         }
+    }
+    :global(.panel-overlay.srh-modal.modal) {
+        width: min(1000px, 90vw);
+    }
+    .revoke-options {
+        display: grid;
+        gap: var(--mantine-spacing-xs);
+    }
+    .revoke-card {
+        display: flex;
+        align-items: center;
+        gap: var(--mantine-spacing-md);
+        width: 100%;
+        padding: var(--mantine-spacing-md);
+        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border-radius: var(--mantine-radius-md);
+        background: var(--gw-raised-bg);
+        text-align: start;
+    }
+    .revoke-card:hover:not(:disabled) {
+        background: var(--mantine-color-dark-6);
+    }
+    .revoke-copy {
+        display: grid;
+        gap: 2px;
+        flex: 1;
+        min-width: 0;
+    }
+    .revoke-copy strong {
+        font-size: var(--mantine-font-size-sm);
+        font-weight: 600;
+        line-height: var(--mantine-line-height-sm);
+        color: var(--mantine-color-bright);
+    }
+    .revoke-copy small {
+        color: var(--mantine-color-dimmed);
+        font-size: var(--mantine-font-size-xs);
+        line-height: var(--mantine-line-height-xs);
+    }
+    .revoke-arrow {
+        display: inline-flex;
+        flex: none;
+        color: var(--mantine-color-dimmed);
     }
 </style>

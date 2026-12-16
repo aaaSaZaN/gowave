@@ -9,62 +9,77 @@
     import { locale } from '../i18n.svelte'
     import { flag } from '../nodes/analytics'
     import RouteLoading from '../RouteLoading.svelte'
-    import DataTable from '../ui/DataTable.svelte'
+    import { ipDetailsUrl } from '../torrent-reports/queries'
+    import ActionIcon from '../ui/ActionIcon.svelte'
+    import CopyableField from '../ui/CopyableField.svelte'
     import EmptyState from '../ui/EmptyState.svelte'
+    import FormCard from '../ui/FormCard.svelte'
     import Icon from '../ui/Icon.svelte'
-    import { notifications } from '../ui/notification-state.svelte'
+    import ThemeIcon from '../ui/ThemeIcon.svelte'
     import { usersQueryKey } from './queries'
+    import UserRecordsTable, { type RecordColumn } from './UserRecordsTable.svelte'
 
     let { userId, section }: { userId: number; section: 'access' | 'history' } = $props()
     let t = $derived(locale.t)
     type Request = GetUserSubscriptionRequestHistoryCommand.Response['response']['records'][number]
-    type Column = 'id' | 'requestIp' | 'userAgent' | 'requestAt' | 'srrRuleName' | 'srrResponseType'
-    let columns = $derived([
-        ['id', 'ID'],
-        ['requestIp', t('common.field.ip-address')],
-        ['userAgent', t('common.field.user-agent')],
-        ['requestAt', t('common.field.request-at')],
-        ['srrRuleName', t('use-srh-inspector-table-columns.rule-name')],
-        ['srrResponseType', t('use-srh-inspector-table-columns.response-type')]
-    ] as const satisfies readonly [Column, string][])
-    let sort = $state<Column>('requestAt')
-    let ascending = $state(false)
-    let search = $state('')
-    let collator = $derived(new Intl.Collator(locale.language, { numeric: true }))
+    type HistoryColumn =
+        | 'id'
+        | 'requestIp'
+        | 'userAgent'
+        | 'requestAt'
+        | 'srrRuleName'
+        | 'srrResponseType'
 
-    function display(row: Request, column: Column): string {
-        if (column === 'requestAt')
-            return formatTimeUtil({
-                time: row.requestAt,
-                template: 'TIME_FIRST_DATETIME',
-                language: locale.language
-            })
-        return String(row[column] ?? '—')
-    }
-
-    function order(column: Column): void {
-        if (sort === column) ascending = !ascending
-        else {
-            sort = column
-            ascending = true
+    let columns = $derived<RecordColumn<Request, HistoryColumn>[]>([
+        {
+            key: 'id',
+            label: 'ID',
+            width: 90,
+            filter: (record) => String(record.id),
+            sortValue: (record) => record.id
+        },
+        {
+            key: 'requestIp',
+            label: t('common.field.ip-address'),
+            width: 200,
+            filter: (record) => record.requestIp ?? '',
+            sortValue: (record) => record.requestIp ?? ''
+        },
+        {
+            key: 'userAgent',
+            label: t('common.field.user-agent'),
+            width: 380,
+            filter: (record) => record.userAgent ?? '',
+            sortValue: (record) => record.userAgent ?? ''
+        },
+        {
+            key: 'requestAt',
+            label: t('common.field.request-at'),
+            width: 240,
+            sortValue: (record) => record.requestAt
+        },
+        {
+            key: 'srrRuleName',
+            label: t('use-srh-inspector-table-columns.rule-name'),
+            width: 210,
+            filter: (record) => record.srrRuleName ?? '',
+            sortValue: (record) => record.srrRuleName ?? ''
+        },
+        {
+            key: 'srrResponseType',
+            label: t('use-srh-inspector-table-columns.response-type'),
+            width: 210,
+            filter: (record) => record.srrResponseType,
+            sortValue: (record) => record.srrResponseType
         }
-    }
+    ])
 
-    function copy(text: string): void {
-        void navigator.clipboard.writeText(text).then(
-            () =>
-                notifications.show({
-                    title: t('common.message.copied'),
-                    message: text,
-                    color: 'teal'
-                }),
-            (error: unknown) =>
-                notifications.show({
-                    title: t('common.message.error'),
-                    message: error instanceof Error ? error.message : t('common.message.error'),
-                    color: 'red'
-                })
-        )
+    function formatRequestAt(requestAt: Date): string {
+        return formatTimeUtil({
+            time: requestAt,
+            template: 'TIME_FIRST_DATETIME',
+            language: locale.language
+        })
     }
 
     const history = createQuery(() => ({
@@ -80,25 +95,6 @@
         enabled: section === 'history',
         staleTime: 60_000
     }))
-
-    let rows = $derived.by(() => {
-        const term = search.trim().toLocaleLowerCase(locale.language)
-        return (history.data?.records ?? [])
-            .filter(
-                (row) =>
-                    !term ||
-                    columns.some(([column]) =>
-                        display(row, column).toLocaleLowerCase(locale.language).includes(term)
-                    )
-            )
-            .sort((a, b) => {
-                const result =
-                    sort === 'requestAt'
-                        ? a.requestAt.getTime() - b.requestAt.getTime()
-                        : collator.compare(display(a, sort), display(b, sort))
-                return ascending ? result : -result
-            })
-    })
 
     const nodes = createQuery(() => ({
         queryKey: [...usersQueryKey, 'getUserAccessibleNodes', { userId }],
@@ -154,98 +150,128 @@
     {:else}
         <EmptyState icon="TbServer" label={t('common.message.no-data-available')} />
     {/if}
-{:else if history.isPending}
-    <RouteLoading compact />
-{:else if history.isError}
-    <p role="alert">{history.error.message}</p>
-{:else if !history.data.records.length}
-    <EmptyState icon="TbTimeline" label={t('common.message.no-data-available')} />
 {:else}
-    <input
-        class="gw-input search"
-        type="search"
-        aria-label={t('common.action.search')}
-        placeholder={t('common.action.search')}
-        bind:value={search}
-    >
-    <div class="requests">
-        <DataTable class="user-access-table">
-            <thead>
-                <tr>
-                    {#each columns as [column, label] (column)}
-                        <th
-                            scope="col"
-                            aria-sort={column === sort
-                                ? ascending
-                                    ? 'ascending'
-                                    : 'descending'
-                                : undefined}
+    <div class="history-layout">
+        <FormCard
+            title={String(history.data?.total ?? 0)}
+            description={t('user-subscription-requests-drawer.widget.total-records')}
+            icon="TbDevices"
+            tone="indigo"
+            headingSize="xl"
+        >
+            {#snippet actions()}
+                <ActionIcon
+                    icon="TbRefresh"
+                    tone="indigo"
+                    size={34}
+                    iconSize={20}
+                    label={t('common.action.refresh')}
+                    disabled={history.isFetching}
+                    onclick={() => void history.refetch()}
+                />
+            {/snippet}
+        </FormCard>
+        {#if history.isError}
+            <p role="alert">{history.error.message}</p>
+        {/if}
+        <UserRecordsTable
+            records={history.data?.records ?? []}
+            {columns}
+            rowKey={(record) => record.id}
+            defaultSort="requestAt"
+            label={t('common.field.subscription-request-history')}
+            pending={history.isPending}
+            emptyIcon="TbDevices"
+            emptyText={t('common.message.nothing-found')}
+            tieBreak={(a, b) => b.id - a.id}
+        >
+            {#snippet cell(record, column, copy)}
+                {#if column === 'requestIp'}
+                    {#if record.requestIp}
+                        <a target="_blank" rel="noreferrer" href={ipDetailsUrl(record.requestIp)}
+                            >{record.requestIp}</a
                         >
-                            <button
-                                type="button"
-                                class="mantine-UnstyledButton-root"
-                                onclick={() => order(column)}
-                            >
-                                {label}
-                                {#if column === sort}
-                                    <Icon
-                                        name={ascending ? 'TbChevronUp' : 'TbChevronDown'}
-                                        size={14}
-                                    />
-                                {/if}
-                            </button>
-                        </th>
-                    {/each}
-                </tr>
-            </thead>
-            <tbody>
-                {#each rows as record (record.id)}
-                    <tr>
-                        {#each columns as [column, label] (column)}
-                            <td>
-                                {#if column === 'requestIp' && record.requestIp}
-                                    <a
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        href={`https://ipinfo.io/${encodeURIComponent(record.requestIp)}`}
-                                        >{record.requestIp}</a
-                                    >
-                                {:else if column === 'userAgent' ||
-                                    column === 'srrRuleName' ||
-                                    column === 'srrResponseType'}
-                                    <button
-                                        class="mantine-UnstyledButton-root copy"
-                                        type="button"
-                                        title={t('common.action.copy')}
-                                        aria-label={`${label}: ${display(record, column)}`}
-                                        onclick={() => copy(display(record, column))}
-                                    >
-                                        {display(record, column)}
-                                    </button>
-                                {:else}
-                                    {display(record, column)}
-                                {/if}
-                            </td>
-                        {/each}
-                    </tr>
+                    {:else}
+                        –
+                    {/if}
+                {:else if column === 'userAgent' ||
+                    column === 'srrRuleName' ||
+                    column === 'srrResponseType'}
+                    {@const raw = record[column]}
+                    {#if raw}
+                        <button
+                            class="mantine-UnstyledButton-root cell-copy"
+                            type="button"
+                            title={raw}
+                            onclick={() => copy(raw)}
+                        >
+                            {raw}
+                        </button>
+                    {:else}
+                        –
+                    {/if}
+                {:else if column === 'requestAt'}
+                    <time datetime={record.requestAt.toISOString()}
+                        >{formatRequestAt(record.requestAt)}</time
+                    >
                 {:else}
-                    <tr>
-                        <td colspan={columns.length}>{t('common.message.nothing-found')}</td>
-                    </tr>
-                {/each}
-            </tbody>
-        </DataTable>
+                    {record.id}
+                {/if}
+            {/snippet}
+            {#snippet mobileHeader(record)}
+                <ThemeIcon icon="TbViewfinder" tone="cyan" size={34} iconSize={20} />
+                <strong>#{record.id}</strong>
+            {/snippet}
+            {#snippet mobileFields(record)}
+                <div class="mobile-ip-row">
+                    <CopyableField
+                        label={t('common.field.ip-address')}
+                        value={record.requestIp || '-'}
+                        size="sm"
+                    />
+                    {#if record.requestIp}
+                        <ActionIcon
+                            icon="TbExternalLink"
+                            tone="cyan"
+                            size={34}
+                            iconSize={18}
+                            label={t('common.action.open')}
+                            href={ipDetailsUrl(record.requestIp)}
+                            target="_blank"
+                            rel="noreferrer"
+                        />
+                    {/if}
+                </div>
+                <CopyableField
+                    label={t('common.field.user-agent')}
+                    value={record.userAgent || '-'}
+                    size="sm"
+                />
+                <CopyableField
+                    label={t('use-srh-inspector-table-columns.rule-name')}
+                    value={record.srrRuleName || '-'}
+                    size="sm"
+                />
+                <CopyableField
+                    label={t('use-srh-inspector-table-columns.response-type')}
+                    value={record.srrResponseType}
+                    size="sm"
+                />
+                <CopyableField
+                    label={t('common.field.request-at')}
+                    value={formatRequestAt(record.requestAt)}
+                    size="sm"
+                />
+            {/snippet}
+        </UserRecordsTable>
     </div>
 {/if}
 
 <style>
-    .tree,
-    .requests {
+    .tree {
         border: 1px solid var(--gw-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
-    }
-    .tree {
         padding: var(--mantine-spacing-xs);
     }
     .branch {
@@ -287,40 +313,9 @@
         background: var(--mantine-color-default-hover);
         font-size: var(--mantine-font-size-xs);
     }
-    .search {
-        width: 100%;
-        margin-block-end: var(--mantine-spacing-sm);
-    }
-    .requests {
-        overflow: auto;
-    }
-    :global(.user-access-table) {
-        width: 100%;
-        border-collapse: collapse;
-        text-align: start;
-        font-size: var(--mantine-font-size-sm);
-    }
-    :is(th, td) {
-        padding: var(--mantine-spacing-xs);
-        border-block-end: 1px solid var(--gw-border);
-        text-align: start;
-    }
-    th button {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        white-space: nowrap;
-    }
-    td a,
-    td:nth-child(4) {
-        font-family: var(--mantine-font-family-monospace);
-        white-space: nowrap;
-    }
-    .copy {
-        overflow-wrap: anywhere;
-        text-align: start;
-    }
-    .copy:hover {
-        color: var(--gw-accent);
+    .history-layout {
+        display: grid;
+        gap: var(--mantine-spacing-md);
+        min-width: 0;
     }
 </style>

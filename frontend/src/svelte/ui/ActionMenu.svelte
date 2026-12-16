@@ -161,8 +161,22 @@
     :global(.action-menu [role="menuitem"][data-tone="teal"]) {
         color: var(--mantine-color-teal-4);
     }
+    :global(.action-menu [role="menuitem"][data-tone="yellow"]) {
+        color: var(--mantine-color-yellow-5);
+    }
     :global(.action-menu [role="menuitem"][data-tone="red"]) {
         color: var(--mantine-color-red-4);
+    }
+    :global(.action-menu .menu-label) {
+        padding: 6px 12px;
+        color: var(--mantine-color-dimmed);
+        font-size: var(--mantine-font-size-xs);
+        font-weight: 500;
+    }
+    :global(.action-menu .menu-divider) {
+        margin: 4px 0;
+        border: 0;
+        border-block-start: 1px solid var(--mantine-color-default-border);
     }
     @media (max-width: 48em) {
         :global(.action-menu [role="menuitem"] svg) {

@@ -3,136 +3,86 @@
         DeleteAllUserHwidDevicesCommand,
         DeleteUserHwidDeviceCommand
     } from '@remnawave/backend-contract'
-    import { fixedVirtualWindow } from '@shared/lib/virtual-layout'
     import { formatTimeUtil } from '@shared/utils/time-utils'
     import { createMutation, createQuery } from '@tanstack/svelte-query'
     import { submitCommand } from '../commands'
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
-    import RouteLoading from '../RouteLoading.svelte'
     import { ipDetailsUrl } from '../torrent-reports/queries'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
-    import DataTable from '../ui/DataTable.svelte'
-    import EmptyState from '../ui/EmptyState.svelte'
-    import { reorderHandle } from '../ui/entity-order'
+    import CopyableField from '../ui/CopyableField.svelte'
     import FormCard from '../ui/FormCard.svelte'
-    import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
-    import TablePopup from '../ui/TablePopup.svelte'
+    import ThemeIcon from '../ui/ThemeIcon.svelte'
+    import { desktopPlatformIcon, mobilePlatformIcon } from './device-platform'
     import { type HwidDevice, userDevicesQuery } from './queries'
+    import UserRecordsTable, { type RecordColumn } from './UserRecordsTable.svelte'
 
-    type TextField = 'platform' | 'hwid' | 'requestIp' | 'deviceModel' | 'userAgent'
-    type SortField = TextField | 'createdAt' | 'updatedAt'
+    type DeviceColumn =
+        | 'platform'
+        | 'hwid'
+        | 'requestIp'
+        | 'deviceModel'
+        | 'userAgent'
+        | 'createdAt'
+        | 'updatedAt'
     let { userId, close }: { userId: number; close: () => void } = $props()
     let t = $derived(locale.t)
-    const id = $props.id()
-    const initialOrder: SortField[] = [
-        'platform',
-        'hwid',
-        'requestIp',
-        'deviceModel',
-        'userAgent',
-        'createdAt',
-        'updatedAt'
-    ]
-    const initialWidths: Record<SortField, number> = {
-        platform: 180,
-        hwid: 120,
-        requestIp: 200,
-        deviceModel: 220,
-        userAgent: 200,
-        createdAt: 200,
-        updatedAt: 200
-    }
-    let widths = $state({ ...initialWidths })
-    let resize = $state<{ field: SortField; start: number; width: number }>()
-    let offset = $state(0)
-    let tableHeight = $state(500)
-    const rowHeight = 36
-    const headerHeight = 36
-    let labels = $derived<Record<SortField, string>>({
-        platform: 'Platform',
-        hwid: 'HWID',
-        requestIp: t('common.field.ip-address'),
-        deviceModel: t('get-hwid-user-devices.feature.model'),
-        userAgent: t('common.field.user-agent'),
-        createdAt: t('get-hwid-user-devices.feature.added'),
-        updatedAt: 'Updated'
-    })
-    let filters = $state<Partial<Record<TextField, string>>>({})
-    let order = $state([...initialOrder])
-    let hidden = $state<SortField[]>([])
-    let visible = $derived(order.filter((field) => !hidden.includes(field)))
-    let sort = $state<SortField>('createdAt')
-    let ascending = $state(false)
-    let popup = $state<{
-        anchor: HTMLElement
-        mode: 'reset' | 'columns' | 'filter'
-        field?: TextField
-    }>()
     let confirmation = $state<{ hwid?: string }>()
     let collator = $derived(new Intl.Collator(locale.language, { numeric: true }))
-
-    function isTextField(field: SortField): field is TextField {
-        return field !== 'createdAt' && field !== 'updatedAt'
-    }
-
-    function sortBy(field: SortField): void {
-        if (sort === field) ascending = !ascending
-        else {
-            sort = field
-            ascending = true
+    let columns = $derived<RecordColumn<HwidDevice, DeviceColumn>[]>([
+        {
+            key: 'platform',
+            label: 'Platform',
+            width: 190,
+            filter: (device) => device.platform ?? '',
+            sortValue: (device) => device.platform ?? ''
+        },
+        {
+            key: 'hwid',
+            label: 'HWID',
+            width: 160,
+            filter: (device) => device.hwid,
+            sortValue: (device) => device.hwid
+        },
+        {
+            key: 'requestIp',
+            label: t('common.field.ip-address'),
+            width: 200,
+            filter: (device) => device.requestIp ?? '',
+            sortValue: (device) => device.requestIp ?? ''
+        },
+        {
+            key: 'deviceModel',
+            label: t('get-hwid-user-devices.feature.model'),
+            width: 220,
+            filter: (device) => `${device.deviceModel ?? ''} ${device.osVersion ?? ''}`,
+            sortValue: (device) => device.deviceModel ?? ''
+        },
+        {
+            key: 'userAgent',
+            label: t('common.field.user-agent'),
+            width: 240,
+            filter: (device) => device.userAgent ?? '',
+            sortValue: (device) => device.userAgent ?? ''
+        },
+        {
+            key: 'createdAt',
+            label: t('get-hwid-user-devices.feature.added'),
+            width: 220,
+            sortValue: (device) => device.createdAt
+        },
+        {
+            key: 'updatedAt',
+            label: 'Updated',
+            width: 220,
+            sortValue: (device) => device.updatedAt
         }
-    }
-
-    function reorder(field: SortField, target: string): void {
-        const source = order.indexOf(field)
-        const destination = order.indexOf(target as SortField)
-        if (source === -1 || destination === -1 || source === destination) return
-        order.splice(source, 1)
-        order.splice(destination, 0, field)
-    }
-
-    function resetSort(): void {
-        sort = 'createdAt'
-        ascending = false
-    }
-
-    function toggle(field: SortField): void {
-        if (hidden.includes(field)) hidden = hidden.filter((name) => name !== field)
-        else if (visible.length > 1) hidden = [...hidden, field]
-    }
+    ])
 
     const devices = createQuery(() => userDevicesQuery(userId))
-    let rows = $derived.by(() => {
-        const criteria = initialOrder.filter(isTextField).map((name) => ({
-            name,
-            term: (filters[name] ?? '').trim().toLocaleLowerCase(locale.language)
-        }))
-        return (devices.data?.devices ?? [])
-            .filter((device) =>
-                criteria.every(
-                    ({ name, term }) =>
-                        !term ||
-                        fieldValue(device, name).toLocaleLowerCase(locale.language).includes(term)
-                )
-            )
-            .sort((a, b) => {
-                const left = a[sort]
-                const right = b[sort]
-                const diff =
-                    left instanceof Date && right instanceof Date
-                        ? left.getTime() - right.getTime()
-                        : collator.compare(String(left ?? ''), String(right ?? ''))
-                return (ascending ? diff : -diff) || collator.compare(a.hwid, b.hwid)
-            })
-    })
-    const virtual = $derived(
-        fixedVirtualWindow(rows.length, rowHeight, offset, tableHeight - headerHeight)
-    )
-    const tableWidth = $derived(visible.reduce((total, field) => total + widths[field], 60))
     const removal = createMutation(() => ({
         mutationFn: async (hwid: string | undefined) => {
             const query = userDevicesQuery(userId)
@@ -152,9 +102,8 @@
             })
     }))
 
-    function fieldValue(device: HwidDevice, name: TextField): string {
-        if (name !== 'deviceModel') return device[name] ?? ''
-        const model = device.deviceModel || '—'
+    function deviceModelText(device: HwidDevice): string {
+        const model = device.deviceModel || '–'
         return device.osVersion ? `${model} (${device.osVersion})` : model
     }
 
@@ -162,23 +111,6 @@
         if (removal.isPending || !confirmation) return
         removal.mutate(confirmation.hwid)
         confirmation = undefined
-    }
-
-    function copy(value: string): void {
-        void navigator.clipboard.writeText(value).then(
-            () =>
-                notifications.show({
-                    title: t('common.message.copied'),
-                    message: value,
-                    color: 'teal'
-                }),
-            (failure: unknown) =>
-                notifications.show({
-                    title: t('common.message.error'),
-                    message: failure instanceof Error ? failure.message : t('common.message.error'),
-                    color: 'red'
-                })
-        )
     }
 </script>
 
@@ -224,303 +156,157 @@
         {#if devices.error || removal.error}
             <p role="alert">{devices.error?.message || removal.error?.message}</p>
         {/if}
-        <div class="desktop">
-            <div
-                class="table-scroll"
-                bind:clientHeight={tableHeight}
-                onscroll={(event) => (offset = event.currentTarget.scrollTop)}
-            >
-                <DataTable
-                    class="user-devices-table"
-                    aria-label={t('get-hwid-user-devices.feature.hwid-devices')}
-                    style={`width: ${tableWidth}px`}
-                >
-                    <colgroup>
-                        {#each visible as field (field)}
-                            <col style:width={`${widths[field]}px`}>
-                        {/each}
-                        <col style:width="60px">
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            {#each visible as field (field)}
-                                <th
-                                    scope="col"
-                                    aria-sort={sort === field
-                                        ? ascending
-                                            ? 'ascending'
-                                            : 'descending'
-                                        : 'none'}
-                                    data-reorder-key={field}
-                                >
-                                    <div class="column">
-                                        <button
-                                            type="button"
-                                            class="mantine-UnstyledButton-root drag"
-                                            aria-label={`Reorder ${labels[field]}`}
-                                            use:reorderHandle={{
-                                                axis: 'x',
-                                                drop: (target) => reorder(field, target)
-                                            }}
-                                            onkeydown={(event) => {
-                                                if (
-                                                    event.key !== 'ArrowLeft' &&
-                                                    event.key !== 'ArrowRight'
-                                                )
-                                                    return
-                                                const target =
-                                                    visible[
-                                                        visible.indexOf(field) +
-                                                            (event.key === 'ArrowLeft' ? -1 : 1)
-                                                    ]
-                                                if (!target) return
-                                                event.preventDefault()
-                                                reorder(field, target)
-                                            }}
-                                        >
-                                            <Icon name="TbGripVertical" size={16} />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="mantine-UnstyledButton-root heading"
-                                            onclick={() => sortBy(field)}
-                                        >
-                                            {labels[field]}
-                                        </button>
-                                        <ActionIcon
-                                            icon="TbX"
-                                            label={t('common.action.clear')}
-                                            size={16}
-                                            iconSize={14}
-                                            subtle
-                                            disabled={!isTextField(field) || !filters[field]}
-                                            onclick={() => {
-                                                if (isTextField(field)) filters[field] = ''
-                                            }}
-                                        />
-                                        <ActionIcon
-                                            icon={sort === field
-                                                ? ascending
-                                                    ? 'TbSortAscending'
-                                                    : 'TbSortDescending'
-                                                : 'TbArrowsSort'}
-                                            label={t('get-hwid-user-devices.feature.sort-by')}
-                                            size={18}
-                                            iconSize={16}
-                                            subtle
-                                            onclick={() => sortBy(field)}
-                                        />
-                                        {#if isTextField(field) && field !== 'hwid'}
-                                            <ActionIcon
-                                                icon="TbFilter"
-                                                label={t('common.action.search')}
-                                                size={22}
-                                                iconSize={16}
-                                                {...filters[field] ? { tone: 'cyan' } : {}}
-                                                onclick={(event) => {
-                                                    if (event.currentTarget instanceof HTMLElement)
-                                                        popup = {
-                                                            anchor: event.currentTarget,
-                                                            mode: 'filter',
-                                                            field
-                                                        }
-                                                }}
-                                            />
-                                        {/if}
-                                        <button
-                                            class="mantine-UnstyledButton-root resize"
-                                            type="button"
-                                            aria-label={`Resize ${labels[field]}`}
-                                            onpointerdown={(event) => {
-                                                if (event.button !== 0) return
-                                                resize = {
-                                                    field,
-                                                    start: event.clientX,
-                                                    width: widths[field]
-                                                }
-                                                event.currentTarget.setPointerCapture(
-                                                    event.pointerId
-                                                )
-                                            }}
-                                            onpointermove={(event) => {
-                                                if (!resize || resize.field !== field) return
-                                                const direction =
-                                                    locale.direction === 'rtl' ? -1 : 1
-                                                widths[field] = Math.max(
-                                                    100,
-                                                    resize.width +
-                                                        (event.clientX - resize.start) * direction
-                                                )
-                                            }}
-                                            onlostpointercapture={() => (resize = undefined)}
-                                            onkeydown={(event) => {
-                                                if (
-                                                    event.key !== 'ArrowLeft' &&
-                                                    event.key !== 'ArrowRight'
-                                                )
-                                                    return
-                                                event.preventDefault()
-                                                widths[field] = Math.max(
-                                                    100,
-                                                    widths[field] +
-                                                        (event.key === 'ArrowLeft' ? -8 : 8)
-                                                )
-                                            }}
-                                        ></button>
-                                    </div>
-                                </th>
-                            {/each}
-                            <th aria-label={t('common.action.actions')} scope="col"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {#if virtual.from > 0}
-                            <tr aria-hidden="true" class="spacer">
-                                <td
-                                    colspan={visible.length + 1}
-                                    style:height={`${virtual.from * rowHeight}px`}
-                                ></td>
-                            </tr>
-                        {/if}
-                        {#each rows.slice(virtual.from, virtual.to) as device (device.hwid)}
-                            <tr>
-                                {#each visible as field (field)}
-                                    <td>{@render cell(device, field)}</td>
-                                {/each}
-                                <td>{@render deleteDevice(device)}</td>
-                            </tr>
-                        {/each}
-                        {#if virtual.to < rows.length}
-                            <tr aria-hidden="true" class="spacer">
-                                <td
-                                    colspan={visible.length + 1}
-                                    style:height={`${(rows.length - virtual.to) * rowHeight}px`}
-                                ></td>
-                            </tr>
-                        {/if}
-                    </tbody>
-                </DataTable>
-                {#if !rows.length}
-                    <div class="table-empty">
-                        {#if devices.isPending}
-                            <RouteLoading compact />
-                        {:else}
-                            <span class="empty-icon"><Icon name="TbDatabaseOff" size={24} /></span>
-                            No records
-                        {/if}
-                    </div>
-                {/if}
-            </div>
-            <div class="footer">
-                <Button
-                    icon="TbRestore"
-                    variant="default"
-                    onclick={(event) => (popup = { anchor: event.currentTarget, mode: 'reset' })}
-                >
-                    {t('common.action.reset')} <Icon name="TbChevronDown" size={16} />
-                </Button>
-                <Button
-                    icon="TbColumns"
-                    variant="default"
-                    onclick={(event) => (popup = { anchor: event.currentTarget, mode: 'columns' })}
-                >
-                    {visible.length}/{initialOrder.length}
-                </Button>
-            </div>
-        </div>
-        <div class="mobile">
-            {#if devices.isPending}
-                <RouteLoading compact />
-            {:else if !devices.data?.devices.length}
-                <EmptyState icon="TbDevices" label={t('common.message.nothing-found')} />
-            {:else}
-                {#each devices.data.devices as device (device.hwid)}
-                    <FormCard title={device.platform ?? 'Unknown'} icon="TbDevices" tone="indigo">
-                        {#snippet actions()}
-                            {@render deleteDevice(device)}
-                        {/snippet}
-                        <dl>
-                            {#each initialOrder.slice(1) as field (field)}
-                                <div>
-                                    <dt>{labels[field]}</dt>
-                                    <dd>{@render cell(device, field)}</dd>
-                                </div>
-                            {/each}
-                        </dl>
-                    </FormCard>
-                {/each}
-            {/if}
-        </div>
-    </div>
-    {#if popup}
-        <TablePopup
-            anchor={popup.anchor}
-            id={`${id}-options`}
-            label={popup.field ? labels[popup.field] : t('common.action.actions')}
-            role="dialog"
-            alignEnd
-            width={230}
-            preferAbove={popup.mode !== 'filter'}
-            focusOnOpen
-            close={() => (popup = undefined)}
+        <UserRecordsTable
+            records={devices.data?.devices ?? []}
+            {columns}
+            rowKey={(device) => device.hwid}
+            defaultSort="createdAt"
+            label={t('get-hwid-user-devices.feature.hwid-devices')}
+            pending={devices.isPending}
+            rowHeight={52}
+            minColumnWidth={100}
+            tieBreak={(a, b) => collator.compare(a.hwid, b.hwid)}
         >
-            {#if popup.mode === 'filter' && popup.field}
-                {@const field = popup.field}
-                <input
-                    class="gw-input filter"
-                    type="search"
-                    data-popup-autofocus
-                    aria-label={labels[field]}
-                    placeholder="Filter by..."
-                    value={filters[field] ?? ''}
-                    oninput={(event) => (filters[field] = event.currentTarget.value)}
-                >
-            {:else if popup.mode === 'columns'}
-                <div class="column-options">
-                    {#each initialOrder as field (field)}
-                        <label
-                            ><input
-                                type="checkbox"
-                                checked={!hidden.includes(field)}
-                                disabled={visible.length === 1 && visible.includes(field)}
-                                onchange={() => toggle(field)}
-                            >{labels[field]}</label
+            {#snippet cell(device, field, copy)}
+                {#if field === 'platform'}
+                    <span class="platform-cell">
+                        <ThemeIcon
+                            icon={desktopPlatformIcon(device.platform)}
+                            tone="indigo"
+                            size={34}
+                            iconSize={20}
+                        />
+                        <span class="platform-name"
+                            >{device.platform || t('get-hwid-user-devices.feature.unknown')}</span
                         >
-                    {/each}
+                    </span>
+                {:else if field === 'hwid' || field === 'userAgent'}
+                    {@const value = device[field]}
+                    {#if value}
+                        <button
+                            class="mantine-UnstyledButton-root cell-copy"
+                            type="button"
+                            title={value}
+                            onclick={() => copy(value)}
+                        >
+                            {value}
+                        </button>
+                    {:else}
+                        –
+                    {/if}
+                {:else if field === 'requestIp'}
+                    {#if device.requestIp}
+                        <a href={ipDetailsUrl(device.requestIp)} target="_blank" rel="noreferrer"
+                            >{device.requestIp}</a
+                        >
+                    {:else}
+                        –
+                    {/if}
+                {:else if field === 'createdAt' || field === 'updatedAt'}
+                    <time datetime={device[field].toISOString()}
+                        >{formatTimeUtil({
+                            time: device[field],
+                            template: 'TIME_FIRST_DATETIME',
+                            language: locale.language
+                        })}</time
+                    >
+                {:else}
+                    {deviceModelText(device)}
+                {/if}
+            {/snippet}
+            {#snippet rowAction(device)}
+                <ActionIcon
+                    icon="TbTrash"
+                    tone="red"
+                    size={28}
+                    iconSize={16}
+                    label={t('get-hwid-user-devices.feature.delete-device')}
+                    disabled={removal.isPending}
+                    onclick={() => (confirmation = { hwid: device.hwid })}
+                />
+            {/snippet}
+            {#snippet mobileHeader(device, index)}
+                <ThemeIcon
+                    icon={mobilePlatformIcon(device.platform)}
+                    tone="indigo"
+                    size={34}
+                    iconSize={20}
+                />
+                <strong>#{index + 1}</strong>
+                <ActionIcon
+                    icon="PiTrash"
+                    tone="red"
+                    size={34}
+                    iconSize={20}
+                    label={t('get-hwid-user-devices.feature.delete-device')}
+                    disabled={removal.isPending}
+                    onclick={() => (confirmation = { hwid: device.hwid })}
+                />
+            {/snippet}
+            {#snippet mobileFields(device)}
+                <CopyableField label="HWID" value={device.hwid} size="sm" />
+                <div class="mobile-ip-row">
+                    <CopyableField
+                        label={t('common.field.ip-address')}
+                        value={device.requestIp || '-'}
+                        size="sm"
+                    />
+                    {#if device.requestIp}
+                        <ActionIcon
+                            icon="TbExternalLink"
+                            tone="cyan"
+                            size={34}
+                            iconSize={18}
+                            label={t('common.action.open')}
+                            href={ipDetailsUrl(device.requestIp)}
+                            target="_blank"
+                            rel="noreferrer"
+                        />
+                    {/if}
                 </div>
-            {:else}
-                <div class="reset-options">
-                    <Button
-                        variant="subtle"
-                        onclick={() => {
-                            resetSort()
-                            popup = undefined
-                        }}
-                        >{t('get-hwid-user-devices.feature.sort-by')}</Button
-                    >
-                    <Button
-                        variant="subtle"
-                        onclick={() => {
-                            order = [...initialOrder]
-                            hidden = []
-                            widths = { ...initialWidths }
-                            popup = undefined
-                        }}
-                        ><Icon name="TbColumns" size={16} />
-                        {t('action-group.feature.reset-table')}</Button
-                    >
-                    <Button
-                        variant="subtle"
-                        onclick={() => {
-                            filters = {}
-                            popup = undefined
-                        }}
-                        >{t('action-group.feature.clear-filters')}</Button
-                    >
+                <div class="mobile-pair">
+                    <CopyableField
+                        label={t('common.field.platform')}
+                        value={device.platform || t('get-hwid-user-devices.feature.unknown')}
+                        size="sm"
+                    />
+                    <CopyableField
+                        label={t('common.field.os-version')}
+                        value={device.osVersion || t('get-hwid-user-devices.feature.unknown')}
+                        size="sm"
+                    />
                 </div>
-            {/if}
-        </TablePopup>
-    {/if}
+                <CopyableField
+                    label={t('get-hwid-user-devices.feature.model')}
+                    value={device.deviceModel || t('get-hwid-user-devices.feature.unknown')}
+                    size="sm"
+                />
+                <CopyableField
+                    label={t('common.field.user-agent')}
+                    value={device.userAgent || '-'}
+                    size="sm"
+                />
+                <CopyableField
+                    label={t('get-hwid-user-devices.feature.added')}
+                    value={formatTimeUtil({
+                        time: device.createdAt,
+                        template: 'TIME_FIRST_DATETIME',
+                        language: locale.language
+                    })}
+                    size="sm"
+                />
+                <CopyableField
+                    label="Updated"
+                    value={formatTimeUtil({
+                        time: device.updatedAt,
+                        template: 'TIME_FIRST_DATETIME',
+                        language: locale.language
+                    })}
+                    size="sm"
+                />
+            {/snippet}
+        </UserRecordsTable>
+    </div>
 </Overlay>
 
 {#if confirmation}
@@ -541,60 +327,11 @@
     </Overlay>
 {/if}
 
-{#snippet deleteDevice(device: HwidDevice)}
-    <ActionIcon
-        icon="TbTrash"
-        tone="red"
-        size={28}
-        iconSize={16}
-        label={t('get-hwid-user-devices.feature.delete-device')}
-        disabled={removal.isPending}
-        onclick={() => (confirmation = { hwid: device.hwid })}
-    />
-{/snippet}
-
-{#snippet cell(device: HwidDevice, field: SortField)}
-    {#if field === 'hwid' || field === 'userAgent'}
-        {@const value = device[field]}
-        {#if value}
-            <button
-                class="mantine-UnstyledButton-root cell-copy"
-                type="button"
-                title={value}
-                onclick={() => copy(value)}
-            >
-                {value}
-            </button>
-        {:else}
-            —
-        {/if}
-    {:else if field === 'requestIp'}
-        {#if device.requestIp}
-            <a href={ipDetailsUrl(device.requestIp)} target="_blank" rel="noreferrer"
-                >{device.requestIp}</a
-            >
-        {:else}
-            —
-        {/if}
-    {:else if field === 'createdAt' || field === 'updatedAt'}
-        <time datetime={device[field].toISOString()}
-            >{formatTimeUtil({
-                time: device[field],
-                template: 'TIME_FIRST_DATETIME',
-                language: locale.language
-            })}</time
-        >
-    {:else}
-        {fieldValue(device, field) || 'Unknown'}
-    {/if}
-{/snippet}
-
 <style>
     :global(.panel-overlay.hwid-modal.modal) {
         width: min(1500px, 90vw);
     }
-    .layout,
-    .desktop {
+    .layout {
         display: grid;
         gap: var(--mantine-spacing-md);
         min-width: 0;
@@ -608,163 +345,20 @@
     .footer {
         justify-content: end;
     }
-    .table-scroll {
-        position: relative;
-        height: 500px;
-        max-width: 100%;
-        overflow: auto;
-        border: 1px solid var(--mantine-color-default-border);
-        border-radius: var(--mantine-radius-sm);
+    .platform-cell {
+        display: flex;
+        align-items: center;
+        gap: var(--mantine-spacing-xs);
+        min-width: 0;
     }
-    :global(.user-devices-table) {
-        min-width: 100%;
-        border-collapse: separate;
-        border-spacing: 0;
-        table-layout: fixed;
-        font-size: var(--mantine-font-size-sm);
-    }
-    :is(th, td) {
-        height: 36px;
-        padding-inline: var(--mantine-spacing-sm);
-        border-block-end: 1px solid var(--mantine-color-default-border);
-        border-inline-end: 1px solid var(--mantine-color-default-border);
-        text-align: start;
-    }
-    td {
+    .platform-name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-    :is(th, td):last-child {
-        border-inline-end: 0;
-    }
-    th {
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        background: var(--mantine-color-body);
-    }
-    th:first-child,
-    td:first-child {
-        position: sticky;
-        inset-inline-start: 0;
-        background: var(--mantine-color-body);
-        box-shadow: 1px 0 var(--mantine-color-default-border);
-    }
-    th:first-child {
-        z-index: 2;
-    }
-    th:global([data-reorder-active]) {
-        z-index: 3;
-    }
-    .column {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        white-space: nowrap;
-    }
-    .drag {
-        color: var(--mantine-color-cyan-4);
-    }
-    .resize {
-        position: absolute;
-        inset: 0 0 0 auto;
-        width: 6px;
-        cursor: col-resize;
-        touch-action: none;
-    }
-    .resize:hover {
-        background: var(--mantine-color-cyan-light);
-    }
-    .heading {
-        flex: 1;
-        font-weight: 700;
-    }
-    tr:nth-child(even) td {
-        background: var(--gw-raised-bg);
-    }
-    tr:hover td {
-        background: var(--mantine-color-default-hover);
-    }
-    td:global([data-reorder-moving]) {
-        background: var(--mantine-color-body);
-    }
-    .spacer td:first-child {
-        position: static;
-        padding: 0;
-        border: 0;
-        box-shadow: none;
-    }
-    td a,
-    time {
-        font-family: var(--mantine-font-family-monospace);
-    }
-    .cell-copy {
-        display: block;
-        max-width: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .table-empty {
-        position: sticky;
-        inset-inline-start: 0;
-        width: 100%;
-        height: 460px;
+    .mobile-pair {
         display: grid;
-        place-content: center;
-        justify-items: center;
-        gap: 6px;
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
-        pointer-events: none;
-    }
-    .empty-icon {
-        display: grid;
-        width: 44px;
-        height: 44px;
-        place-items: center;
-        border-radius: 50%;
-        background: var(--mantine-color-gray-light);
-        color: var(--mantine-color-dimmed);
-    }
-    .filter {
-        width: 100%;
-    }
-    .column-options,
-    .reset-options {
-        display: grid;
-        gap: 6px;
-    }
-    .column-options label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 4px;
-    }
-    .mobile {
-        display: none;
-    }
-    dl {
-        display: grid;
-        gap: 6px;
-        margin: 0;
-    }
-    dt {
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-xs);
-    }
-    dd {
-        margin: 0;
-        overflow-wrap: anywhere;
-    }
-    @media (max-width: 48rem) {
-        .desktop {
-            display: none;
-        }
-        .mobile {
-            display: grid;
-            gap: var(--mantine-spacing-md);
-        }
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--mantine-spacing-xs);
     }
 </style>
