@@ -324,12 +324,13 @@
     }
 
     .sidebar-link {
+        position: relative;
         display: flex;
         align-items: center;
         gap: var(--mantine-spacing-sm);
         min-height: 41px;
         padding: 8px 10px;
-        border-block: 0;
+        border: 0;
         background-color: transparent;
         color: var(--mantine-color-text);
         font-size: var(--mantine-font-size-sm);
@@ -337,9 +338,20 @@
         text-decoration: none;
     }
 
+    .sidebar-link:hover,
+    .sidebar-link:focus-visible,
     .sidebar-link[data-active="true"] {
-        color: var(--mantine-color-cyan-4);
-        background-image: linear-gradient(135deg, rgb(6 182 212 / 15%), rgb(6 182 212 / 10%));
+        color: light-dark(var(--mantine-color-black), var(--mantine-color-white));
+    }
+
+    .sidebar-link[data-active="true"]::before {
+        content: "";
+        position: absolute;
+        inset-block: 6px;
+        inset-inline-start: 0;
+        width: 3px;
+        border-radius: 2px;
+        background: var(--mantine-color-cyan-4);
     }
 
     .sidebar-icon {

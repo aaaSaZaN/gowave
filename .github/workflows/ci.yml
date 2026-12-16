@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+
   backend:
     name: Backend (vet, race, SQLite + PostgreSQL)
     runs-on: ubuntu-latest
@@ -112,18 +115,3 @@ jobs:
           for file in probe probe-mutations probe-pg probe-pg-mutations; do
             bun scripts/validate-contract.ts ${{ runner.temp }}/$file.json
           done
-
-  docker:
-    name: Docker image builds
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

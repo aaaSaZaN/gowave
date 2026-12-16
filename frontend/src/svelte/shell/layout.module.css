@@ -10,11 +10,7 @@
         env(safe-area-inset-bottom, 0px)
     );
 
-    background: linear-gradient(
-        135deg,
-        var(--mantine-color-dark-8) 0%,
-        var(--mantine-color-dark-7) 100%
-    );
+    background: var(--mantine-color-dark-7);
 
     box-shadow:
         0 1px 1px hsl(0deg 0% 0% / 0.075),
@@ -39,22 +35,6 @@
 .sidebarWrapperClosedMobile {
     margin-left: 0;
     box-shadow: none;
-}
-
-.sidebarWrapper::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    border-radius: var(--mantine-radius-lg);
-    background: light-dark(
-        radial-gradient(circle at 20% 20%, rgb(99, 102, 241, 0.05) 0%, transparent 50%),
-        radial-gradient(circle at 20% 20%, rgb(6, 182, 212, 0.1) 0%, transparent 50%)
-    );
-    pointer-events: none;
-    z-index: -1;
 }
 
 .header {

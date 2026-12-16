@@ -2,7 +2,7 @@
 
 # Stage 1: Build frontend
 # Frontend output is architecture-independent: build it once, natively.
-ARG BUN_VERSION=1.4.2
+ARG BUN_VERSION=1.4.5
 FROM --platform=$BUILDPLATFORM docker.io/oven/bun:${BUN_VERSION}-alpine AS frontend
 
 WORKDIR /src
@@ -40,7 +40,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # Stage 3: Minimal runtime
 FROM alpine:3.24
 
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 gowave \
     && adduser -S -D -H -u 10001 -G gowave gowave
 

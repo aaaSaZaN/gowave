@@ -1,6 +1,6 @@
 module gowave
 
-go 1.27.1
+go 1.27.5
 
 // Disable MPTCP by default to mitigate CVE-2026-98432 in unpatched Linux kernels.
 godebug multipathtcp=0

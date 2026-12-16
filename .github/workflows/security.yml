@@ -1,0 +1,77 @@
+name: Security
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Go vulnerability check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Check for reachable vulnerabilities
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  docker:
+    name: Docker image (build, Trivy, OWASP ZAP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        id: image
+        with:
+          context: .
+          load: true
+          tags: gowave:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check image for high and critical vulnerabilities with Trivy
+        run: |
+          docker save -o "$RUNNER_TEMP/gowave.tar" gowave:ci
+          docker run --rm -v "$RUNNER_TEMP/gowave.tar:/gowave.tar:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0 image --input /gowave.tar \
+            --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+
+      - name: Run OWASP ZAP passive baseline
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          # Share only loopback with ZAP. No public ports or outbound connections.
+          docker run -d --name gowave --network none \
+            -e APP_SECRET="$(openssl rand -hex 32)" -e DATABASE_URL=/tmp/gowave.db gowave:ci
+          trap 'docker rm -f gowave' EXIT
+          timeout 60 bash -c 'until docker exec gowave wget -qO- http://127.0.0.1:3000/api/system/health; do sleep 1; done' || {
+            docker logs gowave
+            exit 1
+          }
+
+          # ZAP runs as a different user. Keep warnings advisory and fail on scan errors.
+          mkdir -m 777 "$RUNNER_TEMP/zap"
+          docker run --rm --network container:gowave -v "$RUNNER_TEMP/zap:/zap/wrk" \
+            ghcr.io/zaproxy/zaproxy:2.17.1 zap-baseline.py \
+            -t http://127.0.0.1:3000/ -I -r baseline.html
+
+      - name: Upload ZAP report
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: zap-baseline
+          path: ${{ runner.temp }}/zap/baseline.html
+          if-no-files-found: error
+          overwrite: true

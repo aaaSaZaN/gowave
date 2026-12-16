@@ -11,7 +11,7 @@ restructuring requests do not authorize automatic README updates.
 Gowave combines a Go backend with a Svelte 5 frontend. Compatibility with `@remnawave/backend-contract` is a core constraint, including endpoint coverage, response envelopes, status codes, and subscription output. The frontend currently pins contract version `3.4.21`; `internal/server/parity_test.go` also checks that version explicitly.
 
 - `backend/` is the Go module (`gowave`); run Go commands there, not at the repository root. Its `go.mod` declares Go `1.27.1`.
-- `frontend/` is a separate Svelte 5/TypeScript/Vite application. Use Bun 1.4.2 for dependency installation and frontend tooling locally, in CI, and in Docker. `frontend/package.json` pins the Bun version and `frontend/bun.lock` locks dependencies.
+- `frontend/` is a separate Svelte 5/TypeScript/Vite application. Use Bun 1.4.5 for dependency installation and frontend tooling locally, in CI, and in Docker. `frontend/package.json` pins the Bun version and `frontend/bun.lock` locks dependencies.
 - `scripts/` contains contract export/validation, subscription differential fixtures, and a node migration installer.
 - Root `README.md` links to the external project documentation and Ansible repository. For defaults, consult executable configuration (`backend/config/config.go`); the default SQLite filename is `gowave.db`.
 
