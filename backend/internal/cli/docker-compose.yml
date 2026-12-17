@@ -3,14 +3,6 @@
 # Build locally instead of pulling: docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 name: gowave
 
-# Docker keeps container logs on disk without a limit by default.
-x-logging: &logging
-  logging:
-    driver: json-file
-    options:
-      max-size: "20m"
-      max-file: "5"
-
 services:
   gowave:
     # Stable by default. For the dev channel, change the tag to :dev.
@@ -27,7 +19,11 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
     restart: unless-stopped
-    <<: *logging
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     env_file: .env
     networks:
       - gowave-network
@@ -61,7 +57,11 @@ services:
     container_name: gowave-postgres
     hostname: gowave-postgres
     restart: unless-stopped
-    <<: *logging
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     networks:
       - gowave-network
     environment:
