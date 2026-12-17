@@ -25,7 +25,8 @@
     import { type ImportMode, mergePageConfig, type PageConfig, readPageConfig } from './config'
     import PageConfigFields from './PageConfigFields.svelte'
 
-    const RESTART_COMMAND = 'docker compose restart'
+    const RESTART_COMMAND =
+        'docker compose -f /opt/gowave-subpage/docker-compose.yml restart subpage'
 
     let { entry }: { entry: GetSubpageConfigCommand.Response['response'] } = $props()
     let t = $derived(locale.t)

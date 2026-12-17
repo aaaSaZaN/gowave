@@ -3583,6 +3583,18 @@ async function verify({
                 !select<HTMLDialogElement>('dialog[open]'),
             'Creating a subpage did not open the new editor'
         )
+        getButton('Save', select('.editor-actions')).click()
+        const savedSubpage = await until(
+            () => select<HTMLInputElement>('dialog[open] .saved-notice input'),
+            'Saving a subscription page did not show the restart command'
+        )
+        if (
+            savedSubpage.value !==
+            'docker compose -f /opt/gowave-subpage/docker-compose.yml restart subpage'
+        )
+            throw new Error('The restart command must target only the installed subpage service')
+        getButton('Close', savedSubpage.closest('dialog')).click()
+        await until(() => !savedSubpage.isConnected, 'The restart notice did not close')
 
         openPanelRoute('dashboard/tools/sessions-explorer')
         const startScan = await until(() => {
@@ -4464,6 +4476,13 @@ export function startSvelteFixture(output: string) {
                     })
                 }
                 if (pathname === '/api/subscription-page-configs/') {
+                    if (request.method === 'PATCH' && createdSubpage) {
+                        const { uuid, config } = await readBody<typeof defaultSubpage>(request)
+                        if (uuid === createdSubpage.uuid) {
+                            createdSubpage = { ...createdSubpage, config }
+                            return result(createdSubpage)
+                        }
+                    }
                     if (request.method === 'POST') {
                         const { name } = await readBody<{ name: string }>(request)
                         createdSubpage = {
