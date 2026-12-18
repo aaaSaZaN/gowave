@@ -38,6 +38,7 @@ jobs:
           context: .
           load: true
           tags: gowave:ci
+          no-cache-filters: final
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
