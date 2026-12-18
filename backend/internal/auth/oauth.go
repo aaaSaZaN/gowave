@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"gowave/config"
 	"gowave/internal/database"
 	"gowave/internal/httpx"
 	"io"
@@ -20,14 +21,15 @@ import (
 )
 
 type OAuthHandler struct {
-	db       *gorm.DB
-	secret   string
-	lifetime int
-	client   *http.Client
+	panelBasePath string
+	db            *gorm.DB
+	secret        string
+	lifetime      int
+	client        *http.Client
 }
 
-func NewOAuthHandler(db *gorm.DB, secret string, lifetime int) *OAuthHandler {
-	return &OAuthHandler{db, secret, lifetime, &http.Client{Timeout: 20 * time.Second}}
+func NewOAuthHandler(db *gorm.DB, secret string, lifetime int, panelBasePath string) *OAuthHandler {
+	return &OAuthHandler{db: db, secret: secret, lifetime: lifetime, panelBasePath: panelBasePath, client: &http.Client{Timeout: 20 * time.Second}}
 }
 
 type providerConfig struct {
@@ -65,6 +67,10 @@ func (h *OAuthHandler) configuration(provider string) (providerConfig, *oauth2.C
 	if err := json.Unmarshal([]byte(settings.OAuth2Settings), &providers); err != nil {
 		return providerConfig{}, nil, "", err
 	}
+	base, err := config.NormalizePanelBasePath(h.panelBasePath)
+	if err != nil {
+		return providerConfig{}, nil, "", err
+	}
 	config, ok := providers[provider]
 	if !ok || !config.Enabled || !settings.IsLoginAllowed || config.ClientID == "" || config.ClientSecret == "" {
 		return config, nil, "", errors.New("OAuth provider disabled or incomplete")
@@ -74,7 +80,7 @@ func (h *OAuthHandler) configuration(provider string) (providerConfig, *oauth2.C
 	scopes := []string{"openid", "profile", "email"}
 	redirect := ""
 	if config.FrontendDomain != "" {
-		redirect = "https://" + config.FrontendDomain + "/auth/oauth2/callback/" + provider
+		redirect = "https://" + strings.TrimRight(config.FrontendDomain, "/") + base + "auth/oauth2/callback/" + provider
 	}
 	switch provider {
 	case "github":

@@ -36,7 +36,7 @@ func TestRemovedYandexCannotBeEnabledBySavedSettings(t *testing.T) {
 		t.Fatalf("unexpected providers: %v", providers)
 	}
 
-	handler := NewOAuthHandler(db, "private-secret-at-least-32-characters", 12)
+	handler := NewOAuthHandler(db, "private-secret-at-least-32-characters", 12, "/")
 	if _, _, _, err := handler.configuration("github"); err != nil {
 		t.Fatalf("GitHub disabled: %v", err)
 	}

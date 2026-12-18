@@ -519,6 +519,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 	scheduler.SetConfig(cfg)
 
 	authHandler := auth.NewHandler(db, cfg.AppSecret, cfg.JWTLifetime)
+	oauthHandler := auth.NewOAuthHandler(db, cfg.AppSecret, cfg.JWTLifetime, cfg.PanelBasePath)
 	users.SetShortUUIDLength(cfg.ShortUUIDLength)
 	users.SetSubPublicDomain(cfg.SubPublicDomain)
 	notifier, err := notify.New(cfg)
@@ -603,9 +604,9 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		public.Post("/api/auth/register", authHandler.Register)
 		public.Get("/api/auth/passkey/authentication/options", stubHandler.GetPasskeyAuthOptions)
 		public.Post("/api/auth/passkey/authentication/verify", stubHandler.VerifyPasskeyAuth)
-		public.Post("/api/auth/oauth2/authorize", stubHandler.OAuth2Authorize)
-		public.Post("/api/auth/oauth2/callback", stubHandler.OAuth2Callback)
-		public.Post("/api/auth/oauth2/tg/callback", stubHandler.OAuth2TelegramCallback)
+		public.Post("/api/auth/oauth2/authorize", oauthHandler.Authorize)
+		public.Post("/api/auth/oauth2/callback", oauthHandler.Callback)
+		public.Post("/api/auth/oauth2/tg/callback", oauthHandler.Callback)
 	})
 
 	r.Get("/api/sub/{shortUuid}", subHandler.GetSubscription)

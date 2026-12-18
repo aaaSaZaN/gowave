@@ -3,15 +3,18 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"gowave/config"
+	"gowave/internal/database"
 	"gowave/internal/testdb"
 )
 
@@ -191,6 +194,56 @@ func TestDashboardPrefixPreservesAPI(t *testing.T) {
 
 		if w.Code != status {
 			t.Errorf("%s: got %d want %d", url, w.Code, status)
+		}
+	}
+}
+
+func TestOAuthRedirectReachesDashboard(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Rename(dashboardFixture(t), "dist"); err != nil {
+		t.Fatal(err)
+	}
+	db := testdb.Open(t)
+	for base, prefix := range map[string]string{"": "/", "private/panel": "/private/panel/"} {
+		app := NewApp(&config.Config{AppSecret: strings.Repeat("s", 32), DBDriver: "sqlite", PanelBasePath: base}, db)
+		for _, provider := range []string{"telegram", "pocketid", "keycloak", "generic", "github"} {
+			t.Run(base+"/"+provider, func(t *testing.T) {
+				settings := `{"` + provider + `":{"enabled":true,"clientId":"client","clientSecret":"secret","frontendDomain":"panel.example","plainDomain":"id.example","keycloakDomain":"id.example","realm":"test","authorizationUrl":"https://id.example/auth","tokenUrl":"https://id.example/token"}}`
+				if err := db.Model(&database.PanelSetting{}).Where("id=1").Update("oauth2_settings", settings).Error; err != nil {
+					t.Fatal(err)
+				}
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", "/api/auth/oauth2/authorize", strings.NewReader(`{"provider":"`+provider+`"}`))
+				req.Header.Set("Content-Type", "application/json")
+				app.Router.ServeHTTP(w, req)
+				var result struct {
+					Response struct{ AuthorizationURL string }
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Response.AuthorizationURL == "" {
+					t.Fatalf("authorize: %d %s", w.Code, w.Body)
+				}
+				authURL, err := url.Parse(result.Response.AuthorizationURL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query := authURL.Query()
+				if provider == "github" {
+					if query.Has("redirect_uri") {
+						t.Fatal("GitHub should use the registered callback")
+					}
+					return
+				}
+				redirect := query.Get("redirect_uri")
+				want := "https://panel.example" + prefix + "auth/oauth2/callback/" + provider
+				if redirect != want {
+					t.Fatalf("got %q, want %q", redirect, want)
+				}
+				w = httptest.NewRecorder()
+				app.Router.ServeHTTP(w, httptest.NewRequest("GET", redirect+"?code=test&state="+query.Get("state"), nil))
+				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-gowave-base") {
+					t.Fatalf("callback: %d %s", w.Code, w.Body)
+				}
+			})
 		}
 	}
 }

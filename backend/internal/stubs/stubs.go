@@ -633,18 +633,6 @@ func (s *StubHandler) EvaluateVault(w http.ResponseWriter, r *http.Request) {
 	nodessh.NewHandler(s.db, s.appSecret).EvaluateVault(w, r)
 }
 
-func (s *StubHandler) OAuth2TelegramCallback(w http.ResponseWriter, r *http.Request) {
-	auth.NewOAuthHandler(s.db, s.appSecret, s.jwtLifetime).Callback(w, r)
-}
-
-func (s *StubHandler) OAuth2Authorize(w http.ResponseWriter, r *http.Request) {
-	auth.NewOAuthHandler(s.db, s.appSecret, s.jwtLifetime).Authorize(w, r)
-}
-
-func (s *StubHandler) OAuth2Callback(w http.ResponseWriter, r *http.Request) {
-	auth.NewOAuthHandler(s.db, s.appSecret, s.jwtLifetime).Callback(w, r)
-}
-
 func (s *StubHandler) GetHwidStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	var totals struct {
