@@ -12,6 +12,7 @@
     import Button from '../ui/Button.svelte'
     import Icon from '../ui/Icon.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import PaletteEditor from './PaletteEditor.svelte'
 
     let {
         mobile = false,
@@ -76,6 +77,7 @@
         retry: false
     }))
 
+    let paletteOpen = $state(false)
     let mobileLanguageOpen = $state(false)
     let languageOpen = $state(false)
     let languageTrigger = $state<HTMLButtonElement>()
@@ -140,6 +142,9 @@
         </ActionMenuItem>
         <ActionMenuItem icon={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} onclick={theme.toggle}>
             {locale.t('header-controls.theme')}
+        </ActionMenuItem>
+        <ActionMenuItem icon="TbPalette" onclick={() => (paletteOpen = true)}>
+            {locale.t('palette.title')}
         </ActionMenuItem>
         <ActionMenuItem icon="TbSnowflake" onclick={toggleSnowfall}>
             {snowfallAction}
@@ -257,6 +262,16 @@
         >
             <Icon name={theme.scheme === 'dark' ? 'PiSun' : 'PiMoon'} size={22} />
         </button>
+        <button
+            type="button"
+            class="header-control"
+            aria-label={locale.t('palette.title')}
+            title={locale.t('palette.title')}
+            aria-haspopup="dialog"
+            onclick={() => (paletteOpen = true)}
+        >
+            <Icon name="TbPalette" size={22} />
+        </button>
         <div
             class="language"
             role="presentation"
@@ -315,6 +330,9 @@
         </button>
     </div>
 {/if}
+{#if paletteOpen}
+    <PaletteEditor close={() => (paletteOpen = false)} />
+{/if}
 {#if languageError}
     <p role="alert">{languageError}</p>
 {/if}
@@ -345,11 +363,17 @@
         padding: 0;
         border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
         border-radius: var(--mantine-radius-lg);
-        color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-white));
+        color: var(
+            --gw-menu-ink,
+            light-dark(var(--mantine-color-gray-7), var(--mantine-color-white))
+        );
         background: linear-gradient(
             135deg,
-            light-dark(var(--mantine-color-white), var(--mantine-color-dark-6)),
-            light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-7))
+            var(--mantine-color-default),
+            var(
+                --gw-control-bg,
+                light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-7))
+            )
         );
         box-shadow:
             0 2px 8px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 20%)),
@@ -364,8 +388,11 @@
         border-color: light-dark(var(--mantine-color-cyan-3), var(--mantine-color-cyan-4));
         background: linear-gradient(
             135deg,
-            light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-5)),
-            light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))
+            var(--mantine-color-default-hover),
+            var(
+                --gw-control-hover,
+                light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))
+            )
         );
     }
 
@@ -399,7 +426,7 @@
             box-shadow:
                 0 2px 8px rgb(0 0 0 / 20%),
                 0 1px 4px rgb(0 0 0 / 10%),
-                0 0 12px 2px rgb(6 182 212 / 30%);
+                0 0 12px 2px rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.3);
         }
     }
 
@@ -472,7 +499,7 @@
         padding: 4px;
         border: 1px solid var(--mantine-color-default-border);
         border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-body);
+        background: var(--gw-control-bg, var(--mantine-color-body));
         box-shadow: var(--mantine-shadow-md);
     }
 
@@ -485,13 +512,16 @@
         padding-inline: 10px;
         border: none;
         border-radius: var(--mantine-radius-sm);
-        color: var(--mantine-color-text);
+        color: var(--gw-menu-ink, var(--mantine-color-text));
         background: transparent;
         font-size: var(--mantine-font-size-sm);
         text-align: start;
     }
 
     .language-menu button:hover {
-        background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+        background: var(
+            --gw-control-hover,
+            light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))
+        );
     }
 </style>

@@ -148,6 +148,13 @@
         flex: 1;
         min-width: 0;
     }
+    /* Keep the field border and leave the last octets clear of the background fade. */
+    .ip-copy-wrap :global(.input-wrapper[data-variant="default"]::after) {
+        content: none;
+    }
+    .ip-copy-wrap :global(.copy-input) {
+        text-overflow: ellipsis;
+    }
     .seen-clock {
         display: inline-flex;
         align-items: center;
@@ -163,7 +170,7 @@
         font-size: var(--mantine-font-size-xs);
     }
     .seen-tip strong {
-        color: var(--mantine-color-white);
+        color: var(--gw-tooltip-text, var(--mantine-color-white));
         font-weight: 600;
     }
     .seen-tip-date {

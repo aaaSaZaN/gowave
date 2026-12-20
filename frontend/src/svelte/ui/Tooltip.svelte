@@ -170,10 +170,10 @@
         inset: auto;
         margin: 0;
         padding: 6px 10px;
-        border: 1px solid #484f58;
+        border: 1px solid var(--gw-tooltip-border, #484f58);
         border-radius: var(--mantine-radius-md);
-        background-color: #21262d;
-        color: #f0f6fc;
+        background-color: var(--gw-tooltip-bg, #21262d);
+        color: var(--gw-tooltip-text, #f0f6fc);
         font-size: var(--mantine-font-size-xs);
         line-height: 1.45;
         box-shadow: var(--mantine-shadow-sm);

@@ -578,7 +578,7 @@
 <style>
     .inspector-panel {
         min-width: 0;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
     }

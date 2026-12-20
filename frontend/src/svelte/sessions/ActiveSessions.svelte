@@ -496,7 +496,7 @@
         align-items: center;
         gap: var(--mantine-spacing-sm);
         padding-block-end: var(--mantine-spacing-md);
-        border-block-end: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-end: 1px solid var(--gw-divider);
     }
 
     .distinct-text {
@@ -584,7 +584,7 @@
         gap: 6px;
         min-height: 36px;
         padding: 6px var(--mantine-spacing-sm);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
         color: var(--mantine-color-text);
@@ -609,7 +609,7 @@
         gap: var(--mantine-spacing-xs);
         min-width: 0;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -625,7 +625,7 @@
     .card-header {
         justify-content: space-between;
         padding-block-end: var(--mantine-spacing-xs);
-        border-block-end: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-end: 1px solid var(--gw-divider);
         min-width: 0;
     }
 

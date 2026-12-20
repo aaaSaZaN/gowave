@@ -170,7 +170,7 @@
         height: 32px;
         border-radius: var(--mantine-radius-sm);
         background: var(--mantine-color-cyan-light);
-        border: 1px solid rgba(34, 211, 238, 0.2);
+        border: 1px solid rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.2);
     }
     .grid {
         display: grid;

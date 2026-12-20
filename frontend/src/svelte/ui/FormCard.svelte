@@ -55,7 +55,7 @@
     .form-card {
         min-width: 0;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -70,7 +70,7 @@
     header.has-content {
         padding-block-end: var(--form-card-gap);
         margin-block-end: var(--form-card-gap);
-        border-block-end: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-end: 1px solid var(--gw-divider);
     }
 
     h3 {

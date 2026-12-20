@@ -4,6 +4,7 @@
     import ActionIcon from './ActionIcon.svelte'
     import { cancelDialog, dismissDialog } from './dialog-motion'
     import type { IconName } from './icons'
+    import { hostNotifications } from './popover-layer'
     import ThemeIcon from './ThemeIcon.svelte'
 
     let {
@@ -68,6 +69,7 @@
         const initialFocus = dialog.querySelector<HTMLElement>('[data-autofocus]')
         if (initialFocus) initialFocus.focus({ preventScroll: true })
         else dialog.focus({ preventScroll: true })
+        return hostNotifications(dialog)
     })
 </script>
 
@@ -150,7 +152,7 @@
         outline: none;
         border: 0;
         border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-body);
+        background: var(--gw-dialog-bg, var(--mantine-color-body));
         color: var(--mantine-color-text);
         box-shadow: var(--mantine-shadow-xl);
     }
@@ -168,7 +170,7 @@
     }
     .modal {
         inset: 0;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         margin: auto;
         width: min(calc(100% - 32px), var(--drawer-width));
         max-height: 90dvh;
@@ -184,8 +186,8 @@
         align-items: center;
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
-        border-block-end: 1px solid rgba(var(--gw-fg-rgb), 0.06);
-        background: rgba(var(--gw-surface-rgb), 0.95);
+        border-block-end: 1px solid var(--gw-divider);
+        background: var(--gw-dialog-bg, rgba(var(--gw-surface-rgb), 0.95));
     }
     .overlay-heading {
         display: flex;

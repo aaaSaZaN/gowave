@@ -336,13 +336,13 @@
         max-height: 30%;
         overflow-y: auto;
         padding: 10px 16px;
-        border-top: 1px solid rgb(51 171 132);
-        background: rgb(51 171 132 / 10%);
+        border-top: 1px solid rgb(var(--gw-teal-rgb, 51, 171, 132));
+        background: rgba(var(--gw-teal-rgb, 51, 171, 132), 0.1);
         color: var(--mantine-color-text);
     }
     .status.invalid {
-        border-color: rgb(241 65 65);
-        background: rgb(241 65 65 / 10%);
+        border-color: rgb(var(--gw-red-rgb, 241, 65, 65));
+        background: rgba(var(--gw-red-rgb, 241, 65, 65), 0.1);
     }
     .status p {
         margin: 0;

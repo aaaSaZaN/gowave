@@ -36,7 +36,7 @@
         align-items: center;
         gap: var(--mantine-spacing-lg);
         padding: 64px var(--mantine-spacing-xl);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
         text-align: center;

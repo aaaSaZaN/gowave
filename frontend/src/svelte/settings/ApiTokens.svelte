@@ -177,7 +177,7 @@
     }
 
     .token-table {
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         overflow: hidden;
         background: rgba(var(--gw-fg-rgb), 0.02);
@@ -204,7 +204,7 @@
     }
 
     .token-header-row {
-        border-bottom: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-bottom: 1px solid var(--gw-divider);
     }
 
     .col-label {

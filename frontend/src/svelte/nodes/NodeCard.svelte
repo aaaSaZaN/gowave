@@ -70,14 +70,14 @@
     let rejected = $derived(node.isConnected && !node.isDisabled && hasError)
     let border = $derived(
         node.isDisabled
-            ? '107, 114, 128'
+            ? 'var(--gw-gray-rgb, 107, 114, 128)'
             : rejected
-              ? '249, 115, 22'
+              ? 'var(--gw-orange-rgb, 249, 115, 22)'
               : online
-                ? '45, 212, 191'
+                ? 'var(--gw-teal-rgb, 45, 212, 191)'
                 : node.isConnecting
-                  ? '245, 158, 11'
-                  : '239, 68, 68'
+                  ? 'var(--gw-yellow-rgb, 245, 158, 11)'
+                  : 'var(--gw-red-rgb, 239, 68, 68)'
     )
     let health = $derived.by(() => {
         if (node.isDisabled) return { icon: 'PiProhibitDuotone', color: 'dark-2' } as const
@@ -406,7 +406,7 @@
         background: linear-gradient(
             135deg,
             rgba(var(--node-tone), 0.15),
-            var(--mantine-color-dark-7)
+            var(--gw-card-base, var(--mantine-color-dark-7))
         );
     }
     article:hover {
@@ -649,7 +649,6 @@
     }
     .la-tooltip strong {
         font-weight: 600;
-        color: #f0f6fc;
     }
     .la-legend {
         margin-top: 4px;

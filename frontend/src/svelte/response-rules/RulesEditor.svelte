@@ -411,8 +411,8 @@
         margin: 0;
         overflow: auto;
         white-space: pre-wrap;
-        background: rgb(241 65 65 / 10%);
-        border-top: 1px solid rgb(241 65 65);
+        background: rgba(var(--gw-red-rgb, 241, 65, 65), 0.1);
+        border-top: 1px solid rgb(var(--gw-red-rgb, 241, 65, 65));
     }
     .editor-output code {
         font-family: var(--mantine-font-family-monospace);

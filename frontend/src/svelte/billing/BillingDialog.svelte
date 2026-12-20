@@ -590,7 +590,7 @@
         font-weight: 500;
     }
     .node-types .active {
-        border-color: rgb(21 170 191 / 30%);
+        border-color: var(--gw-cyan-border);
         background: var(--mantine-primary-color-light);
         color: var(--mantine-color-cyan-4);
     }

@@ -40,9 +40,9 @@
         place-items: center;
         width: 64px;
         height: 64px;
-        border: 1px solid rgb(134 142 150 / 30%);
+        border: 1px solid var(--gw-gray-border);
         border-radius: 50%;
-        background: linear-gradient(135deg, rgb(134 142 150 / 15%), rgb(73 80 87 / 10%));
+        background: var(--gw-gray-gradient);
         color: var(--mantine-color-gray-4);
     }
     p {

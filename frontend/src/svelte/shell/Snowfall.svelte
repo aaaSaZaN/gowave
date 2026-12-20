@@ -30,23 +30,44 @@
             opacity: 0.35 + ((index * 3) % 7) * 0.05
         }
     })
+
+    const entry = maxFlakeSize * 1.5
+
+    function fall(node: HTMLElement, flake: (typeof flakes)[number]) {
+        // Resolve the drift once. Variables in animated transforms force repeated style work.
+        // lvh keeps the path stable when scrolling collapses the mobile browser chrome.
+        const drift = (mobile ? 18 : 32) * flake.direction * flake.driftScale
+        const path = Array.from({ length: 17 }, (_, index) => {
+            const progress = index / 16
+            const x = Math.sin(progress * Math.PI * 2) * drift
+            return {
+                transform: `translate3d(${x}px, calc(${progress * 100}lvh + ${progress * entry}px), 0)`
+            }
+        })
+        const animation = node.animate(path, {
+            duration: flake.duration * 1000,
+            delay: flake.delay * 1000,
+            iterations: Infinity
+        })
+        return () => animation.cancel()
+    }
 </script>
 
-<div class="snowfall" class:mobile aria-hidden="true" style:--max-flake-size={`${maxFlakeSize}px`}>
+<div class="snowfall" aria-hidden="true">
     {#each flakes.slice(0, mobile ? 24 : flakes.length) as flake (flake)}
         <span
             class="flake"
             class:detailed={flake.detailed}
             style:--offset={`${flake.offset}%`}
-            style:--direction={flake.direction}
-            style:--drift-scale={flake.driftScale}
+            {@attach (node) => fall(node, flake)}
+            style:top={`-${entry}px`}
             style:--duration={`${flake.duration}s`}
             style:--delay={`${flake.delay}s`}
             style:--size={`${flake.size}px`}
             style:--opacity={flake.opacity}
         >
             {#if flake.detailed}
-                <span class="shape">
+                <span class="shape" class:reverse={flake.direction < 0}>
                     {#if flake.shape}
                         {@html flake.shape}
                     {:else}
@@ -60,34 +81,23 @@
 
 <style>
     .snowfall {
-        --drift-distance: 32px;
-        --entry-distance: calc(var(--max-flake-size) * 1.5);
-        --fall-distance: calc(100dvh + var(--entry-distance));
         position: fixed;
         z-index: 210;
         inset: 0;
+        contain: strict;
         overflow: hidden;
         pointer-events: none;
-        color: light-dark(#417fa6, #deefff);
-    }
-
-    .snowfall.mobile {
-        --drift-distance: 18px;
+        color: var(--gw-snowfall, light-dark(#417fa6, #deefff));
     }
 
     .flake {
-        --drift: calc(var(--drift-distance) * var(--direction) * var(--drift-scale));
         position: absolute;
-        top: calc(-1 * var(--entry-distance));
         left: var(--offset);
         width: var(--size);
         height: var(--size);
         border-radius: 50%;
         background: currentColor;
         opacity: var(--opacity);
-        animation:
-            fall var(--duration) linear var(--delay) infinite,
-            sway calc(var(--duration) * 0.55) ease-in-out var(--delay) infinite alternate;
     }
 
     .flake.detailed {
@@ -107,30 +117,16 @@
         height: 100%;
     }
 
-    @keyframes fall {
-        from {
-            translate: 0 0;
-        }
-        to {
-            translate: 0 var(--fall-distance);
-        }
-    }
-
-    @keyframes sway {
-        from {
-            transform: translateX(calc(-1 * var(--drift)));
-        }
-        to {
-            transform: translateX(var(--drift));
-        }
+    .reverse {
+        animation-direction: reverse;
     }
 
     @keyframes spin {
         from {
-            rotate: 0turn;
+            transform: rotate(0turn);
         }
         to {
-            rotate: calc(var(--direction) * 1turn);
+            transform: rotate(1turn);
         }
     }
 </style>

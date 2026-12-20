@@ -164,8 +164,8 @@
         margin: 0;
         flex: none;
         padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
-        border-top: 1px solid rgb(241 65 65);
-        background: rgb(241 65 65 / 10%);
+        border-top: 1px solid rgb(var(--gw-red-rgb, 241, 65, 65));
+        background: rgba(var(--gw-red-rgb, 241, 65, 65), 0.1);
     }
     .editor-diagnostics {
         max-height: 8rem;

@@ -209,9 +209,9 @@
         align-items: center;
         padding-inline-end: 9px;
         height: 20px;
-        border: 1px solid rgba(21, 170, 191, 0.3);
+        border: 1px solid var(--gw-cyan-border);
         border-radius: var(--mantine-radius-sm);
-        background: linear-gradient(135deg, rgba(21, 170, 191, 0.15), rgba(16, 152, 173, 0.1));
+        background: var(--gw-cyan-gradient);
         color: var(--mantine-color-cyan-4);
         font-size: var(--mantine-font-size-xs);
         font-weight: 700;

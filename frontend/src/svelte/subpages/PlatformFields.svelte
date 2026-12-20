@@ -514,7 +514,7 @@
     }
     .section-card {
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -619,8 +619,8 @@
         transition: all 0.3s ease;
     }
     .block-row:hover {
-        border-color: rgba(34, 211, 238, 0.12);
-        background: rgba(34, 211, 238, 0.04);
+        border-color: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.12);
+        background: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.04);
     }
     .block-row :global(.action-icon:last-child) {
         opacity: 0.6;

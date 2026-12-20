@@ -1,9 +1,9 @@
 <script lang="ts">
     import { createQuery } from '@tanstack/svelte-query'
+    import { downloadJson } from '../download-json'
     import { locale } from '../i18n.svelte'
     import Button from '../ui/Button.svelte'
     import Overlay from '../ui/Overlay.svelte'
-    import { downloadProfile } from './download-profile'
     import { computedProfileQuery, type Profile } from './queries'
 
     let { profile, computed, close }: { profile: Profile; computed: boolean; close: () => void } =
@@ -26,7 +26,7 @@
     }
 
     function download(): void {
-        if (json !== undefined) downloadProfile(profile.name, json)
+        if (json !== undefined) downloadJson(profile.name, json)
     }
 </script>
 

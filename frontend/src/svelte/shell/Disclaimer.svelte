@@ -118,10 +118,10 @@
         width: 64px;
         height: 64px;
         place-items: center;
-        border: 2px solid rgb(250 204 21 / 30%);
+        border: 2px solid rgba(var(--gw-yellow-rgb, 250, 204, 21), 0.3);
         border-radius: var(--mantine-radius-md);
         color: var(--mantine-color-yellow-light-color);
-        background: rgb(250 204 21 / 10%);
+        background: rgba(var(--gw-yellow-rgb, 250, 204, 21), 0.1);
     }
 
     .notice-title {
@@ -210,7 +210,7 @@
     }
 
     a {
-        color: var(--mantine-color-cyan-4);
+        color: var(--gw-link, var(--mantine-color-cyan-4));
         font-weight: 600;
         text-decoration: none;
     }

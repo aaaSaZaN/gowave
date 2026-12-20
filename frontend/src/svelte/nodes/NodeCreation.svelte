@@ -516,7 +516,7 @@
         background: linear-gradient(
             to top,
             var(--mantine-color-dark-6),
-            var(--mantine-color-dark-7)
+            var(--gw-card-base, var(--mantine-color-dark-7))
         );
     }
     .status-animation {

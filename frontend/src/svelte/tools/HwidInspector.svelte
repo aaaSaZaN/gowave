@@ -362,8 +362,8 @@
         height: 34px;
         border-radius: var(--mantine-radius-md);
         color: var(--mantine-color-cyan-4);
-        background: linear-gradient(135deg, rgb(21 170 191 / 15%), rgb(16 152 173 / 10%));
-        border: 1px solid rgb(21 170 191 / 30%);
+        background: var(--gw-cyan-gradient);
+        border: 1px solid var(--gw-cyan-border);
     }
     .platform-grid {
         display: grid;
@@ -383,7 +383,7 @@
         display: block;
         min-width: 0;
         padding: var(--mantine-spacing-sm);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: rgb(0 0 0 / 10%);
         color: var(--mantine-color-text);
@@ -593,7 +593,7 @@
     .page-number.current {
         border-color: transparent;
         background: var(--mantine-color-cyan-filled);
-        color: var(--mantine-color-white);
+        color: var(--mantine-primary-color-contrast);
     }
     @media (max-width: 48em) {
         main,

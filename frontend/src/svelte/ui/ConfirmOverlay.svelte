@@ -79,6 +79,6 @@
         gap: var(--mantine-spacing-sm);
         width: 100%;
         padding-block-start: var(--mantine-spacing-md);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border-block-start: 1px solid var(--gw-panel-border);
     }
 </style>

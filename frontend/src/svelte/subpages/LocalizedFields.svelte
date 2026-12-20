@@ -92,14 +92,14 @@
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         text-align: start;
         color: var(--mantine-color-dimmed);
         font: inherit;
     }
     .localized:hover {
         background: rgba(var(--gw-fg-rgb), 0.04);
-        border-color: rgba(34, 211, 238, 0.3);
+        border-color: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.3);
     }
     .copy {
         display: grid;

@@ -756,9 +756,9 @@
     }
     .count {
         padding: 2px 8px;
-        border: 1px solid rgb(134 142 150 / 30%);
+        border: 1px solid var(--gw-gray-border);
         border-radius: var(--mantine-radius-sm);
-        background: rgb(134 142 150 / 12%);
+        background: color-mix(in srgb, var(--mantine-color-gray-6) 12%, transparent);
         color: var(--mantine-color-gray-4);
         font: 600 var(--mantine-font-size-xs) var(--mantine-font-family-monospace);
     }
@@ -796,7 +796,7 @@
     .billing-card {
         min-width: 0;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         background: var(--gw-raised-bg);
         border-radius: var(--mantine-radius-md);
     }
@@ -1038,7 +1038,7 @@
             gap: var(--mantine-spacing-xs);
             height: 38px;
             padding-inline: var(--mantine-spacing-md);
-            border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+            border: 1px solid var(--gw-panel-border);
             border-radius: var(--mantine-radius-md);
             background: var(--gw-raised-bg);
             color: var(--mantine-color-text);
@@ -1049,7 +1049,7 @@
             grid-column: 1 / -1;
         }
         .mobile button[aria-pressed="true"] {
-            border-color: rgb(21 170 191 / 30%);
+            border-color: var(--gw-cyan-border);
             background: var(--mantine-color-cyan-light);
             color: var(--mantine-color-cyan-4);
         }

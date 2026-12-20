@@ -8,12 +8,7 @@
 </script>
 
 <script lang="ts">
-    import {
-        BASE_MONACO_OPTIONS,
-        COMPACT_MONACO_OPTIONS,
-        MONACO_LIGHT_THEME_NAME,
-        MONACO_THEME_NAME
-    } from '@shared/constants/monaco-theme'
+    import { BASE_MONACO_OPTIONS, COMPACT_MONACO_OPTIONS } from '@shared/constants/monaco-theme'
     import { describeJsonPath } from '@shared/utils/monaco/json-path'
     import { repairJsonInEditor } from '@shared/utils/monaco/repair-json'
     import { setupSuggestWidget } from '@shared/utils/setup-monaco/setup-suggest-monaco'
@@ -24,6 +19,7 @@
     import { locale } from '../i18n.svelte'
     import RouteLoading from '../RouteLoading.svelte'
     import { theme } from '../theme.svelte'
+    import { editorTheme } from './editor-theme'
 
     interface Props {
         language: string
@@ -59,8 +55,8 @@
     let runtime: typeof import('@shared/utils/setup-monaco/setup-monaco') | undefined
     let updatingModel = false
 
-    function currentTheme(): string {
-        return theme.scheme === 'light' ? MONACO_LIGHT_THEME_NAME : MONACO_THEME_NAME
+    function currentTheme(api: typeof editor): string {
+        return editorTheme(api, theme.scheme, theme.palettes[theme.scheme])
     }
 
     onMount(() => {
@@ -79,7 +75,7 @@
                     model,
                     readOnly,
                     ariaLabel: label,
-                    theme: currentTheme()
+                    theme: currentTheme(monaco.editor)
                 })
                 const reportDiagnostics = () => {
                     const diagnostics = monaco.editor.getModelMarkers({ resource: model.uri })
@@ -207,8 +203,10 @@
     })
 
     $effect(() => {
-        const activeTheme = currentTheme()
-        if (current) runtime?.monaco.editor.setTheme(activeTheme)
+        if (current && runtime) {
+            const api = runtime.monaco.editor
+            api.setTheme(currentTheme(api))
+        }
     })
 
     $effect(() => {

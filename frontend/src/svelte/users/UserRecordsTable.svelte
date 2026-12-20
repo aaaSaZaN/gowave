@@ -513,6 +513,7 @@
     :global(.user-records-table) {
         min-width: 100%;
         border-collapse: separate;
+        background: var(--gw-card-base, transparent);
         border-spacing: 0;
         table-layout: fixed;
         font-size: var(--mantine-font-size-sm);
@@ -528,7 +529,7 @@
         position: sticky;
         top: 0;
         z-index: 1;
-        background: var(--mantine-color-body);
+        background: var(--gw-card-base, var(--mantine-color-body));
     }
     td {
         height: var(--row-height);
@@ -546,7 +547,7 @@
     td:first-child {
         position: sticky;
         inset-inline-start: 0;
-        background: var(--mantine-color-body);
+        background: var(--gw-card-base, var(--mantine-color-body));
         box-shadow: 1px 0 var(--mantine-color-default-border);
     }
     th:first-child {
@@ -590,7 +591,7 @@
         background: var(--mantine-color-default-hover);
     }
     td:global([data-reorder-moving]) {
-        background: var(--mantine-color-body);
+        background: var(--gw-card-base, var(--mantine-color-body));
     }
     .spacer td:first-child {
         position: static;
@@ -667,7 +668,7 @@
         display: grid;
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }

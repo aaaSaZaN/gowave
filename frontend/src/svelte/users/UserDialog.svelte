@@ -634,7 +634,7 @@
     .identity-card {
         min-width: 0;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -649,7 +649,7 @@
     .identity-section + .identity-section {
         margin-block-start: var(--mantine-spacing-md);
         padding-block-start: var(--mantine-spacing-md);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
     }
     .user-title {
         display: grid;
@@ -745,39 +745,39 @@
         font-weight: 600;
     }
     .identity-metrics .expiry {
-        border-color: rgb(45 212 191 / 20%);
-        background: rgb(45 212 191 / 8%);
+        border-color: rgba(var(--gw-teal-rgb, 45, 212, 191), 0.2);
+        background: rgba(var(--gw-teal-rgb, 45, 212, 191), 0.08);
         color: var(--mantine-color-teal-5);
     }
     .identity-metrics .expired {
         color: var(--mantine-color-red-5);
-        border-color: rgb(239 68 68 / 20%);
-        background: rgb(239 68 68 / 8%);
+        border-color: rgba(var(--gw-red-rgb, 239, 68, 68), 0.2);
+        background: rgba(var(--gw-red-rgb, 239, 68, 68), 0.08);
     }
     .identity-metrics .ending {
         color: var(--mantine-color-yellow-4);
-        border-color: rgb(251 191 36 / 20%);
-        background: rgb(251 191 36 / 10%);
+        border-color: rgba(var(--gw-yellow-rgb, 251, 191, 36), 0.2);
+        background: rgba(var(--gw-yellow-rgb, 251, 191, 36), 0.1);
     }
     .identity-metrics .lifetime {
-        border-color: rgb(99 102 241 / 20%);
-        background: rgb(99 102 241 / 8%);
+        border-color: rgba(var(--gw-indigo-rgb, 99, 102, 241), 0.2);
+        background: rgba(var(--gw-indigo-rgb, 99, 102, 241), 0.08);
         color: var(--mantine-color-indigo-5);
     }
     .identity-metrics .last-online {
-        border-color: rgb(139 92 246 / 20%);
-        background: rgb(139 92 246 / 8%);
+        border-color: rgba(var(--gw-violet-rgb, 139, 92, 246), 0.2);
+        background: rgba(var(--gw-violet-rgb, 139, 92, 246), 0.08);
         color: var(--mantine-color-violet-4);
         font-size: var(--mantine-font-size-xs);
     }
     .identity-metrics .last-node {
-        border-color: rgb(6 182 212 / 20%);
-        background: rgb(6 182 212 / 8%);
+        border-color: rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.2);
+        background: rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.08);
         color: var(--mantine-color-cyan-5);
         cursor: pointer;
     }
     .identity-metrics .last-node:hover {
-        border-color: rgb(6 182 212 / 40%);
+        border-color: rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.4);
     }
     .node-flag {
         font-size: 18px;
@@ -824,7 +824,7 @@
         gap: var(--mantine-spacing-md);
         width: 100%;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
         text-align: start;

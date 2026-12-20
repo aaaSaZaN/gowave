@@ -112,10 +112,10 @@
         width: 44px;
         height: 44px;
         place-items: center;
-        border: 2px solid rgb(251 146 60 / 30%);
+        border: 2px solid rgba(var(--gw-orange-rgb, 251, 146, 60), 0.3);
         border-radius: var(--mantine-radius-md);
         color: var(--mantine-color-orange-light-color);
-        background: rgb(251 146 60 / 10%);
+        background: rgba(var(--gw-orange-rgb, 251, 146, 60), 0.1);
     }
 
     h2 {

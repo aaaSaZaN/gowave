@@ -92,8 +92,8 @@
 
     .tag-tab.active {
         color: var(--mantine-color-cyan-4);
-        border-color: rgb(21 170 191 / 30%);
-        background: linear-gradient(135deg, rgb(21 170 191 / 15%), rgb(16 152 173 / 10%));
+        border-color: var(--gw-cyan-border);
+        background: var(--gw-cyan-gradient);
     }
 
     .tag-tab:hover {
@@ -114,7 +114,7 @@
     }
 
     .active .count {
-        background: rgb(21 170 191 / 15%);
-        box-shadow: inset 0 0 0 1px rgb(21 170 191 / 30%);
+        background: color-mix(in srgb, var(--mantine-color-cyan-6) 15%, transparent);
+        box-shadow: inset 0 0 0 1px var(--gw-cyan-border);
     }
 </style>

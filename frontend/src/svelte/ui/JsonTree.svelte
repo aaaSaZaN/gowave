@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { locale } from '../i18n.svelte'
     import Icon from './Icon.svelte'
 
     let {
@@ -30,9 +31,9 @@
                             >{opening}<span class="closed-bracket">…{closing}</span></span
                         >
                     </span>
-                    <span class="json-count"
-                        >{entries.length} {entries.length === 1 ? 'item' : 'items'}</span
-                    >
+                    <span class="json-count" dir={locale.direction}>
+                        {locale.t('json-tree.items', { count: entries.length })}
+                    </span>
                 </summary>
                 <div class="json-entries">
                     {#each entries as [name, entry] (name)}

@@ -2,11 +2,32 @@
     --gw-background: var(--mantine-color-body);
     --gw-surface: var(--gw-card-bg);
     --gw-border: var(--mantine-color-default-border);
+    --gw-panel-border: rgba(var(--gw-fg-rgb), 0.08);
+    --gw-divider: rgba(var(--gw-fg-rgb), 0.06);
+    --gw-header-bg: var(--mantine-color-dark-7);
     --gw-text: var(--mantine-color-text);
     --gw-accent: var(--mantine-color-cyan-4);
     --gw-error: var(--mantine-color-error);
     --gw-input-height: 36px;
-    --gw-input-background: light-dark(white, var(--mantine-color-dark-6));
+    --gw-input-background: var(--mantine-color-default);
+    --gw-cyan-border: rgba(var(--gw-cyan-rgb, 21, 170, 191), 0.3);
+    --gw-cyan-gradient: linear-gradient(
+        135deg,
+        rgba(var(--gw-cyan-rgb, 21, 170, 191), 0.15),
+        rgba(var(--gw-cyan-rgb, 16, 152, 173), 0.1)
+    );
+    --gw-teal-border: rgba(var(--gw-teal-rgb, 18, 184, 134), 0.3);
+    --gw-teal-gradient: linear-gradient(
+        135deg,
+        rgba(var(--gw-teal-rgb, 18, 184, 134), 0.15),
+        rgba(var(--gw-teal-rgb, 12, 166, 120), 0.1)
+    );
+    --gw-gray-border: rgba(var(--gw-gray-rgb, 134, 142, 150), 0.3);
+    --gw-gray-gradient: linear-gradient(
+        135deg,
+        rgba(var(--gw-gray-rgb, 134, 142, 150), 0.15),
+        rgba(var(--gw-gray-rgb, 73, 80, 87), 0.1)
+    );
 }
 
 @media (max-width: 48em) {
@@ -30,7 +51,20 @@ body {
 }
 
 a {
-    color: var(--gw-accent);
+    color: var(--gw-link, var(--gw-accent));
+}
+
+:where([data-mantine-color-scheme="light"]) .gw-popover {
+    background-color: var(--mantine-color-default);
+}
+
+:where(h1, h2, h3, h4, h5, h6) {
+    color: var(--gw-heading, inherit);
+}
+
+[data-mantine-color-scheme] .mantine-Input-wrapper[data-variant="default"] {
+    --input-bg: var(--gw-input-background);
+    --input-bd: var(--mantine-color-default-border);
 }
 
 :where(.gw-input) {
@@ -180,7 +214,7 @@ dialog {
     padding: 1.25rem;
     border: 1px solid var(--gw-border);
     border-radius: 0.5rem;
-    background: var(--gw-surface);
+    background: var(--gw-dialog-bg, var(--gw-surface));
     color: var(--gw-text);
 }
 

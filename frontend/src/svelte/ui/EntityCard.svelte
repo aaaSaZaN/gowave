@@ -104,7 +104,7 @@
         min-width: 0;
         min-height: 46px;
         padding: 6px 10px 6px 12px;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
         cursor: pointer;
@@ -129,12 +129,12 @@
         width: 32px;
         height: 32px;
         border-radius: var(--mantine-radius-md);
-        border: 1px solid rgb(134 142 150 / 30%);
-        background: linear-gradient(135deg, rgb(134 142 150 / 15%), rgb(73 80 87 / 10%));
+        border: 1px solid var(--gw-gray-border);
+        background: var(--gw-gray-gradient);
     }
     .highlighted .card-icon {
-        border-color: rgb(18 184 134 / 30%);
-        background: linear-gradient(135deg, rgb(18 184 134 / 15%), rgb(12 166 120 / 10%));
+        border-color: var(--gw-teal-border);
+        background: var(--gw-teal-gradient);
         color: var(--mantine-color-teal-4);
     }
     .card-content,

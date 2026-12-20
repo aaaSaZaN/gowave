@@ -196,9 +196,9 @@
         background: linear-gradient(
             135deg,
             var(--mantine-color-dark-6),
-            var(--mantine-color-dark-7)
+            var(--gw-card-base, var(--mantine-color-dark-7))
         );
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
     }
     .app-icon,

@@ -263,7 +263,7 @@
     .selection,
     .profile {
         min-width: 0;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -339,17 +339,17 @@
     .pill {
         gap: 4px;
         padding-inline: 6px;
-        border: 1px solid rgba(21, 170, 191, 0.3);
+        border: 1px solid var(--gw-cyan-border);
         border-radius: var(--mantine-radius-sm);
-        background: rgba(21, 170, 191, 0.15);
+        background: color-mix(in srgb, var(--mantine-color-cyan-6) 15%, transparent);
         color: var(--mantine-color-cyan-4);
         font-size: var(--mantine-font-size-xs);
         font-weight: 700;
         text-transform: uppercase;
     }
     .pill.teal {
-        border-color: rgba(18, 184, 134, 0.3);
-        background: rgba(18, 184, 134, 0.15);
+        border-color: var(--gw-teal-border);
+        background: color-mix(in srgb, var(--mantine-color-teal-6) 15%, transparent);
         color: var(--mantine-color-teal-4);
     }
     .pill.gray {
@@ -365,7 +365,7 @@
         list-style: none;
         padding: var(--mantine-spacing-md);
         margin: 0;
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
     }
     li {
         min-height: 52px;

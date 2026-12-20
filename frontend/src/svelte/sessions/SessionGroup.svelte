@@ -86,7 +86,7 @@
     }
     h3 a,
     .node-link {
-        color: var(--mantine-color-bright);
+        color: var(--gw-link, var(--mantine-color-bright));
         overflow-wrap: anywhere;
         text-decoration: none;
         font-weight: 600;

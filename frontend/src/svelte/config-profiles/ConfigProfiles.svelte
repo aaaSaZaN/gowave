@@ -14,6 +14,7 @@
     import { createMutation, createQuery } from '@tanstack/svelte-query'
     import { ZodError } from 'zod'
     import { submitCommand } from '../commands'
+    import { downloadJson } from '../download-json'
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
     import RouteLoading from '../RouteLoading.svelte'
@@ -31,7 +32,6 @@
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
     import TextInput from '../ui/TextInput.svelte'
-    import { downloadProfile } from './download-profile'
     import ProfilePreview from './ProfilePreview.svelte'
     import ProfileRelations from './ProfileRelations.svelte'
     import { type Profile, profileQuery, profilesQuery } from './queries'
@@ -348,7 +348,7 @@
                                     role="menuitem"
                                     tabindex="-1"
                                     onclick={() =>
-                                        downloadProfile(
+                                        downloadJson(
                                             profile.name,
                                             JSON.stringify(profile.config, null, 2)
                                         )}
@@ -613,7 +613,7 @@
         gap: var(--mantine-spacing-xs);
         min-height: 46px;
         padding: 6px 10px 6px 12px;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
         cursor: pointer;
@@ -640,15 +640,15 @@
         height: 32px;
         flex-shrink: 0;
         place-items: center;
-        border: 1px solid rgb(134 142 150 / 30%);
+        border: 1px solid var(--gw-gray-border);
         border-radius: var(--mantine-radius-md);
-        background: linear-gradient(135deg, rgb(134 142 150 / 15%), rgb(73 80 87 / 10%));
+        background: var(--gw-gray-gradient);
         color: var(--mantine-color-text);
     }
 
     .profile-row[data-active="true"] .profile-icon {
-        border-color: rgb(18 184 134 / 30%);
-        background: linear-gradient(135deg, rgb(18 184 134 / 15%), rgb(12 166 120 / 10%));
+        border-color: var(--gw-teal-border);
+        background: var(--gw-teal-gradient);
         color: var(--mantine-color-teal-4);
     }
 
@@ -721,23 +721,23 @@
         gap: 6px;
         height: 26px;
         padding-inline: 12px;
-        border: 1px solid rgb(134 142 150 / 30%);
+        border: 1px solid var(--gw-gray-border);
         border-radius: var(--mantine-radius-md);
-        background: rgb(134 142 150 / 8%);
+        background: color-mix(in srgb, var(--mantine-color-gray-6) 8%, transparent);
         color: var(--mantine-color-text);
         font-size: var(--mantine-font-size-xs);
         font-weight: 700;
     }
 
     .count-button.blue {
-        border-color: rgb(34 139 230 / 30%);
-        background: rgb(34 139 230 / 10%);
+        border-color: color-mix(in srgb, var(--mantine-color-blue-6) 30%, transparent);
+        background: color-mix(in srgb, var(--mantine-color-blue-6) 10%, transparent);
         color: var(--mantine-color-blue-4);
     }
 
     .count-button.teal {
-        border-color: rgb(18 184 134 / 30%);
-        background: rgb(18 184 134 / 10%);
+        border-color: var(--gw-teal-border);
+        background: color-mix(in srgb, var(--mantine-color-teal-6) 10%, transparent);
         color: var(--mantine-color-teal-4);
     }
 

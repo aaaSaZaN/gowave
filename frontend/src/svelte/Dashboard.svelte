@@ -246,12 +246,16 @@
         border: 0;
         border-bottom: 1px solid
             light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
-        background: var(--mantine-color-dark-7);
+        background: var(--gw-header-bg);
         transition: inset-inline-start 0.5s ease-in-out;
     }
 
     .mobile .dashboard-header {
         padding-block-start: env(safe-area-inset-top, 0px);
+    }
+
+    .mobile .dashboard-header :global(.menu-trigger .action-icon) {
+        color: var(--gw-header-ink, var(--action-ink));
     }
 
     .mobile .dashboard-header :global(button.mantine-Burger-root) {

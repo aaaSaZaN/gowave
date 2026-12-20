@@ -736,7 +736,7 @@
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
         margin: var(--mantine-spacing-md) calc(-1 * var(--mantine-spacing-md))
             calc(-1 * var(--mantine-spacing-md));
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
         background: color-mix(in srgb, var(--mantine-color-body) 91%, transparent);
     }
     @media (max-width: 64rem) {

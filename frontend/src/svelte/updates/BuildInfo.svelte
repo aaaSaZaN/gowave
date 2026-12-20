@@ -360,9 +360,9 @@
         inset-block: 3px;
         inset-inline-start: 3px;
         width: calc(50% - 3px);
-        border: 1px solid rgb(21 170 191 / 30%);
+        border: 1px solid var(--gw-cyan-border);
         border-radius: var(--mantine-radius-md);
-        background: rgb(21 170 191 / 12%);
+        background: color-mix(in srgb, var(--mantine-color-cyan-6) 12%, transparent);
         transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
         pointer-events: none;
     }
@@ -476,8 +476,8 @@
         background: var(--mantine-color-default-hover);
     }
     .update-card {
-        background: rgb(45 212 191 / 8%);
-        border: 1px solid rgb(45 212 191 / 20%);
+        background: rgba(var(--gw-teal-rgb, 45, 212, 191), 0.08);
+        border: 1px solid rgba(var(--gw-teal-rgb, 45, 212, 191), 0.2);
     }
     .update-text {
         flex: 1;
@@ -492,7 +492,7 @@
         display: grid;
         padding: 10px;
         border-radius: var(--mantine-radius-md);
-        background: rgb(45 212 191 / 15%);
+        background: rgba(var(--gw-teal-rgb, 45, 212, 191), 0.15);
     }
     .alert {
         align-items: flex-start;

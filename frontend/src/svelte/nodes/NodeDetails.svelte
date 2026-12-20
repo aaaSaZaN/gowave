@@ -772,8 +772,8 @@
         font-weight: 600;
     }
     .connection-status :global(.missing-config:disabled) {
-        background: rgba(107, 114, 128, 0.15);
-        border-color: rgba(107, 114, 128, 0.3);
+        background: rgba(var(--gw-gray-rgb, 107, 114, 128), 0.15);
+        border-color: rgba(var(--gw-gray-rgb, 107, 114, 128), 0.3);
         color: var(--mantine-color-teal-4);
         opacity: 0.7;
     }
@@ -783,12 +783,12 @@
         gap: 10px;
     }
     .detail-actions > div + div {
-        border-inline-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-inline-start: 1px solid var(--gw-divider);
         padding-inline-start: 10px;
     }
     .traffic-card {
         padding-block-start: var(--mantine-spacing-md);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
         color: var(--mantine-color-dimmed);
         font-size: var(--mantine-font-size-xs);
     }
@@ -821,7 +821,7 @@
     .details-metrics {
         display: grid;
         padding-block-start: var(--mantine-spacing-md);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
         grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr) minmax(0, 1.28fr);
         gap: var(--mantine-spacing-xs);
     }
@@ -837,17 +837,17 @@
     }
     .details-metrics :global(.mantine-Button-root:is(.online-users, .core-version)),
     .core-uptime {
-        background: rgba(20, 184, 166, 0.08);
-        border-color: rgba(20, 184, 166, 0.25);
+        background: rgba(var(--gw-teal-rgb, 20, 184, 166), 0.08);
+        border-color: rgba(var(--gw-teal-rgb, 20, 184, 166), 0.25);
     }
     .details-metrics :global(.mantine-Button-root.online-users[data-empty]) {
-        background: rgb(107 114 128 / 8%);
-        border-color: rgb(107 114 128 / 20%);
+        background: rgba(var(--gw-gray-rgb, 107, 114, 128), 0.08);
+        border-color: rgba(var(--gw-gray-rgb, 107, 114, 128), 0.2);
         color: var(--mantine-color-gray-6);
     }
     .details-metrics :global(.mantine-Button-root.node-version) {
-        background: rgba(99, 102, 241, 0.08);
-        border-color: rgba(99, 102, 241, 0.25);
+        background: color-mix(in srgb, var(--mantine-color-indigo-6) 8%, transparent);
+        border-color: color-mix(in srgb, var(--mantine-color-indigo-6) 25%, transparent);
     }
     .details-metrics :global(.mantine-Button-label) {
         flex-wrap: nowrap;
@@ -876,7 +876,7 @@
         gap: var(--mantine-spacing-xs);
         border: 1px solid;
         border-radius: var(--mantine-radius-md);
-        border-color: rgb(20 184 166 / 20%);
+        border-color: rgba(var(--gw-teal-rgb, 20, 184, 166), 0.2);
         color: var(--mantine-color-teal-5);
         font-size: var(--mantine-font-size-sm);
         font-weight: 600;
@@ -899,7 +899,7 @@
         position: relative;
         padding: 12px 44px 12px 14px;
         background: rgba(var(--gw-surface-rgb), 0.6);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-inline-start: 2px solid var(--mantine-color-red-5);
         border-radius: var(--mantine-radius-md);
     }
@@ -926,7 +926,7 @@
         min-height: 38px;
         font-weight: 600;
         padding: 7px 10px 3px;
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
         color: var(--mantine-color-dimmed);
         font-size: var(--mantine-font-size-xs);
     }

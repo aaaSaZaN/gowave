@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 // Fetches the Xray config validator (Xray-core compiled to WebAssembly) and
-// editor schemas, and precompresses the built dashboard so the 60 MB runtime is
-// sent as ~12 MB of gzip. The server only serves these files.
+// editor schemas, and precompresses the built dashboard for gzip delivery.
 //
 //   bun scripts/editor-assets.ts download [dir]   (default: public/assets)
 //   bun scripts/editor-assets.ts compress [dir]   (default: dist)
@@ -19,16 +18,16 @@ const BASE_URL =
 
 const FILES: Record<string, { sha256: string; url?: string }> = {
     'main.wasm': {
-        sha256: 'ef9f3d3bd566daeae2687d26302b21c1db8d56261839e91dc8b7744339a93e70'
+        sha256: 'dce14aaa675b6360f366e30a3e382e0890f988f3aa8a7fbb9ff19ad6745000b7'
     },
     'wasm_exec.js': {
         sha256: '0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14'
     },
     'xray.schema.json': {
-        sha256: '561299d0461425132b46c4305c5847ffe827b74a0853e14751f070ef28eb55de'
+        sha256: '1cc9b2c8da54c9c800349865ee4a23115618506d89d731fac1f6bd8ada1ed30d'
     },
     'xray.schema.cn.json': {
-        sha256: '75a6da5a2a27533de204e3cb18d1ea6f5cb57141ca99fee524bce2abb5780207'
+        sha256: '29cce26b2b85bae06063cf91558b8e2346c6172c1916aab15e034f967c6f0d2e'
     },
     'singbox.schema.json': {
         url: 'https://github.com/BlackDuty/sing-box-schema/releases/download/v1.13.13/schema.json',

@@ -149,7 +149,7 @@
         padding: 6px 12px;
         border: 0;
         border-radius: var(--mantine-radius-sm);
-        color: var(--mantine-color-text);
+        color: var(--gw-menu-ink, var(--mantine-color-text));
         background: transparent;
         font-size: var(--mantine-font-size-sm);
         font-weight: 400;

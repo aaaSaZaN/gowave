@@ -178,7 +178,7 @@
         justify-content: space-between;
         margin: 4px calc(-1 * var(--mantine-spacing-sm)) calc(-1 * var(--mantine-spacing-sm));
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
-        border-top: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-top: 1px solid var(--gw-divider);
         background: var(--mantine-color-body);
     }
     .with-actions {

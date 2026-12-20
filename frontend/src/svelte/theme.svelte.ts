@@ -1,8 +1,9 @@
 import { MediaQuery } from 'svelte/reactivity'
+import { type Palettes, paletteKey, readPalettes, type Scheme } from './palette'
 
 // Preserve the theme selected by an existing React dashboard.
 const COLOR_SCHEME_KEY = 'mantine-color-scheme-value'
-type ColorScheme = 'auto' | 'dark' | 'light'
+type ColorScheme = 'auto' | Scheme
 const systemDark = new MediaQuery('(prefers-color-scheme: dark)')
 
 function restoreTheme(): ColorScheme {
@@ -16,20 +17,48 @@ function restoreTheme(): ColorScheme {
 }
 
 let preference = $state(restoreTheme())
+let saved = $state.raw(readPalettes())
+let preview = $state.raw<{ scheme: Scheme; palettes: Palettes }>()
 const scheme = $derived(
     preference === 'auto' ? (systemDark.current ? 'dark' : 'light') : preference
 )
 
+function setScheme(value: Scheme): boolean {
+    preference = value
+    try {
+        localStorage.setItem(COLOR_SCHEME_KEY, preference)
+        return true
+    } catch {
+        return false
+    }
+}
+
 export const theme = {
     get scheme() {
-        return scheme
+        return preview?.scheme ?? scheme
+    },
+    get palettes() {
+        return preview?.palettes ?? saved
     },
     toggle() {
-        preference = scheme === 'dark' ? 'light' : 'dark'
+        setScheme(scheme === 'dark' ? 'light' : 'dark')
+    },
+    preview(scheme: Scheme, palettes: Palettes) {
+        preview = { scheme, palettes }
+    },
+    discardPreview() {
+        preview = undefined
+    },
+    savePreview(): boolean {
+        if (!preview) return true
+        const schemeStored = scheme === preview.scheme || setScheme(preview.scheme)
+        saved = preview.palettes
+        preview = undefined
         try {
-            localStorage.setItem(COLOR_SCHEME_KEY, preference)
+            localStorage.setItem(paletteKey, JSON.stringify(saved))
+            return schemeStored
         } catch {
-            // The new theme remains active for this page.
+            return false
         }
     }
 }

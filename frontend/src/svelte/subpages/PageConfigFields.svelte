@@ -435,12 +435,12 @@
         align-content: start;
         padding: var(--mantine-spacing-lg);
         background: var(--gw-raised-bg);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-lg);
         transition: border-color 0.3s ease;
     }
     .section:hover {
-        border-color: rgb(34 211 238 / 25%);
+        border-color: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.25);
     }
     .two-column.intro > .section,
     .two-column.intro + .section {
@@ -478,7 +478,7 @@
         width: 100%;
         margin: 0;
         border: 0;
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
     }
     .field {
         gap: 0;
@@ -510,7 +510,7 @@
     }
     .locale-card {
         background: var(--gw-raised-bg);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border: 1px solid var(--gw-divider);
         border-radius: var(--mantine-radius-md);
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
         display: flex;
@@ -523,12 +523,12 @@
     }
     .locale-card.enabled {
         --locale-label-color: var(--mantine-color-bright);
-        background: rgb(18 184 134 / 8%);
-        border-color: rgb(18 184 134 / 25%);
+        background: color-mix(in srgb, var(--mantine-color-teal-6) 8%, transparent);
+        border-color: color-mix(in srgb, var(--mantine-color-teal-6) 25%, transparent);
     }
     .locale-card.enabled:hover {
-        background: rgb(18 184 134 / 12%);
-        border-color: rgb(18 184 134 / 35%);
+        background: color-mix(in srgb, var(--mantine-color-teal-6) 12%, transparent);
+        border-color: color-mix(in srgb, var(--mantine-color-teal-6) 35%, transparent);
     }
     .locale-card:disabled {
         cursor: not-allowed;
@@ -594,7 +594,7 @@
     }
     .code[data-tone="teal"] {
         --badge-shade: var(--mantine-color-teal-filled);
-        --badge-text: white;
+        --badge-text: var(--mantine-color-teal-contrast, white);
     }
     .option {
         --gw-checkbox-size: 24px;
@@ -640,7 +640,7 @@
         color: var(--mantine-color-dimmed);
     }
     details {
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border: 1px solid var(--gw-divider);
         border-radius: var(--mantine-radius-md);
         background: rgba(var(--gw-fg-rgb), 0.01);
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);

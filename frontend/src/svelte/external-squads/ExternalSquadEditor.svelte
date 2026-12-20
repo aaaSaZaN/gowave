@@ -626,7 +626,7 @@
 
     .squad-card {
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -753,7 +753,7 @@
         gap: var(--mantine-spacing-xs);
         justify-content: space-between;
         padding: var(--mantine-spacing-sm);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--mantine-color-dark-7);
     }
@@ -780,7 +780,7 @@
         gap: var(--mantine-spacing-md);
     }
     .hwid-fields > :global(div) {
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--mantine-color-dark-7);
     }

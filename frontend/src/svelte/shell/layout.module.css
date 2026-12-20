@@ -10,7 +10,7 @@
         env(safe-area-inset-bottom, 0px)
     );
 
-    background: var(--mantine-color-dark-7);
+    background: var(--gw-header-bg);
 
     box-shadow:
         0 1px 1px hsl(0deg 0% 0% / 0.075),
@@ -38,7 +38,7 @@
 }
 
 .header {
-    background-color: var(--mantine-color-dark-7);
+    background-color: var(--gw-header-bg);
 
     @supports (padding: env(safe-area-inset-top)) {
         top: 0;
@@ -86,7 +86,12 @@
     left: var(--mantine-spacing-md);
     right: var(--mantine-spacing-md);
     height: 1px;
-    background: linear-gradient(90deg, transparent 0%, rgb(6, 182, 212, 0.3) 50%, transparent 100%);
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.3) 50%,
+        transparent 100%
+    );
 }
 
 .scrollArea {

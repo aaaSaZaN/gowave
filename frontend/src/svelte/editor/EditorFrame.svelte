@@ -89,7 +89,7 @@
         resize: vertical;
         border: 1px solid var(--mantine-color-default-border);
         border-radius: var(--mantine-radius-md) var(--mantine-radius-md) 0 0;
-        background: var(--mantine-color-body);
+        background: var(--gw-editor-bg, var(--mantine-color-body));
     }
     .editor-footer {
         display: flex;

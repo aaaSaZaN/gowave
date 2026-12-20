@@ -441,7 +441,7 @@
     .meta-grid {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         overflow: hidden;
         background: rgba(var(--gw-fg-rgb), 0.02);
@@ -459,7 +459,7 @@
         gap: 5px;
         min-width: 0;
         padding: 10px 14px;
-        border-right: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-right: 1px solid var(--gw-divider);
     }
 
     .meta-cell:last-child {
@@ -469,7 +469,7 @@
     @media (max-width: 48em) {
         .meta-cell {
             border-right: none;
-            border-bottom: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+            border-bottom: 1px solid var(--gw-divider);
         }
         .meta-cell:last-child {
             border-bottom: none;
@@ -515,11 +515,11 @@
         align-items: flex-start;
         padding: 12px 14px;
         border-radius: var(--mantine-radius-md);
-        border: 1px solid rgba(245, 159, 11, 0.22);
+        border: 1px solid rgba(var(--gw-yellow-rgb, 245, 159, 11), 0.22);
         background: linear-gradient(
             135deg,
-            rgba(245, 159, 11, 0.1) 0%,
-            rgba(245, 159, 11, 0.02) 100%
+            rgba(var(--gw-yellow-rgb, 245, 159, 11), 0.1) 0%,
+            rgba(var(--gw-yellow-rgb, 245, 159, 11), 0.02) 100%
         );
     }
 
@@ -599,7 +599,7 @@
         border-radius: var(--mantine-radius-md);
         overflow: hidden;
         background: rgba(var(--gw-fg-rgb), 0.02);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
     }
 
     .resource-header {
@@ -675,7 +675,7 @@
     }
 
     .kind-pill.active {
-        background: rgba(45, 212, 168, 0.05);
+        background: rgba(var(--gw-teal-rgb, 45, 212, 168), 0.05);
         border-color: var(--mantine-color-teal-9);
         color: var(--mantine-color-teal-4);
     }

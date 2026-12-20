@@ -126,14 +126,14 @@
         padding: var(--mantine-spacing-md);
         gap: var(--mantine-spacing-xs);
         background: var(--gw-raised-bg);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
     }
     li {
         position: relative;
         overflow: hidden;
         border-radius: var(--mantine-radius-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border: 1px solid var(--gw-divider);
         background: var(--gw-raised-bg);
         padding: 10px 14px;
         transition:

@@ -357,7 +357,7 @@
     }
     .split-requirement {
         padding-block-start: var(--mantine-spacing-md);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
     }
     main {
         display: grid;
@@ -383,12 +383,12 @@
         border-radius: var(--mantine-radius-md);
         color: var(--mantine-color-cyan-4);
         background: var(--mantine-color-cyan-light);
-        border: 1px solid rgb(21 170 191 / 30%);
+        border: 1px solid var(--gw-cyan-border);
     }
     .requirement > .yellow {
         color: var(--mantine-color-yellow-4);
         background: var(--mantine-color-yellow-light);
-        border-color: rgb(250 176 5 / 30%);
+        border-color: color-mix(in srgb, var(--mantine-color-yellow-6) 30%, transparent);
     }
     .requirement .highlight {
         color: var(--mantine-color-bright);
@@ -426,7 +426,7 @@
     }
     article {
         min-width: 0;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         padding: var(--mantine-spacing-md);
         background: var(--gw-raised-bg);

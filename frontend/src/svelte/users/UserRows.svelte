@@ -370,7 +370,7 @@
         min-width: 100%;
         border-spacing: 0;
         table-layout: fixed;
-        background: var(--mantine-color-body);
+        background: var(--gw-card-base, var(--mantine-color-body));
         font-size: var(--mantine-font-size-sm);
         text-align: start;
     }
@@ -504,7 +504,7 @@
         align-items: center;
         gap: var(--mantine-spacing-xs);
         padding-inline-start: 4px;
-        color: var(--mantine-color-text);
+        color: var(--gw-link, var(--mantine-color-text));
         text-decoration: none;
     }
 
@@ -578,7 +578,7 @@
     .pinned {
         position: sticky;
         z-index: 1;
-        background: var(--mantine-color-body);
+        background: var(--gw-card-base, var(--mantine-color-body));
     }
 
     thead .pinned {

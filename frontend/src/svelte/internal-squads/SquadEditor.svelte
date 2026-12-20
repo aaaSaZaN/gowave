@@ -164,7 +164,7 @@
     form {
         margin: 0 0 var(--mantine-spacing-md);
         background: var(--gw-raised-bg);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         padding: var(--mantine-spacing-md);
     }

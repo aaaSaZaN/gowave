@@ -396,25 +396,25 @@
     .alert-orange {
         background: var(--mantine-color-orange-light);
         color: var(--mantine-color-orange-light-color);
-        border-color: rgba(253, 126, 20, 0.3);
+        border-color: color-mix(in srgb, var(--mantine-color-orange-6) 30%, transparent);
     }
 
     .alert-blue {
         background: var(--mantine-color-blue-light);
         color: var(--mantine-color-blue-light-color);
-        border-color: rgba(34, 139, 230, 0.3);
+        border-color: color-mix(in srgb, var(--mantine-color-blue-6) 30%, transparent);
     }
 
     .alert-red {
         background: var(--mantine-color-red-light);
         color: var(--mantine-color-red-light-color);
-        border-color: rgba(250, 82, 82, 0.3);
+        border-color: color-mix(in srgb, var(--mantine-color-red-6) 30%, transparent);
     }
 
     .alert-teal {
         background: var(--mantine-color-teal-light);
         color: var(--mantine-color-teal-light-color);
-        border-color: rgba(18, 184, 134, 0.3);
+        border-color: var(--gw-teal-border);
     }
 
     .alert code {
@@ -477,7 +477,7 @@
         width: 18px;
         height: 18px;
         border-radius: 999px;
-        border: 2px solid rgba(34, 139, 230, 0.25);
+        border: 2px solid color-mix(in srgb, var(--mantine-color-blue-6) 25%, transparent);
         border-top-color: var(--mantine-color-blue-filled);
         animation: spin 750ms linear infinite;
     }
@@ -558,7 +558,7 @@
 
     .badge-blue-filled {
         background: var(--mantine-color-blue-filled);
-        color: var(--mantine-color-white);
+        color: var(--mantine-color-blue-contrast, var(--mantine-color-white));
     }
 
     .divider {

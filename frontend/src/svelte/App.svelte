@@ -3,6 +3,7 @@
     import { QueryClientProvider } from '@tanstack/svelte-query'
     import { Router } from 'sv-router'
     import { locale } from './i18n.svelte'
+    import { paletteProperties } from './palette'
     import { queryClient } from './query-client'
     import RouteLoading from './RouteLoading.svelte'
     import { signOut } from './router'
@@ -18,8 +19,15 @@
         document.documentElement.dir = locale.direction
     })
     $effect(() => {
-        document.documentElement.dataset['colorScheme'] = theme.scheme
-        document.documentElement.dataset['mantineColorScheme'] = theme.scheme
+        const root = document.documentElement
+        const scheme = theme.scheme
+        root.dataset['colorScheme'] = scheme
+        root.dataset['mantineColorScheme'] = scheme
+        const variables = paletteProperties(scheme, theme.palettes[scheme])
+        for (const [name, value] of Object.entries(variables)) root.style.setProperty(name, value)
+        return () => {
+            for (const name of Object.keys(variables)) root.style.removeProperty(name)
+        }
     })
 </script>
 

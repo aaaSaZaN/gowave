@@ -91,7 +91,7 @@
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-sm);
         background: linear-gradient(135deg, rgb(30 30 35 / 98%), rgb(45 25 25 / 98%));
-        border: 1px solid rgb(250 82 82 / 35%);
+        border: 1px solid color-mix(in srgb, var(--mantine-color-red-6) 35%, transparent);
         border-radius: var(--mantine-radius-md);
         box-shadow: var(--mantine-shadow-xl);
         pointer-events: auto;
@@ -102,9 +102,9 @@
         height: 34px;
         place-items: center;
         color: var(--mantine-color-red-light-color);
-        border: 1px solid rgb(250 82 82 / 30%);
+        border: 1px solid color-mix(in srgb, var(--mantine-color-red-6) 30%, transparent);
         border-radius: var(--mantine-radius-md);
-        background: rgb(250 82 82 / 10%);
+        background: color-mix(in srgb, var(--mantine-color-red-6) 10%, transparent);
     }
     .text {
         display: grid;

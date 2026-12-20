@@ -305,7 +305,7 @@
     }
     [data-selected="true"] {
         background: var(--mantine-color-dark-5);
-        color: var(--mantine-primary-color-contrast, var(--mantine-color-white));
+        color: var(--gw-heading, var(--mantine-color-white));
     }
     [data-selected="true"] small {
         color: inherit;

@@ -344,12 +344,20 @@
         gap: var(--mantine-spacing-md);
     }
     .editor-actions :global(button) {
-        border-color: rgba(34, 211, 238, 0.4);
-        background: linear-gradient(135deg, rgba(34, 211, 238, 0.2), rgba(6, 182, 212, 0.15));
+        border-color: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.4);
+        background: linear-gradient(
+            135deg,
+            rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.2),
+            rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.15)
+        );
     }
     .editor-actions :global(button:hover:not(:disabled)) {
-        border-color: rgba(34, 211, 238, 0.6);
-        background: linear-gradient(135deg, rgba(34, 211, 238, 0.3), rgba(6, 182, 212, 0.25));
+        border-color: rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.6);
+        background: linear-gradient(
+            135deg,
+            rgba(var(--gw-cyan-rgb, 34, 211, 238), 0.3),
+            rgba(var(--gw-cyan-rgb, 6, 182, 212), 0.25)
+        );
         transform: translateY(-1px);
     }
     @media (max-width: 30em) {

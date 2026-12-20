@@ -1059,7 +1059,7 @@
     .options {
         min-width: 0;
         margin: 0;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -1070,7 +1070,7 @@
         gap: var(--mantine-spacing-sm);
         margin: 0 var(--mantine-spacing-md);
         padding: var(--mantine-spacing-md) 0;
-        border-block-end: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-end: 1px solid var(--gw-divider);
     }
     .visibility-icon,
     .inbound-icon {
@@ -1081,14 +1081,14 @@
         height: 34px;
         color: var(--mantine-color-gray-4);
         border-radius: var(--mantine-radius-md);
-        border: 1px solid rgb(134 142 150 / 30%);
-        background: linear-gradient(135deg, rgb(134 142 150 / 15%), rgb(73 80 87 / 10%));
+        border: 1px solid var(--gw-gray-border);
+        background: var(--gw-gray-gradient);
     }
     .visibility-icon.enabled,
     .inbound-icon.enabled {
         color: var(--mantine-color-teal-4);
-        border-color: rgb(18 184 134 / 30%);
-        background: linear-gradient(135deg, rgb(18 184 134 / 15%), rgb(12 166 120 / 10%));
+        border-color: var(--gw-teal-border);
+        background: var(--gw-teal-gradient);
     }
     .visibility-label {
         display: grid;
@@ -1233,6 +1233,7 @@
     .chip-card {
         --gw-checkbox-size: 18px;
         --gw-checkbox-fill: var(--mantine-color-red-filled);
+        --gw-checkbox-contrast: var(--mantine-color-red-contrast, var(--mantine-color-white));
         position: relative;
         display: flex;
         align-items: center;
@@ -1278,7 +1279,7 @@
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-md);
         border-radius: var(--mantine-radius-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         background: var(--gw-raised-bg);
         font-size: var(--mantine-font-size-sm);
         cursor: pointer;
@@ -1443,7 +1444,7 @@
         font-size: var(--mantine-font-size-xs);
     }
     .help-popover-title {
-        color: var(--mantine-color-white);
+        color: var(--gw-tooltip-text, var(--mantine-color-white));
     }
     .option-control {
         display: grid;

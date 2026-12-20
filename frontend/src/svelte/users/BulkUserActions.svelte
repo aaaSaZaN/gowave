@@ -876,7 +876,7 @@
         gap: var(--mantine-spacing-md);
         width: 100%;
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -886,8 +886,8 @@
     }
 
     .bulk-action.armed {
-        border-color: rgba(250, 82, 82, 0.4);
-        background: rgba(250, 82, 82, 0.04);
+        border-color: color-mix(in srgb, var(--mantine-color-red-6) 40%, transparent);
+        background: color-mix(in srgb, var(--mantine-color-red-6) 4%, transparent);
     }
 
     .card-icon {
@@ -990,7 +990,7 @@
         display: flex;
         justify-content: flex-end;
         padding-block-start: var(--mantine-spacing-sm);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
     }
 
     .edit-footer {

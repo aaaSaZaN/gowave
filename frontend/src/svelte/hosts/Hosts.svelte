@@ -1364,20 +1364,20 @@
         width: 28px;
         height: 28px;
         flex: 0 0 auto;
-        border: 1px solid rgb(18 184 134 / 30%);
+        border: 1px solid var(--gw-teal-border);
         border-radius: var(--mantine-radius-md);
         color: var(--mantine-color-teal-4);
-        background: linear-gradient(135deg, rgb(18 184 134 / 15%), rgb(12 166 120 / 10%));
+        background: var(--gw-teal-gradient);
     }
     .host-status.disabled {
         color: var(--mantine-color-gray-4);
-        border-color: rgb(134 142 150 / 30%);
-        background: rgb(134 142 150 / 14%);
+        border-color: var(--gw-gray-border);
+        background: rgba(var(--gw-gray-rgb, 134, 142, 150), 0.14);
     }
     .host-status.hidden {
         color: var(--mantine-color-violet-4);
-        border-color: rgb(121 80 242 / 30%);
-        background: rgb(121 80 242 / 14%);
+        border-color: rgba(var(--gw-violet-rgb, 121, 80, 242), 0.3);
+        background: rgba(var(--gw-violet-rgb, 121, 80, 242), 0.14);
     }
     .host-parameters {
         gap: 6px;

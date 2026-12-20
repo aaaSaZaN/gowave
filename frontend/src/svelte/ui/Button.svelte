@@ -62,7 +62,9 @@
             if (0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5) > 0.3)
                 return 'var(--mantine-color-black)'
         }
-        return 'var(--mantine-color-white)'
+        return customColor
+            ? 'var(--mantine-color-white)'
+            : `var(--mantine-color-${color}-contrast, var(--mantine-color-white))`
     })
 </script>
 

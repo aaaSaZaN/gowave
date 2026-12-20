@@ -235,7 +235,7 @@
         padding: 5px 8px 5px 12px;
         border: 1px solid var(--mantine-color-default-border);
         border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-default);
+        background: var(--gw-input-background);
     }
     .control:focus-within {
         border-color: var(--mantine-color-cyan-7);
@@ -257,7 +257,7 @@
         gap: 2px;
         min-height: 20px;
         padding-inline: 2px 8px;
-        border: 1px solid rgba(21, 170, 191, 0.25);
+        border: 1px solid color-mix(in srgb, var(--mantine-color-cyan-6) 25%, transparent);
         border-radius: var(--mantine-radius-sm);
         background: var(--mantine-color-cyan-light);
         color: var(--mantine-color-cyan-light-color);

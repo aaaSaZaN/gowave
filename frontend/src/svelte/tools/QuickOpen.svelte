@@ -115,7 +115,7 @@
     form {
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
     }
@@ -135,9 +135,9 @@
         flex: none;
         width: 34px;
         height: 34px;
-        border: 1px solid rgb(21 170 191 / 30%);
+        border: 1px solid var(--gw-cyan-border);
         border-radius: var(--mantine-radius-md);
-        background: linear-gradient(135deg, rgb(21 170 191 / 15%), rgb(16 152 173 / 10%));
+        background: var(--gw-cyan-gradient);
         color: var(--mantine-color-cyan-4);
     }
     h2 {

@@ -102,6 +102,18 @@ async function verify({
         if (detailedFlakes.some((flake) => !flake.getAnimations().length)) {
             throw new Error('Detailed snowflakes are not spinning')
         }
+        const flakes = [...snowfall.children]
+        if (flakes.some((flake) => flake.getAnimations().length !== 1))
+            throw new Error('Each flake should follow a single animated path')
+        const origin = flakes.map((flake) => flake.getBoundingClientRect().top)
+        await until(
+            () =>
+                flakes.some(
+                    (flake, index) =>
+                        flake.getBoundingClientRect().top > required(origin[index]) + 1
+                ),
+            'Snowflakes are stationary'
+        )
 
         const occupiedThirds = new Set(
             [...snowfall.children]
@@ -202,6 +214,201 @@ async function verify({
         return () => pointer('pointerup', destinationX, destinationY)
     }
 
+    async function openPalette(mobile = false) {
+        const header = select('.dashboard-header')
+        if (mobile) {
+            getButton('More actions', header).click()
+            const item = await until(
+                () => findButton('Color palette', select('.action-menu:popover-open')),
+                'The mobile menu did not offer the palette editor'
+            )
+            item.click()
+        } else {
+            getButton('Color palette', header).click()
+        }
+        return until(
+            () => select<HTMLDialogElement>('dialog.palette-editor[open]'),
+            'The palette editor did not open'
+        )
+    }
+
+    const rootColor = (name: string) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+    async function customizePalette() {
+        const editor = await openPalette()
+        getButton('Midnight', editor).click()
+        await until(
+            () => getComputedStyle(document.body).backgroundColor === 'rgb(10, 17, 33)',
+            'Theme selection did not preview the page background'
+        )
+        const accent = get<HTMLInputElement>('[name=palette-cyan]')
+        const save = getButton('Save', editor)
+        getButton('New theme', editor).click()
+        const name = await until(
+            () => select<HTMLInputElement>('.library form input[required]'),
+            'Missing theme name'
+        )
+        setValue(name, 'Fixture night')
+        setValue(get<HTMLInputElement>('.library form input[placeholder="XXX"]'), '@artist')
+        const add = await until(() => findButton('Add', editor), 'Missing add theme action')
+        await until(() => !add.disabled, 'Valid theme name was rejected')
+        add.click()
+        await until(
+            () => select('.library .entry.active')?.textContent.includes('@artist'),
+            'Theme credit not shown'
+        )
+        const previous = rootColor('--mantine-primary-color-filled')
+        setValue(accent, '#123xyz')
+        await until(
+            () => save.disabled && accent.getAttribute('aria-invalid') === 'true',
+            'An invalid HEX value could be saved'
+        )
+        if (rootColor('--mantine-primary-color-filled') !== previous) {
+            throw new Error('An incomplete color reached the panel')
+        }
+        setValue(accent, 'FaC')
+        await until(
+            () => !save.disabled && rootColor('--mantine-primary-color-filled') === '#ffaacc',
+            'Short HEX did not update the primary accent'
+        )
+        get('dialog.palette-editor summary').click()
+        setValue(get<HTMLInputElement>('[name=palette-card]'), '#334455')
+        await until(
+            () => getComputedStyle(get('.page-header')).backgroundColor === 'rgb(51, 68, 85)',
+            'The panel did not preview the card color'
+        )
+        getButton('Reset Cards and tables', editor).click()
+        await until(
+            () => rootColor('--gw-card-bg') === '#101d34',
+            'Individual reset did not restore the preset color'
+        )
+        setValue(get<HTMLInputElement>('[name=palette-header]'), '#232054')
+        await until(
+            () => getComputedStyle(get('.dashboard-header')).backgroundColor === 'rgb(35, 32, 84)',
+            'The header color did not update independently'
+        )
+        setValue(get<HTMLInputElement>('[name=palette-jsonString]'), '#bbffcc')
+        await until(
+            () =>
+                getComputedStyle(get('.palette-editor .json-report .string')).color ===
+                'rgb(187, 255, 204)',
+            'The JSON viewer did not preview custom string colors'
+        )
+        if (localStorage.getItem('gowave-palette')) throw new Error('The preview was persisted')
+        save.click()
+        await until(() => !editor.isConnected, 'Saving did not close the palette editor')
+    }
+
+    async function checkSavedPalette() {
+        if (
+            rootColor('--mantine-primary-color-filled') !== '#ffaacc' ||
+            rootColor('--gw-json-string') !== '#bbffcc' ||
+            rootColor('--gw-header-bg') !== '#232054'
+        ) {
+            throw new Error('The custom palette did not survive reloading')
+        }
+        const previous = localStorage.getItem('gowave-palette')
+        const preview = await openPalette()
+        if (!select('.library .entry.active')?.textContent.includes('Fixture night'))
+            throw new Error('Reloading lost the selected theme')
+        getButton('Export', preview).click()
+        const author = await until(
+            () => select<HTMLInputElement>('.library form input[placeholder="XXX"]'),
+            'Missing export author'
+        )
+        if (author.value !== '@artist') throw new Error('Export lost the author')
+        getButton('Close', select('.library')).click()
+        const picker = get<HTMLInputElement>('.library input[type=file]')
+        function uploadTheme(data: string) {
+            const transfer = new DataTransfer()
+            transfer.items.add(new File([data], 'theme.json', { type: 'application/json' }))
+            picker.files = transfer.files
+            picker.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        uploadTheme('{"version":99}')
+        await until(() => select('.library [role=alert]'), 'Invalid theme was accepted')
+        uploadTheme(
+            JSON.stringify({
+                version: 1,
+                name: 'Fixture night',
+                author: '@guest',
+                scheme: 'dark',
+                preset: 'graphite',
+                colors: { cyan: '#33ccdd' }
+            })
+        )
+        await until(
+            () =>
+                select('.library .entry.active')?.textContent.includes('Fixture night (2)') &&
+                rootColor('--mantine-primary-color-filled') === '#33ccdd',
+            'Import did not create an independent copy'
+        )
+        get('.library .entry:not(.active) .pick').click()
+        await until(
+            () => rootColor('--mantine-primary-color-filled') === '#ffaacc',
+            'Selecting a saved theme lost edited colors'
+        )
+        getButton('Light', preview).click()
+        await until(
+            () => rootColor('--mantine-primary-color-filled') === '#0c8599',
+            'The light scheme inherited custom dark colors'
+        )
+        getButton('Sakura', preview).click()
+        await until(
+            () => rootColor('--mantine-primary-color-filled') === '#b93773',
+            'The light scheme did not preview a different preset'
+        )
+        getButton('Cancel', preview).click()
+        await until(
+            () => !preview.isConnected && rootColor('--mantine-primary-color-filled') === '#ffaacc',
+            'Cancelling the preview did not restore the saved scheme'
+        )
+        if (localStorage.getItem('gowave-palette') !== previous)
+            throw new Error('Cancelling the preview changed stored preferences')
+
+        const temporary = await openPalette()
+        getButton('Graphite', temporary).click()
+        setValue(get<HTMLInputElement>('[name=palette-text]'), '#171719')
+        await until(
+            () =>
+                temporary.querySelector('footer [role=status]') &&
+                getComputedStyle(temporary).color !== 'rgb(23, 23, 25)',
+            'The palette editor did not protect its controls from an unreadable color combination'
+        )
+        const setItem = Storage.prototype.setItem
+        try {
+            Storage.prototype.setItem = function (key, value) {
+                if (key === 'gowave-palette') throw new Error('Storage disabled')
+                setItem.call(this, key, value)
+            }
+            getButton('Save', temporary).click()
+            const notice = await until(
+                () => !temporary.isConnected && select('.notifications:popover-open [role=alert]'),
+                'The storage warning disappeared with the palette editor'
+            )
+            if (
+                rootColor('--mantine-color-body') !== '#171719' ||
+                localStorage.getItem('gowave-palette') !== previous
+            )
+                throw new Error('A failed palette write did not preserve the current session')
+            getButton('Close', notice).click()
+            await until(() => !notice.isConnected, 'The storage warning could not be dismissed')
+        } finally {
+            Storage.prototype.setItem = setItem
+        }
+        const reset = await openPalette()
+        getButton('Reset', reset).click()
+        getButton('Save', reset).click()
+        await until(
+            () =>
+                !reset.isConnected &&
+                rootColor('--mantine-primary-color-filled') === '#0c8599' &&
+                getComputedStyle(document.body).backgroundColor === 'rgb(22, 27, 34)',
+            'Reset left custom palette styles behind'
+        )
+    }
+
     try {
         await until(
             () => select('main h1')?.textContent === 'Quick open',
@@ -217,11 +424,13 @@ async function verify({
             }
             getButton('Don’t show again', banner).click()
             await until(() => !telegramBanner(), 'The Telegram banner did not close')
+            await customizePalette()
             sessionStorage.setItem(telegramChecked, '1')
             location.reload()
             return
         }
         if (telegramBanner()) throw new Error('The Telegram banner reappeared after reloading')
+        await checkSavedPalette()
         const description = select('.page-description')
         const writeText = navigator.clipboard.writeText
         let copiedText: string | undefined
@@ -523,7 +732,11 @@ async function verify({
                 ?.textContent ?? ''
         if (!toastText.includes('Username can only contain'))
             throw new Error(`Unexpected create-user toast text: ${toastText}`)
-        const toastBox = createErrorToast.getBoundingClientRect()
+        // The toast slides in from outside the viewport. Wait until it can be hit-tested.
+        const toastBox = await until(() => {
+            const box = createErrorToast.getBoundingClientRect()
+            return box.width > 0 && box.right <= innerWidth && box
+        }, 'Create-user notification did not enter the viewport')
         const hitTarget = document.elementFromPoint(
             toastBox.left + toastBox.width / 2,
             toastBox.top + toastBox.height / 2
@@ -1174,6 +1387,36 @@ async function verify({
                 originalConfigLine,
             'The config editor did not accept the edit before saving'
         )
+        const editorNode = get('.editor-paper .monaco-editor')
+        const editedLine = get('.editor-paper .monaco-editor .view-line').textContent
+        const matchesEditorColor = (color: string) =>
+            ['.monaco-editor-background', '.margin'].every((selector) => {
+                const element = editorNode.querySelector(selector)
+                return element && getComputedStyle(element).backgroundColor === color
+            })
+        const editorPalette = await openPalette()
+        getButton('Dark', editorPalette).click()
+        await until(() => matchesEditorColor('rgb(22, 27, 34)'), 'Dark mode did not reach Monaco')
+        getButton('Sakura', editorPalette).click()
+        await until(
+            () => matchesEditorColor('rgb(34, 24, 32)'),
+            'Sakura did not reach Monaco and its gutter'
+        )
+        setValue(get<HTMLInputElement>('[name=palette-editorBackground]'), '#242333')
+        await until(
+            () => matchesEditorColor('rgb(36, 35, 51)'),
+            'The editor background override was ignored'
+        )
+        getButton('Cancel', editorPalette).click()
+        await until(
+            () => !editorPalette.isConnected && matchesEditorColor('rgb(255, 255, 255)'),
+            'Cancel did not restore Monaco'
+        )
+        if (
+            !editorNode.isConnected ||
+            get('.editor-paper .monaco-editor .view-line').textContent !== editedLine
+        )
+            throw new Error('Changing theme replaced the editor or lost unsaved input')
         await saveProfile()
         await until(
             () => statusButton('Checking 2'),
@@ -1867,7 +2110,9 @@ async function verify({
                 await until(() => {
                     const alert = versions.querySelector<HTMLElement>('[role=alert]')
                     if (alert) throw new Error(`Update for ${name} failed: ${alert.textContent}`)
-                    return versions.textContent.includes('Update accepted.')
+                    return versions
+                        .querySelector('.node-versions-body [role=status]')
+                        ?.textContent.includes('Update accepted.')
                 }, `Update for ${name} did not report success`)
             }
             getButton('Close', versions).click()
@@ -3676,6 +3921,22 @@ async function verify({
         const mobileUser = await until(
             () => select<HTMLAnchorElement>('.mobile-user-list a'),
             'Users did not open in the compact list'
+        )
+        const mobilePalette = await openPalette(true)
+        const originalFill = rootColor('--mantine-primary-color-filled')
+        setValue(get<HTMLInputElement>('.palette-editor .accent input[type=color]'), '#fce214')
+        await until(
+            () => rootColor('--mantine-primary-color-filled') === '#fce214',
+            'The mobile color picker did not preview the chosen color'
+        )
+        if (mobilePalette.scrollWidth > mobilePalette.clientWidth)
+            throw new Error('The palette editor overflowed the mobile viewport')
+        mobilePalette.requestClose()
+        await until(
+            () =>
+                !mobilePalette.isConnected &&
+                rootColor('--mantine-primary-color-filled') === originalFill,
+            'Dismissing the mobile palette kept unsaved colors'
         )
         const shellMenu = getButton('More actions', select('.dashboard-header'))
         assertFits(shellMenu, 'Dashboard menu')

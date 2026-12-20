@@ -29,7 +29,7 @@
     }
 
     .data-table :global(th:not(:last-child)) {
-        border-inline-end: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border-inline-end: 1px solid var(--gw-panel-border);
     }
 
     .data-table :global(tbody tr:hover) {

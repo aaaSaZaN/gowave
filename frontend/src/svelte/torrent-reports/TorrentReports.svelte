@@ -272,7 +272,7 @@
     }
     .leaders > section {
         padding: var(--mantine-spacing-md);
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         background: var(--gw-raised-bg);
         border-radius: var(--mantine-radius-md);
     }
@@ -282,7 +282,7 @@
         gap: var(--mantine-spacing-sm);
         padding-bottom: var(--mantine-spacing-md);
         margin-bottom: var(--mantine-spacing-md);
-        border-bottom: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-bottom: 1px solid var(--gw-divider);
     }
     .leader-icon {
         display: grid;

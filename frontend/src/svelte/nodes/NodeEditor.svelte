@@ -739,7 +739,7 @@
     }
     .tracking {
         overflow: hidden;
-        border: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: rgba(var(--gw-fg-rgb), 0.02);
         font-size: var(--mantine-font-size-sm);
@@ -776,7 +776,7 @@
         display: grid;
         gap: var(--mantine-spacing-sm);
         padding: 12px 11px;
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.08);
+        border-block-start: 1px solid var(--gw-panel-border);
     }
     .tracking-limit,
     .tracking-settings {
@@ -872,7 +872,7 @@
         z-index: 1;
         margin: 0 calc(-1 * var(--mantine-spacing-sm)) calc(-1 * var(--mantine-spacing-sm));
         padding: var(--mantine-spacing-sm);
-        border-block-start: 1px solid rgba(var(--gw-fg-rgb), 0.06);
+        border-block-start: 1px solid var(--gw-divider);
         background: rgba(var(--gw-surface-rgb), 0.95);
     }
     @media (max-width: 64rem) {
