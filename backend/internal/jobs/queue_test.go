@@ -240,12 +240,13 @@ func TestLongRunningJobHeartbeatRenewsLeaseAndCancelsOnLoss(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := New(db)
-		q.leaseDuration = 160 * time.Millisecond
-		q.heartbeatInterval = 40 * time.Millisecond
-		var initialLease time.Time
-		q.RegisterLongRunning("long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
-			initialLease = *job.LeaseUntil
-			timer := time.NewTimer(260 * time.Millisecond)
+		// Exercise a real expiry window without requiring a database round trip
+		// to complete in 120 ms on a shared runner.
+		q.leaseDuration = time.Second
+		q.heartbeatInterval = 100 * time.Millisecond
+		q.RegisterLongRunning("long", 5*time.Second, true, func(ctx context.Context, job *database.Job) error {
+			initialLease := *job.LeaseUntil
+			timer := time.NewTimer(time.Until(initialLease) + q.heartbeatInterval)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
@@ -255,7 +256,7 @@ func TestLongRunningJobHeartbeatRenewsLeaseAndCancelsOnLoss(t *testing.T) {
 				if err := db.First(&current, "id = ?", job.ID).Error; err != nil {
 					return err
 				}
-				if current.LeaseUntil == nil || !current.LeaseUntil.After(initialLease) {
+				if current.LeaseUntil == nil || !current.LeaseUntil.After(time.Now()) {
 					t.Errorf("lease was not extended: initial=%s current=%v", initialLease, current.LeaseUntil)
 				}
 				return nil
@@ -280,7 +281,7 @@ func TestLongRunningJobHeartbeatRenewsLeaseAndCancelsOnLoss(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := New(db)
-		q.leaseDuration = 200 * time.Millisecond
+		// Expiry must not mask a missed ownership change.
 		q.heartbeatInterval = 30 * time.Millisecond
 		hijackedLease := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Microsecond)
 		q.RegisterLongRunning("long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
@@ -374,7 +375,6 @@ func TestLongRunningJobHeartbeatPanicFinalizesWithRenewedLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := New(db)
-	q.leaseDuration = 200 * time.Millisecond
 	q.heartbeatInterval = 30 * time.Millisecond
 	q.RegisterLongRunning("panic-long", 2*time.Second, true, func(ctx context.Context, job *database.Job) error {
 		initial := *job.LeaseUntil
@@ -397,8 +397,120 @@ func TestLongRunningJobHeartbeatPanicFinalizesWithRenewedLease(t *testing.T) {
 	if err := db.First(&job).Error; err != nil {
 		t.Fatal(err)
 	}
-	if job.State != "pending" || job.LeaseUntil != nil {
+	if job.State != "pending" || job.LeaseUntil != nil || job.LastError != "worker panic: boom after renewal" {
 		t.Fatalf("panicking job left stuck: state=%s lease=%v last_error=%q", job.State, job.LeaseUntil, job.LastError)
+	}
+}
+
+func TestHeartbeatUncertainCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		rollback, panics, renewAgain bool
+	}{
+		{name: "committed"},
+		{name: "committed before panic", panics: true},
+		{name: "rolled back", rollback: true},
+		{name: "next renewal after lost reply", renewAgain: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := testdb.Open(t)
+			if err := Enqueue(db, "long", "e1", "t1", NextRevision(), nil); err != nil {
+				t.Fatal(err)
+			}
+			// The driver can report cancellation both before COMMIT and after
+			// PostgreSQL has committed but the reply has not reached the worker.
+			renewed := make(chan struct{})
+			renewals := 0
+			fail := func(tx *gorm.DB) {
+				values, ok := tx.Statement.Dest.(map[string]any)
+				if !ok || values["lease_until"] == nil || values["state"] != nil {
+					return
+				}
+				renewals++
+				if renewals == 1 {
+					tx.AddError(context.Canceled)
+				}
+				if (renewals == 1 && !tc.renewAgain) || (renewals == 2 && tc.renewAgain) {
+					close(renewed)
+				}
+			}
+			const commit = "gorm:commit_or_rollback_transaction"
+			callback := db.Callback().Update().After(commit)
+			if tc.rollback {
+				callback = db.Callback().Update().After("gorm:update").Before(commit)
+			}
+			if err := callback.Register("test:interrupt_renewal", fail); err != nil {
+				t.Fatal(err)
+			}
+			q := New(db)
+			q.heartbeatInterval = 10 * time.Millisecond
+			q.RegisterLongRunning("long", 5*time.Second, true, func(ctx context.Context, job *database.Job) error {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-renewed:
+					if tc.panics {
+						panic("after renewal")
+					}
+					return nil
+				}
+			})
+			worked, err := q.RunOne(t.Context())
+			var job database.Job
+			if dbErr := db.First(&job).Error; dbErr != nil {
+				t.Fatal(dbErr)
+			}
+			if !worked || job.LeaseUntil != nil {
+				t.Fatalf("worked=%v err=%v state=%s lease=%v", worked, err, job.State, job.LeaseUntil)
+			}
+			if tc.panics {
+				if err == nil || job.State != "pending" || job.LastError != "worker panic: after renewal" {
+					t.Fatalf("panic: err=%v state=%s last_error=%q", err, job.State, job.LastError)
+				}
+			} else if err != nil || job.State != "completed" {
+				t.Fatalf("err=%v state=%s", err, job.State)
+			}
+		})
+	}
+}
+
+func TestWorkerCannotWriteAfterTakeover(t *testing.T) {
+	db := testdb.Open(t)
+	if err := Enqueue(db, "long", "e1", "t1", NextRevision(), nil); err != nil {
+		t.Fatal(err)
+	}
+	q := New(db)
+	var replacement *database.Job
+	q.Register("long", func(ctx context.Context, job *database.Job) error {
+		// A second worker reclaims the job just before the first one returns.
+		if err := db.Model(&database.Job{}).Where("id = ?", job.ID).
+			Update("lease_until", time.Now().UTC().Add(-time.Minute)).Error; err != nil {
+			return err
+		}
+		var err error
+		replacement, err = New(db).claim()
+		if err != nil {
+			return err
+		}
+		// Even a matching timestamp cannot authorize an earlier attempt.
+		job.LeaseUntil = replacement.LeaseUntil
+		if err := SaveResult(db, job, "stale"); !errors.Is(err, ErrLeaseLost) {
+			t.Errorf("stale result: %v, want ErrLeaseLost", err)
+		}
+		if _, ok, err := Checkpoint(db, job, "stale", time.Minute); err != nil || ok {
+			t.Errorf("stale checkpoint: ok=%v err=%v", ok, err)
+		}
+		return nil
+	})
+	if worked, err := q.RunOne(t.Context()); !worked || !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("worked=%v err=%v, want ErrLeaseLost", worked, err)
+	}
+	var job database.Job
+	if err := db.First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.State != "running" || job.Result != "" || job.Attempts != 2 || job.LeaseUntil == nil || !job.LeaseUntil.Equal(*replacement.LeaseUntil) {
+		t.Fatalf("new owner's job changed: %+v", job)
 	}
 }
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -202,6 +203,20 @@ func TestPostgresCacheNotificationsFollowReplicaPresence(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	legacy, err := pgx.Connect(ctx, dialect.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close(context.Background())
+	// A legacy listener has no schema marker. Concurrent copies of this
+	// particular test must not change each other's single-listener count.
+	if _, err := legacy.Exec(ctx, `SELECT pg_advisory_lock(hashtext('gowave-test-legacy-listener'))`); err != nil {
+		t.Fatal(err)
+	}
+	var schema string
+	if err := legacy.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
 	start := func(db *gorm.DB) (<-chan replicaCacheChange, func()) {
 		t.Helper()
 		conn, err := pgx.Connect(ctx, dialect.DSN)
@@ -291,23 +306,50 @@ func TestPostgresCacheNotificationsFollowReplicaPresence(t *testing.T) {
 	next(second, "user-ids")
 	next(first, "user-ids")
 	stopSecond()
+	// Closing the client socket can precede its removal from pg_stat_activity.
+	for {
+		present, err := database.HasPostgresReplica(ctx, writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !present {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("second listener still visible after disconnect", ctx.Err())
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 	update(writer, "back to one listener")
 	marker()
 	next(first, "marker")
 
-	legacy, err := pgx.Connect(ctx, dialect.DSN)
-	if err != nil {
+	if _, err := legacy.Exec(ctx, `LISTEN gowave_cache`); err != nil {
 		t.Fatal(err)
 	}
-	defer legacy.Close(context.Background())
-	if _, err := legacy.Exec(ctx, `LISTEN gowave_cache`); err != nil {
+	// Other packages use the same PostgreSQL database with separate schemas.
+	if err := writer.Exec(`SELECT pg_notify('gowave_cache', json_build_object('schema', current_schema() || '_other', 'scope', 'subscription')::text)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	update(writer, "legacy replica joined")
 	next(first, "user-ids")
-	notification, err := legacy.WaitForNotification(ctx)
-	if err != nil || !strings.Contains(notification.Payload, `"user-ids"`) {
-		t.Fatalf("legacy replica notification = %v, %v", notification, err)
+	for {
+		notification, err := legacy.WaitForNotification(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var change replicaCacheChange
+		if err := json.Unmarshal([]byte(notification.Payload), &change); err != nil {
+			t.Fatal(err)
+		}
+		if change.Schema != schema {
+			continue
+		}
+		if change.Scope != "user-ids" || !slices.Equal(change.IDs, []uint64{user.ID}) {
+			t.Fatalf("unexpected legacy replica notification: %+v", change)
+		}
+		break
 	}
 }
 
