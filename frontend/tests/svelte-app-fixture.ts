@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+    GetApiTokenScopesCommand,
     GetApiTokensCommand,
     GetPasskeysCommand,
     GetRemnawaveSettingsCommand
@@ -2144,6 +2145,63 @@ async function verify({
         )
         getButton('Close', passkeyDrawer).click()
         await until(() => !passkeyDrawer.isConnected, 'The passkey drawer did not close')
+        getButton('Create API token', select('main')).click()
+        const tokenForm = await until(
+            () => select<HTMLFormElement>('dialog[open] .token-form'),
+            'The API token form did not open'
+        )
+        const tokenName = get<HTMLInputElement>('input[name=tokenName]')
+        const lifetime = get<HTMLInputElement>('input[name=expiresInDays]')
+        for (const field of [tokenName, lifetime]) {
+            const style = getComputedStyle(field)
+            if (
+                !field.labels?.length ||
+                parseFloat(style.paddingInlineStart) < 8 ||
+                field.offsetHeight < 32
+            )
+                throw new Error('Token fields lost their label, padding or control height')
+        }
+        setValue(tokenName, 'Node logs')
+        const nodeGroup = await until(
+            () =>
+                [...tokenForm.querySelectorAll('button')].find(
+                    (button) =>
+                        button.querySelector('.resource-name')?.textContent.trim() === 'Nodes'
+                ),
+            'Node permissions are missing'
+        )
+        nodeGroup.click()
+        await until(() => select('input[name="nodes:logs"]'), 'Node logs scope is missing')
+        const logs = get<HTMLInputElement>('input[name="nodes:logs"]')
+        const checkUpdates = get<HTMLInputElement>('input[name="nodes:check-updates"]')
+        const applyUpdate = get<HTMLInputElement>('input[name="nodes:apply-update"]')
+        getButton('Read-only', tokenForm).click()
+        await until(
+            () => logs.checked && checkUpdates.checked && !applyUpdate.checked,
+            'Read-only must allow logs and checks without installing updates'
+        )
+        const write = required(
+            nodeGroup.parentElement?.querySelector<HTMLInputElement>('input[id$="-write"]')
+        )
+        write.click()
+        await until(() => applyUpdate.checked, 'Write permissions did not include node updates')
+        getButton('Clear scopes', tokenForm).click()
+        await until(
+            () => !logs.checked && !checkUpdates.checked && !applyUpdate.checked,
+            'Node permissions did not clear'
+        )
+        logs.click()
+        await until(
+            () => !getButton('Create', tokenForm).disabled,
+            'Selecting logs did not enable token creation'
+        )
+        getButton('Create', tokenForm).click()
+        await until(
+            () => select('.one-time-notice'),
+            'The token with only node logs was not issued'
+        )
+        getButton('Close', select('dialog[open]')).click()
+        await until(() => !select('dialog[open]'), 'The API token dialog did not close')
         layoutSwitch.click()
         const nodesToggle = await until(
             () =>
@@ -5254,7 +5312,39 @@ export function startSvelteFixture(output: string) {
                         brandingSettings: { title: null, logoUrl: null }
                     })
                 if (pathname === GetPasskeysCommand.TSQ_url) return result({ passkeys: [] })
-                if (pathname === GetApiTokensCommand.TSQ_url) return result({ tokens: [] })
+                if (pathname === GetApiTokenScopesCommand.TSQ_url) {
+                    return result(
+                        await Bun.file(
+                            new URL('../../backend/internal/contracts/scopes.json', import.meta.url)
+                        ).json()
+                    )
+                }
+                if (pathname === GetApiTokensCommand.TSQ_url) {
+                    if (request.method === 'POST') {
+                        const body = await readBody<{
+                            name: string
+                            scopes: string[]
+                            expiresInDays: number
+                        }>(request)
+                        if (
+                            body.name !== 'Node logs' ||
+                            body.expiresInDays !== 30 ||
+                            body.scopes.join() !== 'nodes:logs'
+                        )
+                            return new Response(null, { status: 400 })
+                        const createdAt = new Date().toISOString()
+                        return result({
+                            uuid: crypto.randomUUID(),
+                            name: body.name,
+                            scopes: body.scopes,
+                            createdAt,
+                            updatedAt: createdAt,
+                            expireAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+                            token: 'test-node-logs'
+                        })
+                    }
+                    return result({ tokens: [] })
+                }
                 if (pathname === '/api/external-squads/') {
                     if (request.method === 'POST') {
                         const body = await readBody<{ name: string }>(request)

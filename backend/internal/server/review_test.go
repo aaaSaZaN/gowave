@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,6 +15,57 @@ func TestMissingComputedProfileReturnsNotFound(t *testing.T) {
 	status, body := e.do("GET", "/api/config-profiles/"+uuid.NewString()+"/computed-config", nil)
 	if status != 404 {
 		t.Fatalf("missing computed config: %d %s", status, body)
+	}
+}
+
+func TestNodeMaintenanceTokenScopes(t *testing.T) {
+	admin := newProbeEnv(t)
+	// A missing node reaches the handler without contacting a node or installing anything.
+	node := "/api/nodes/" + uuid.NewString()
+	for _, tc := range []struct {
+		scope              string
+		logs, check, apply bool
+	}{
+		{"nodes:logs", true, false, false},
+		{"nodes:check-updates", false, true, false},
+		{"nodes:apply-update", false, false, true},
+		{"nodes:read", true, true, false},
+		{"nodes:write", false, false, true},
+		{"nodes:*", true, true, true},
+		{"*", true, true, true},
+		{"nodes:get", false, false, false},
+		{"nodes:update", false, false, false},
+		{"users:*", false, false, false},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			client := *admin
+			client.t = t
+			client.token = client.mustCreate("/api/tokens", map[string]any{
+				"name": "node-maintenance", "expiresInDays": 1, "scopes": []string{tc.scope},
+			}, "token")
+			for _, request := range []struct {
+				method, path string
+				allowed      bool
+			}{
+				{"GET", node + "/logs?type=node&lines=10", tc.logs},
+				{"GET", node + "/updates?repo=XTLS%2FXray-core", tc.check},
+				{"POST", node + "/updates/apply", tc.apply},
+				{"GET", "/api/system/updates/status", false},
+			} {
+				var body any
+				if request.method == "POST" {
+					body = map[string]any{}
+				}
+				status, data := client.do(request.method, request.path, body)
+				if request.allowed {
+					if status != http.StatusNotFound || !strings.Contains(string(data), "Node not found") {
+						t.Errorf("%s %s did not reach node handler: %d %s", request.method, request.path, status, data)
+					}
+				} else if status != http.StatusForbidden {
+					t.Errorf("%s %s: got %d, want 403", request.method, request.path, status)
+				}
+			}
+		})
 	}
 }
 

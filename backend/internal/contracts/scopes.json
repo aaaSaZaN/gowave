@@ -372,6 +372,27 @@
           "description": "Get node by UUID"
         },
         {
+          "key": "nodes:logs",
+          "kind": "read",
+          "method": "GET",
+          "path": "/api/nodes/:uuid/logs",
+          "description": "Get node or Xray logs"
+        },
+        {
+          "key": "nodes:check-updates",
+          "kind": "read",
+          "method": "GET",
+          "path": "/api/nodes/:uuid/updates",
+          "description": "Check for node or Xray updates"
+        },
+        {
+          "key": "nodes:apply-update",
+          "kind": "write",
+          "method": "POST",
+          "path": "/api/nodes/:uuid/updates/apply",
+          "description": "Apply a node or Xray update"
+        },
+        {
           "key": "nodes:list",
           "kind": "read",
           "method": "GET",

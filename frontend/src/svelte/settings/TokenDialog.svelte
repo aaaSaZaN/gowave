@@ -17,14 +17,18 @@
     import RouteLoading from '../RouteLoading.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
+    import Checkbox from '../ui/Checkbox.svelte'
     import CopyableField from '../ui/CopyableField.svelte'
     import { dismissDialog } from '../ui/dialog-motion'
     import Icon from '../ui/Icon.svelte'
+    import NumberInput from '../ui/NumberInput.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import TextInput from '../ui/TextInput.svelte'
     import { type ApiToken, apiScopes, apiTokens } from './queries'
 
     let { token, close }: { token: ApiToken | null; close: () => void } = $props()
+    const id = $props.id()
     const scopes = createQuery(() => apiScopes)
     let resources = $derived(scopes.data?.resources ?? [])
     let selected = $state(new Set<string>())
@@ -268,29 +272,25 @@
             <form class="token-form" onsubmit={(event) => void create(event)}>
                 <fieldset disabled={busy}>
                     <div class="form-row">
-                        <label class="field-label">
-                            <span>{t('api-tokens-card.widget.token-name')}</span>
-                            <input
-                                name="tokenName"
-                                class="mantine-Input-input text-input"
-                                required
-                                minlength="2"
-                                maxlength="30"
-                                bind:value={name}
-                            >
-                        </label>
-                        <label class="field-label">
-                            <span>{t('api-tokens-card.widget.expires-in-days')}</span>
-                            <input
-                                name="expiresInDays"
-                                class="mantine-Input-input text-input"
-                                type="number"
-                                required
-                                min="1"
-                                step="1"
-                                bind:value={expires}
-                            >
-                        </label>
+                        <TextInput
+                            label={t('api-tokens-card.widget.token-name')}
+                            leftIcon="TbKey"
+                            name="tokenName"
+                            required
+                            minlength={2}
+                            maxlength={30}
+                            bind:value={name}
+                        />
+                        <NumberInput
+                            label={t('api-tokens-card.widget.expires-in-days')}
+                            leftIcon="TbCalendar"
+                            name="expiresInDays"
+                            required
+                            min={1}
+                            max={36500}
+                            step={1}
+                            bind:value={expires}
+                        />
                     </div>
                     {#if scopes.isPending}
                         <RouteLoading compact />
@@ -336,21 +336,28 @@
                                     <div class="kind-pills">
                                         {#each [
                                             {
+                                                kind: 'read',
                                                 keys: getReadKeys(resource),
                                                 label: t('api-tokens-card.widget.read')
                                             },
                                             {
+                                                kind: 'write',
                                                 keys: getWriteKeys(resource),
                                                 label: t('api-tokens-card.widget.write')
                                             }
-                                        ] as group (group.label)}
+                                        ] as group (group.kind)}
                                             {#if group.keys.length}
+                                                {@const groupId = `${id}-${resource.resource}-${group.kind}`}
                                                 {@const allChecked = group.keys.every((key) =>
                                                     selected.has(key)
                                                 )}
-                                                <label class="kind-pill" class:active={allChecked}>
-                                                    <input
-                                                        type="checkbox"
+                                                <label
+                                                    for={groupId}
+                                                    class="kind-pill"
+                                                    class:active={allChecked}
+                                                >
+                                                    <Checkbox
+                                                        id={groupId}
                                                         checked={allChecked}
                                                         indeterminate={group.keys.some((key) =>
                                                             selected.has(key)
@@ -360,7 +367,7 @@
                                                                 group.keys,
                                                                 event.currentTarget.checked
                                                             )}
-                                                    >
+                                                    />
                                                     <span>{group.label}</span>
                                                 </label>
                                             {/if}
@@ -374,9 +381,12 @@
                                                 class="endpoint-row"
                                                 class:checked={selected.has(endpoint.key)}
                                             >
-                                                <label class="endpoint-label">
-                                                    <input
-                                                        type="checkbox"
+                                                <label
+                                                    for={`${id}-${endpoint.key}`}
+                                                    class="endpoint-label"
+                                                >
+                                                    <Checkbox
+                                                        id={`${id}-${endpoint.key}`}
                                                         name={endpoint.key}
                                                         checked={selected.has(endpoint.key)}
                                                         onchange={(event) =>
@@ -384,7 +394,7 @@
                                                                 [endpoint.key],
                                                                 event.currentTarget.checked
                                                             )}
-                                                    >
+                                                    />
                                                     <span class="method-badge"
                                                         >{endpoint.method}</span
                                                     >
@@ -562,27 +572,6 @@
         }
     }
 
-    .field-label {
-        display: grid;
-        gap: 4px;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 500;
-    }
-
-    .text-input {
-        --input-height: var(--input-height-sm);
-        --input-padding: calc(var(--input-height) / 3);
-        --input-padding-inline-start: var(--input-padding);
-        --input-padding-inline-end: var(--input-padding);
-        --input-line-height: calc(var(--input-height) - 2px);
-        --input-radius: var(--mantine-radius-default);
-        --input-fz: var(--mantine-font-size-sm);
-        --input-bd: var(--mantine-color-default-border);
-        --input-bg: var(--mantine-color-default);
-        --input-bd-focus: var(--mantine-primary-color-filled);
-        --input-color: var(--mantine-color-text);
-    }
-
     .button-row {
         display: flex;
         flex-wrap: wrap;
@@ -604,6 +593,7 @@
 
     .resource-header {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: var(--mantine-spacing-xs);
@@ -611,7 +601,7 @@
     }
 
     .resource-trigger {
-        flex: 1;
+        flex: 1 1 auto;
         min-width: 0;
         display: flex;
         align-items: center;
@@ -632,6 +622,7 @@
     }
 
     .resource-name {
+        overflow-wrap: anywhere;
         font-size: var(--mantine-font-size-sm);
         font-weight: 500;
         font-family: var(--mantine-font-family-monospace);
@@ -655,6 +646,7 @@
     }
 
     .kind-pill {
+        --gw-checkbox-size: 15px;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -668,10 +660,6 @@
         font-weight: 500;
         font-family: var(--mantine-font-family-monospace);
         cursor: pointer;
-    }
-
-    .kind-pill input {
-        --gw-checkbox-size: 13px;
     }
 
     .kind-pill.active {
@@ -707,15 +695,12 @@
     }
 
     .endpoint-label {
+        --gw-checkbox-size: 15px;
         display: flex;
         align-items: center;
         gap: var(--mantine-spacing-xs);
         width: 100%;
         cursor: pointer;
-    }
-
-    .endpoint-label input {
-        --gw-checkbox-size: 15px;
     }
 
     .method-badge {
