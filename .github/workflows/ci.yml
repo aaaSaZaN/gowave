@@ -115,3 +115,26 @@ jobs:
           for file in probe probe-mutations probe-pg probe-pg-mutations; do
             bun scripts/validate-contract.ts ${{ runner.temp }}/$file.json
           done
+
+  guarddog:
+    name: GuardDog
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      (startsWith(github.head_ref, 'dependabot/go_modules/') || startsWith(github.head_ref, 'dependabot/bun/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Scan new Go and npm package versions
+        run: |
+          pipx install guarddog==3.2.0
+          bun scripts/guarddog.ts
