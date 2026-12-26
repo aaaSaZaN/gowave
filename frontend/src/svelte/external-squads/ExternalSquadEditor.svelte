@@ -232,11 +232,14 @@
 </script>
 
 <section class="squad-card summary">
-    <span class="squad-icon" class:active><Icon name="TbWebhook" size={28} /></span>
+    <span class={['squad-icon', { active }]}><Icon name="TbWebhook" size={28} /></span>
     <div class="identity">
         <h3 title={squad.name}>{squad.name}</h3>
         <div class="counts">
-            <span class="member-count" class:active title={t('external-squad-card.widget.users')}>
+            <span
+                class={['member-count', { active }]}
+                title={t('external-squad-card.widget.users')}
+            >
                 <Icon name="PiUsers" size={12} />{squad.info.membersCount.toLocaleString('en-US')}
             </span>
             <ActionIcon
@@ -283,9 +286,13 @@
 
 {#snippet editor()}
     <form
-        class="squad-card editor"
-        class:headers={section === 'headers'}
-        class:compact-save={section !== 'templates' || editIdentity}
+        class={[
+            'squad-card editor',
+            {
+                headers: section === 'headers',
+                'compact-save': section !== 'templates' || editIdentity
+            }
+        ]}
         onsubmit={save}
     >
         <fieldset disabled={saving}>
@@ -324,14 +331,17 @@
                 {:else}
                     <div class="template-fields">
                         {#each templateFields as [type, label, logo] (type)}
-                            {@const selected = squad.templates.find(
-                                ({ templateType }) => templateType === type
-                            )?.templateUuid}
-                            {@const choices = templates.data.templates.filter(
-                                (template) =>
-                                    template.templateType === type &&
-                                    (template.name.toLowerCase() !== 'default' ||
-                                        template.uuid === selected)
+                            {const selected = $derived(
+                                squad.templates.find(({ templateType }) => templateType === type)
+                                    ?.templateUuid
+                            )}
+                            {const choices = $derived(
+                                templates.data.templates.filter(
+                                    (template) =>
+                                        template.templateType === type &&
+                                        (template.name.toLowerCase() !== 'default' ||
+                                            template.uuid === selected)
+                                )
                             )}
                             <SelectField
                                 name={type}
@@ -593,7 +603,7 @@
 
 {#snippet addOverride(keys: string[], label: (key: string) => string, add: (key: string) => void)}
     {#if keys.length}
-        {@const placeholder = t('external-squads-settings.tab.widget.add-override')}
+        {const placeholder = $derived(t('external-squads-settings.tab.widget.add-override'))}
         <SelectField
             label={placeholder}
             {placeholder}

@@ -147,8 +147,7 @@
         'aria-multiselectable': role === 'listbox' && multiple ? true : undefined
     }}
     tabindex="-1"
-    class={[className, 'table-popup gw-popover']}
-    class:with-arrow={arrow}
+    class={[className, 'table-popup gw-popover', { 'with-arrow': arrow }]}
     style:width={menuWidth ? `${menuWidth}px` : undefined}
     popover="auto"
     bind:this={popup}

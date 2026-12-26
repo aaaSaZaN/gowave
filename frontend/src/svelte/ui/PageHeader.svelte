@@ -49,10 +49,10 @@
     })
 </script>
 
-<header class="page-header" class:compact>
+<header class={['page-header', { compact }]}>
     <div class="page-title">
         <ThemeIcon {icon} size={compact ? 34 : 44} {iconSize} />
-        <div class="title-text" class:has-description={Boolean(description)}>
+        <div class={['title-text', { 'has-description': Boolean(description) }]}>
             <h1>{title}</h1>
             {#if description}
                 <button
@@ -67,7 +67,7 @@
         </div>
     </div>
     {#if children}
-        <div class="page-actions" class:wrap-actions={wrapActions}>{@render children()}</div>
+        <div class={['page-actions', { 'wrap-actions': wrapActions }]}>{@render children()}</div>
     {/if}
 </header>
 

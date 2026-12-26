@@ -104,13 +104,7 @@
     }
 </script>
 
-<div
-    class="calendar"
-    class:billing={layout === 'billing'}
-    class:range
-    class:datetime
-    bind:this={calendar}
->
+<div class={['calendar', { billing: layout === 'billing', range, datetime }]} bind:this={calendar}>
     {#if shortcuts}
         <div class="shortcuts">{@render shortcuts(select)}</div>
     {/if}
@@ -127,7 +121,7 @@
                         {title}
                     </button>
                 {:else}
-                    {@const target = period(direction)}
+                    {const target = $derived(period(direction))}
                     <button
                         class="mantine-UnstyledButton-root period-arrow"
                         type="button"
@@ -135,7 +129,7 @@
                         disabled={!periodAllowed(target.head, target.tail)}
                         onclick={() => (month = target.head)}
                     >
-                        <span class:back={direction < 0}
+                        <span class={{ back: direction < 0 }}
                             ><Icon name="TbChevronRight" size={range ? 18 : 14} /></span
                         >
                     </button>
@@ -148,19 +142,25 @@
                     <span class="weekday">{day.format('dd')}</span>
                 {/each}
                 {#each days as day (day.valueOf())}
-                    {@const iso = day.format('YYYY-MM-DD')}
-                    {@const selected = anchor === iso || (range && !pending && edge === iso)}
-                    {@const allowed = dateWithinRange(day, min, max)}
+                    {const iso = $derived(day.format('YYYY-MM-DD'))}
+                    {const selected = $derived(
+                        anchor === iso || (range && !pending && edge === iso)
+                    )}
+                    {const allowed = $derived(dateWithinRange(day, min, max))}
                     <button
                         type="button"
-                        class="mantine-UnstyledButton-root day"
-                        class:outside={!day.isSame(month, 'month')}
-                        class:weekend={day.day() === 0 || day.day() === 6}
-                        class:today={today.isSame(day, 'day')}
-                        class:selected
-                        class:in-range={range && iso >= first && iso <= last}
-                        class:range-start={range && iso === first}
-                        class:range-end={range && iso === last}
+                        class={[
+                            'mantine-UnstyledButton-root day',
+                            {
+                                outside: !day.isSame(month, 'month'),
+                                weekend: day.day() === 0 || day.day() === 6,
+                                today: today.isSame(day, 'day'),
+                                selected,
+                                'in-range': range && iso >= first && iso <= last,
+                                'range-start': range && iso === first,
+                                'range-end': range && iso === last
+                            }
+                        ]}
                         aria-label={day.format('D MMMM YYYY')}
                         aria-pressed={selected}
                         aria-current={today.isSame(day, 'day') ? 'date' : undefined}
@@ -182,12 +182,14 @@
         {:else}
             <div class="period-options">
                 {#each level === 'year' ? months : years as entry (entry.valueOf())}
-                    {@const unit = level === 'year' ? 'month' : 'year'}
+                    {const unit = $derived(level === 'year' ? 'month' : 'year')}
                     <button
                         type="button"
-                        class="mantine-UnstyledButton-root"
+                        class={[
+                            'mantine-UnstyledButton-root',
+                            { selected: entry.isSame(dayjs(value), unit) }
+                        ]}
                         disabled={!periodAllowed(entry.startOf(unit), entry.endOf(unit))}
-                        class:selected={entry.isSame(dayjs(value), unit)}
                         onclick={() => {
                             month = entry.startOf('month')
                             level = level === 'year' ? 'month' : 'year'

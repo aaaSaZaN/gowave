@@ -73,7 +73,7 @@
     }
 </script>
 
-<div class="filter-choice" class:has-count={multiple && selected.length > 0}>
+<div class={['filter-choice', { 'has-count': multiple && selected.length > 0 }]}>
     {#if multiple && selected.length}
         <span class="count">{selected.length}</span>
     {/if}
@@ -143,7 +143,7 @@
         close={() => (open = false)}
     >
         {#each shown as option (option.value)}
-            {@const chosen = selected.includes(option.value)}
+            {const chosen = $derived(selected.includes(option.value))}
             <button
                 type="button"
                 role="option"

@@ -94,7 +94,7 @@
                     ><Icon name={icon} size={24} /></span
                 >
                 <span class="method-label">{title}</span>
-                <span class="method-chevron" class:rotated={expanded[key]}
+                <span class={['method-chevron', { rotated: expanded[key] }]}
                     ><Icon name="TbChevronDown" size={16} /></span
                 >
             </button>
@@ -182,8 +182,8 @@
             </div>
             {#if settings.oauth2Settings}
                 {#each providers as provider (provider.key)}
-                    {@const config = settings.oauth2Settings[provider.key]}
-                    {@const logo = logos[provider.key]}
+                    {const config = $derived(settings.oauth2Settings[provider.key])}
+                    {const logo = $derived(logos[provider.key])}
                     <div class="method-panel">
                         {@render method(
                             provider.title,
@@ -196,7 +196,7 @@
                         )}
                         <div class="fields" hidden={!expanded[provider.key]}>
                             {#each provider.fields as field (field)}
-                                {@const name = `${provider.key}.${field}`}
+                                {const name = $derived(`${provider.key}.${field}`)}
                                 {#if field === 'withPkce'}
                                     <label class="toggle">
                                         <input

@@ -82,9 +82,7 @@
             <div class="metrics-source">
                 <div class="metrics-label">
                     <div
-                        class="info"
-                        class:info-open={infoOpen}
-                        class:info-dismissed={infoDismissed}
+                        class={['info', { 'info-open': infoOpen, 'info-dismissed': infoDismissed }]}
                     >
                         <button
                             type="button"
@@ -125,12 +123,11 @@
                 <span class="metrics-live"><i aria-hidden="true"></i>{t('node-metrics.live')}</span>
             </div>
             <div
-                class="nodes"
-                class:masonry={masonry}
+                class={['nodes', { masonry }]}
                 style:height={masonry ? `${masonry.height}px` : undefined}
             >
                 {#each nodes as node, index (node.nodeUuid)}
-                    {@const position = masonry?.cards[index]}
+                    {const position = $derived(masonry?.cards[index])}
                     <div
                         class="node-item"
                         bind:offsetHeight={heights[node.nodeUuid]}

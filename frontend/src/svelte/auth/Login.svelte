@@ -148,7 +148,11 @@
     <div class="auth-width">
         <section class="auth-stack" aria-labelledby="login-heading">
             <div class="auth-brand">
-                <img src={logo} class:custom-logo={customLogo} alt={customLogo ? 'logo' : 'Gowave'}>
+                <img
+                    src={logo}
+                    class={{ 'custom-logo': customLogo }}
+                    alt={customLogo ? 'logo' : 'Gowave'}
+                >
                 <h1 id="login-heading">
                     {#each titleParts as part}
                         <span
@@ -170,7 +174,7 @@
                     >
                 </div>
             {:else}
-                <div class="auth-box" class:registration={isRegister}>
+                <div class={['auth-box', { registration: isRegister }]}>
                     {#if isRegister || authentication?.password.enabled}
                         <form onsubmit={handleSubmit} class="auth-form">
                             <div
@@ -252,7 +256,7 @@
                         {#if authentication?.password.enabled}
                             <div class="auth-divider">OR</div>
                         {/if}
-                        <div class="auth-providers" class:wide={authentication?.password.enabled}>
+                        <div class={['auth-providers', { wide: authentication?.password.enabled }]}>
                             {#if authentication?.passkey.enabled}
                                 <Button
                                     variant="filled"

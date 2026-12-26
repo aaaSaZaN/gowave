@@ -43,7 +43,7 @@
     }}
 />
 
-<div class="editor-frame" class:fullscreen bind:this={frame}>
+<div class={['editor-frame', { fullscreen }]} bind:this={frame}>
     <div class="editor-paper" bind:this={panel}>
         {#if fullscreen}
             <div class="exit-fullscreen">

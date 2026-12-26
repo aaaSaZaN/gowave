@@ -280,7 +280,7 @@
     }
 </script>
 
-<form class:single={!ids} onsubmit={submit} oninput={mark} onchange={mark}>
+<form class={{ single: !ids }} onsubmit={submit} oninput={mark} onchange={mark}>
     <fieldset class="form" disabled={save.isPending}>
         {#if ids}
             {#if profileOnly}
@@ -488,7 +488,10 @@
                                 roundedSquare
                             />
                         </div>
-                        <div class="tracking-collapse" class:expanded={tracking} inert={!tracking}>
+                        <div
+                            class={['tracking-collapse', { expanded: tracking }]}
+                            inert={!tracking}
+                        >
                             <fieldset class="tracking-contents" disabled={!tracking}>
                                 <div class="tracking-body">
                                     <div class="tracking-limit">
@@ -548,7 +551,7 @@
                                                 {t('base-node-form.tracking-start.label')}
                                             </legend>
                                             {#each TRAFFIC_TRACKING_START as strategy (strategy)}
-                                                {@const description =
+                                                {const description = $derived(
                                                     strategy === 'period'
                                                         ? t(
                                                               'base-node-form.tracking-start.period-description',
@@ -561,7 +564,8 @@
                                                             )
                                                           : t(
                                                                 'base-node-form.tracking-start.zero-description'
-                                                            )}
+                                                            )
+                                                )}
                                                 <label>
                                                     <input
                                                         type="radio"

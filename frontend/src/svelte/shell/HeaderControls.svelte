@@ -196,8 +196,10 @@
     <div class="header-controls">
         <button
             type="button"
-            class="header-control version"
-            class:update-available={updateAvailable && version !== 'dev'}
+            class={[
+                'header-control version',
+                { 'update-available': updateAvailable && version !== 'dev' }
+            ]}
             aria-label="Build info"
             title="Build info"
             disabled={!version}
@@ -235,8 +237,7 @@
         >
         <button
             type="button"
-            class="header-control"
-            class:snowfall-active={snowfallEnabled}
+            class={['header-control', { 'snowfall-active': snowfallEnabled }]}
             aria-label={locale.t('header-controls.snowfall')}
             aria-pressed={snowfallEnabled}
             title={snowfallAction}

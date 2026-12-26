@@ -36,7 +36,7 @@
     const last = $derived(Math.min(total, (page + 1) * size))
 </script>
 
-<footer class="pagination" class:compact>
+<footer class={['pagination', { compact }]}>
     <div class="page-size">
         {#if !compact}
             <span>{t('common.field.rows-per-page')}</span>

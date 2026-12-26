@@ -96,9 +96,9 @@
 </script>
 
 {#snippet field(key: ColorKey)}
-    {@const label = t(`palette.${key}`)}
-    {@const raw = inputs[key]}
-    {@const error = raw !== undefined && !normalizeHex(raw)}
+    {const label = $derived(t(`palette.${key}`))}
+    {const raw = $derived(inputs[key])}
+    {const error = $derived(raw !== undefined && !normalizeHex(raw))}
     <div class="color-row">
         <label for={`${id}-${key}`}>{label}</label>
         <ActionIcon
@@ -110,7 +110,7 @@
             disabled={!error && !palette.colors[key]}
             onclick={() => setColor(key)}
         />
-        <div class="hex" class:error dir="ltr">
+        <div class={['hex', { error }]} dir="ltr">
             <input
                 type="color"
                 value={colors[key]}
@@ -165,10 +165,10 @@
             <h3>{t('palette.presets')}</h3>
             <div class="presets">
                 {#each presets as preset (preset)}
-                    {@const active = !palette.selected && preset === palette.preset}
-                    {@const sample = active
-                        ? colors
-                        : paletteColors(scheme, { preset, colors: {} })}
+                    {const active = $derived(!palette.selected && preset === palette.preset)}
+                    {const sample = $derived(
+                        active ? colors : paletteColors(scheme, { preset, colors: {} })
+                    )}
                     <button
                         type="button"
                         aria-pressed={active}
@@ -205,7 +205,7 @@
             {@render field('cyan')}
             <div class="swatches">
                 {#each accents as tone (tone)}
-                    {@const color = tones[tone]}
+                    {const color = $derived(tones[tone])}
                     <button
                         type="button"
                         aria-label={`${t('palette.cyan')} ${color.toUpperCase()}`}

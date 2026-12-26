@@ -88,7 +88,9 @@
 {/snippet}
 
 {#snippet sidebarLink(item: MenuLink, nested = false)}
-    {@const selected = !item.newTab && (nested ? current(item) : route.pathname === item.href)}
+    {const selected = $derived(
+        !item.newTab && (nested ? current(item) : route.pathname === item.href)
+    )}
     <a
         class={[
             'sidebar-link',
@@ -118,8 +120,9 @@
                 <div class="sidebar-links">
                     {#each group.section as item (item.id)}
                         {#if item.dropdownItems}
-                            {@const expanded =
-                                expandedGroup[item.id] ?? item.dropdownItems.some(current)}
+                            {const expanded = $derived(
+                                expandedGroup[item.id] ?? item.dropdownItems.some(current)
+                            )}
                             <button
                                 type="button"
                                 class={[
@@ -139,8 +142,7 @@
                             </button>
                             <div
                                 id={id + item.id}
-                                class="sidebar-submenu"
-                                class:expanded
+                                class={['sidebar-submenu', { expanded }]}
                                 inert={!expanded}
                             >
                                 <div>
@@ -160,10 +162,10 @@
 {:else}
     <nav class={['desktop-navigation', desktopStyles['navBar']]} aria-label="Dashboard">
         {#each groups as group (group.id)}
-            {@const first = group.section[0]}
-            {@const grouped = group.section.length > 1 || Boolean(first?.dropdownItems)}
-            {@const selected = group.section.some(
-                (item) => current(item) || item.dropdownItems?.some(current)
+            {const first = $derived(group.section[0])}
+            {const grouped = $derived(group.section.length > 1 || Boolean(first?.dropdownItems))}
+            {const selected = $derived(
+                group.section.some((item) => current(item) || item.dropdownItems?.some(current))
             )}
             {#if first}
                 <!-- svelte-ignore a11y_no_static_element_interactions (The link opens the menu with ArrowDown.) -->
@@ -209,8 +211,7 @@
                     </a>
                     {#if grouped}
                         <div
-                            class="section-menu"
-                            class:visible={open === group.id}
+                            class={['section-menu', { visible: open === group.id }]}
                             inert={open !== group.id}
                             role="menu"
                             aria-label={group.header}

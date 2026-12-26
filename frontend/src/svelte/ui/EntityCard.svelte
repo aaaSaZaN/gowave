@@ -46,7 +46,7 @@
     const colorHash = new ColorHash({ lightness: [0.65, 0.65, 0.65] })
 </script>
 
-<li class="entity-card" class:active class:highlighted={highlight} data-reorder-key={reorder?.key}>
+<li class={['entity-card', { active, highlighted: highlight }]} data-reorder-key={reorder?.key}>
     <span class="card-rail"></span>
     <span class="card-icon"><Icon name={icon} size={22} /></span>
     <div class="card-content">
@@ -71,8 +71,7 @@
         <div class="card-badges">
             {#each badges as badge (badge.label)}
                 <span
-                    class="card-badge"
-                    class:gray={badge.tone === 'gray'}
+                    class={['card-badge', { gray: badge.tone === 'gray' }]}
                     style:--badge-color={`var(--mantine-color-${badge.tone}-4)`}
                     style:--badge-base={`var(--mantine-color-${badge.tone}-6)`}
                     title={badge.label}
@@ -88,7 +87,7 @@
             type="button"
             class="mantine-UnstyledButton-root grip"
             aria-label={`Reorder ${name}`}
-            use:reorderHandle={{ axis: 'grid', drop: reorder.drop }}
+            {@attach reorderHandle(() => ({ axis: 'grid', drop: reorder.drop }))}
         >
             <Icon name="RiDraggable" size={16} />
         </button>

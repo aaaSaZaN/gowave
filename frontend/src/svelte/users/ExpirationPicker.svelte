@@ -52,7 +52,7 @@
 >
     <Calendar layout="datetime" bind:value={selected} min={minimum}>
         {#snippet shortcuts()}
-            {@const base = initial.isValid() && !initial.isBefore(now) ? initial : now}
+            {const base = $derived(initial.isValid() && !initial.isBefore(now) ? initial : now)}
             <button
                 class="mantine-UnstyledButton-root"
                 type="button"

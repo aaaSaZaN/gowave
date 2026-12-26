@@ -28,9 +28,11 @@
 
 <section class={['form-card', className]} style:--form-card-gap={`var(--mantine-spacing-${gap})`}>
     <header
-        class:has-content={!!children}
-        class:large={headingSize === 'lg'}
-        class:extra-large={headingSize === 'xl'}
+        class={{
+            'has-content': !!children,
+            large: headingSize === 'lg',
+            'extra-large': headingSize === 'xl'
+        }}
     >
         <ThemeIcon
             {icon}

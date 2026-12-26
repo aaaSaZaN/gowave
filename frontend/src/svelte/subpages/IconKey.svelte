@@ -39,10 +39,9 @@
             <b> *</b>
         {/if}</span
     >
-    <div class="trigger" class:optional={optional && !!value}>
+    <div class={['trigger', { optional: optional && !!value }]}>
         <button
-            class="choose mantine-UnstyledButton-root"
-            class:has-value={!!value}
+            class={['choose mantine-UnstyledButton-root', { 'has-value': !!value }]}
             type="button"
             bind:this={anchor}
             aria-labelledby={`${id}-label ${id}-value`}

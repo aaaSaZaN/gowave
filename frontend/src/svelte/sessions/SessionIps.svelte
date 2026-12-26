@@ -56,10 +56,10 @@
 
 <ul class="ips">
     {#each visible.slice(0, limit) as session, index (`${session.ip}-${index}`)}
-        {@const lastSeen = new Date(session.lastSeen)}
-        {@const activity = now === undefined ? undefined : sessionActivity(lastSeen, now)}
-        {@const meta = activityMeta(activity)}
-        <li class:matching={search && session.ip.includes(search)}>
+        {const lastSeen = $derived(new Date(session.lastSeen))}
+        {const activity = $derived(now === undefined ? undefined : sessionActivity(lastSeen, now))}
+        {const meta = $derived(activityMeta(activity))}
+        <li class={{ matching: search && session.ip.includes(search) }}>
             <ActionIcon
                 icon="TbExternalLink"
                 label={`IP Info: ${session.ip}`}

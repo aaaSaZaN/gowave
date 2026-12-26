@@ -194,15 +194,15 @@
         <p role="alert">{record.error.message}</p>
         <Button onclick={() => void record.refetch()}>{t('common.action.try-again')}</Button>
     {:else if record.data}
-        {@const node = record.data}
-        {@const isActive = isActiveNode(node)}
-        {@const missing =
-            !node.configProfile.activeConfigProfileUuid ||
-            !node.configProfile.activeInbounds.length}
-        {@const limit = node.isTrafficTrackingActive ? node.trafficLimitBytes : null}
-        {@const percent = limit
-            ? Math.min(100, Math.floor((100 * (node.trafficUsedBytes ?? 0)) / limit))
-            : 100}
+        {const node = $derived(record.data)}
+        {const isActive = $derived(isActiveNode(node))}
+        {const missing = $derived(
+            !node.configProfile.activeConfigProfileUuid || !node.configProfile.activeInbounds.length
+        )}
+        {const limit = $derived(node.isTrafficTrackingActive ? node.trafficLimitBytes : null)}
+        {const percent = $derived(
+            limit ? Math.min(100, Math.floor((100 * (node.trafficUsedBytes ?? 0)) / limit)) : 100
+        )}
         {#key id}
             <NodeEditor {node} onsaved={() => undefined}>
                 {#snippet details()}
@@ -420,12 +420,16 @@
                                     >
                                 {/if}
                                 {#if node.versions}
-                                    {@const isGoNode = isGoNodeVersion(node.versions)}
-                                    {@const localCore = node.versions.coreSource === 'local'}
-                                    {@const coreLabel = t(
-                                        localCore
-                                            ? 'node-details-card.widget.local-core'
-                                            : 'node-details-card.widget.xray-core-version'
+                                    {const isGoNode = $derived(isGoNodeVersion(node.versions))}
+                                    {const localCore = $derived(
+                                        node.versions.coreSource === 'local'
+                                    )}
+                                    {const coreLabel = $derived(
+                                        t(
+                                            localCore
+                                                ? 'node-details-card.widget.local-core'
+                                                : 'node-details-card.widget.xray-core-version'
+                                        )
                                     )}
                                     <Tooltip block text={`${coreLabel}: ${node.versions.xray}`}>
                                         <Button
@@ -443,7 +447,7 @@
                                                 })}
                                         >
                                             <Icon name="XrayLogo" size={16} />
-                                            <span class="version-text" class:version={isGoNode}
+                                            <span class={['version-text', { version: isGoNode }]}
                                                 >{node.versions.xray}</span
                                             >
                                             {#if isGoNode}
@@ -464,9 +468,9 @@
                                     </span>
                                 {/if}
                                 {#if node.versions}
-                                    {@const isGoNode = isGoNodeVersion(node.versions)}
-                                    {@const nodeVersionLabel = t(
-                                        'node-details-card.widget.gowave-node-version'
+                                    {const isGoNode = $derived(isGoNodeVersion(node.versions))}
+                                    {const nodeVersionLabel = $derived(
+                                        t('node-details-card.widget.gowave-node-version')
                                     )}
                                     <Tooltip
                                         block
@@ -494,7 +498,7 @@
                                                 })}
                                         >
                                             <BrandIcon size={16} />
-                                            <span class="version-text" class:version={isGoNode}
+                                            <span class={['version-text', { version: isGoNode }]}
                                                 >{node.versions.node}</span
                                             >
                                             {#if isGoNode}
@@ -508,10 +512,10 @@
                     </FormCard>
                 {/snippet}
                 {#snippet system()}
-                    {@const nodeSystem = liveNodeSystem(node)}
+                    {const nodeSystem = $derived(liveNodeSystem(node))}
                     {#if nodeSystem}
-                        {@const { info, stats } = nodeSystem}
-                        {@const memoryPercent =
+                        {const { info, stats } = $derived(nodeSystem)}
+                        {const memoryPercent = $derived(
                             info.memoryTotal > 0
                                 ? Math.round(
                                       Math.min(
@@ -519,16 +523,21 @@
                                           Math.max(0, stats.memoryUsed / info.memoryTotal)
                                       ) * 100
                                   )
-                                : 0}
-                        {@const memoryTone =
-                            memoryPercent > 90 ? 'red' : memoryPercent > 70 ? 'yellow' : 'teal'}
-                        {@const platform = [info.platform || info.type, info.arch]
-                            .filter(Boolean)
-                            .join(' / ')}
-                        {@const os =
-                            [info.platform, info.version].filter(Boolean).join(' ') || info.type}
-                        {@const interfaces = info.networkInterfaces.filter((name) => name !== 'lo')}
-                        {@const visibleInterfaces = interfaces.slice(0, 3).join(', ')}
+                                : 0
+                        )}
+                        {const memoryTone = $derived(
+                            memoryPercent > 90 ? 'red' : memoryPercent > 70 ? 'yellow' : 'teal'
+                        )}
+                        {const platform = $derived(
+                            [info.platform || info.type, info.arch].filter(Boolean).join(' / ')
+                        )}
+                        {const os = $derived(
+                            [info.platform, info.version].filter(Boolean).join(' ') || info.type
+                        )}
+                        {const interfaces = $derived(
+                            info.networkInterfaces.filter((name) => name !== 'lo')
+                        )}
+                        {const visibleInterfaces = $derived(interfaces.slice(0, 3).join(', '))}
                         <div class="node-system-card">
                             <FormCard
                                 title={t('node-system-card.widget.system-info')}
@@ -576,7 +585,7 @@
                                 </section>
 
                                 {#if stats.interface}
-                                    {@const network = stats.interface}
+                                    {const network = $derived(stats.interface)}
                                     <section class="panel network">
                                         <div class="panel-heading">
                                             <h4>{t('common.field.interface')}</h4>

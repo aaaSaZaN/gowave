@@ -279,8 +279,9 @@
         {:else}
             <ul class="profile-list">
                 {#each shown as profile, index (profile.uuid)}
-                    {@const canReorder =
-                        !tag && ordered.length > 1 && ordered.length === shown.length}
+                    {const canReorder = $derived(
+                        !tag && ordered.length > 1 && ordered.length === shown.length
+                    )}
                     <li
                         class="profile-row"
                         data-active={profile.nodes.length > 0}
@@ -312,8 +313,10 @@
                                 </button>
                                 <button
                                     type="button"
-                                    class="count-button mantine-UnstyledButton-root"
-                                    class:teal={profile.nodes.length > 0}
+                                    class={[
+                                        'count-button mantine-UnstyledButton-root',
+                                        { teal: profile.nodes.length > 0 }
+                                    ]}
                                     aria-label={`${t('constants.nodes')} (${profile.nodes.length})`}
                                     title={t('constants.nodes')}
                                     onclick={() =>
@@ -407,16 +410,20 @@
                                 class="profile-grip mantine-UnstyledButton-root"
                                 aria-label={`Reorder ${profile.name}`}
                                 title="Drag to reorder"
-                                use:reorderHandle={canReorder && !reordering
-                                    ? {
-                                          axis: 'grid',
-                                          drop: (target) =>
-                                              void reorderProfile(
-                                                  index,
-                                                  ordered.findIndex(({ uuid }) => uuid === target)
-                                              )
-                                      }
-                                    : undefined}
+                                {@attach reorderHandle(() =>
+                                    canReorder && !reordering
+                                        ? {
+                                              axis: 'grid',
+                                              drop: (target) =>
+                                                  void reorderProfile(
+                                                      index,
+                                                      ordered.findIndex(
+                                                          ({ uuid }) => uuid === target
+                                                      )
+                                                  )
+                                          }
+                                        : undefined
+                                )}
                             >
                                 <Icon name="TbGripVertical" size={16} />
                             </button>

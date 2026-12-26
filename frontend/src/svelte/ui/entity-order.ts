@@ -1,3 +1,4 @@
+import { fromAction } from 'svelte/attachments'
 import { writable } from 'svelte/store'
 
 export function applyEntityOrder<T extends { uuid: string }>(
@@ -122,7 +123,12 @@ function edgeSpeed(point: number, start: number, end: number): number {
     return Math.max(-18, Math.min(18, distance / 4))
 }
 
-export function reorderHandle(handle: HTMLElement, initial?: ReorderHandleOptions) {
+export function reorderHandle(read: () => ReorderHandleOptions | undefined) {
+    // Keep pointer capture when reactive changes update the options during a drag.
+    return fromAction(setupReorderHandle, read)
+}
+
+function setupReorderHandle(handle: HTMLElement, initial?: ReorderHandleOptions) {
     let options: ReorderHandleOptions | undefined
     let stop: (() => void) | undefined
     let suppressClick = false

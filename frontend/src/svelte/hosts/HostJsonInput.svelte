@@ -193,7 +193,7 @@
         class={fullscreen ? 'host-json-expanded' : ''}
         {close}
     >
-        <div class="editor" class:invalid={Boolean(error)}>
+        <div class={['editor', { invalid: Boolean(error) }]}>
             <CodeEditor
                 language="json"
                 modelUri={`${config.scheme}://editor`}
@@ -211,7 +211,7 @@
                 <p role="alert">{error}</p>
             {/if}
         </div>
-        <div class="actions" class:invalid={Boolean(error)}>
+        <div class={['actions', { invalid: Boolean(error) }]}>
             <ActionIcon
                 icon={fullscreen ? 'TbMinimize' : 'TbMaximize'}
                 label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}

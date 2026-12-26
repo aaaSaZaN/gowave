@@ -208,7 +208,7 @@
             </section>
         {/if}
         {#if result?.previewContent}
-            {@const content = result.previewContent}
+            {const content = $derived(result.previewContent)}
             <section class="body">
                 <div class="body-heading">
                     <strong>{t('host-preview.response-body')}</strong>

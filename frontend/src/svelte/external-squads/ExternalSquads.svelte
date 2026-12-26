@@ -224,8 +224,8 @@
             {:else}
                 <ul class="entity-grid squad-list">
                     {#each visible as squad (squad.uuid)}
-                        {@const active = squad.info.membersCount > 0}
-                        {@const reorderable = !filtering && !update.isPending}
+                        {const active = $derived(squad.info.membersCount > 0)}
+                        {const reorderable = $derived(!filtering && !update.isPending)}
                         <EntityCard
                             name={squad.name}
                             icon="TbWebhook"
@@ -331,7 +331,7 @@
         />
     {/if}
     {#if renaming}
-        {@const squad = renaming}
+        {const squad = $derived(renaming)}
         <RenameDialog
             currentName={squad.name}
             rename={async (name) => {

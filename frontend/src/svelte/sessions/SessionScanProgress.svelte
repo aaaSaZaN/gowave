@@ -61,13 +61,14 @@
 </script>
 
 <section
-    class="scan"
-    class:explorer={explorer !== undefined}
-    class:indeterminate={indeterminate !== undefined}
+    class={[
+        'scan',
+        { explorer: explorer !== undefined, indeterminate: indeterminate !== undefined }
+    ]}
     aria-label={title}
 >
     <div class="animation" aria-hidden="true">
-        <canvas bind:this={canvas} class:ready></canvas>
+        <canvas bind:this={canvas} class={{ ready }}></canvas>
         {#if !ready}
             <span class="loading-spinner" aria-hidden="true"></span>
         {/if}

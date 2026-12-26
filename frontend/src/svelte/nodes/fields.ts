@@ -1,9 +1,7 @@
 import type { UpdateNodeCommand } from '@remnawave/backend-contract'
 import type { TTrafficTrackingStart } from '@shared/api/schemas/node.schema'
 
-export type NodeField =
-    | Exclude<keyof UpdateNodeCommand.RequestBody, 'uuid'>
-    | 'trafficTrackingStart'
+export type NodeField = keyof Omit<UpdateNodeCommand.RequestBody, 'uuid'> | 'trafficTrackingStart'
 export type NodePatch = Partial<Record<NodeField, unknown>>
 
 export const associationFields = ['providerUuid', 'activePluginUuid', 'tags', 'note'] as const

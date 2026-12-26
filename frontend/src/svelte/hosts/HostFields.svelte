@@ -363,11 +363,11 @@
     {#if !bulk && core.has(key)}
         {@render field()}
     {:else if (bulk && core.has(key)) || activeOptions.has(key)}
-        {@const coreBulkField = bulk && core.has(key)}
-        {@const expanded = !coreBulkField || applied.has(key)}
-        {@const helpText = helpMessage(key)}
-        {@const docsUrl = optionHelpDocs[key]}
-        <div class="field optional-field" class:inline={inline}>
+        {const coreBulkField = $derived(bulk && core.has(key))}
+        {const expanded = $derived(!coreBulkField || applied.has(key))}
+        {const helpText = $derived(helpMessage(key))}
+        {const docsUrl = $derived(optionHelpDocs[key])}
+        <div class={['field optional-field', { inline }]}>
             <div class="option-field-label">
                 {#if coreBulkField}
                     <label class="apply">
@@ -550,12 +550,12 @@
         {@render hostSwitch('isDisabled', t('use-hosts-table-widget.disabled'))}
     {:else}
         <div class="host-visibility">
-            <span class="visibility-icon" class:enabled={hostEnabled}>
+            <span class={['visibility-icon', { enabled: hostEnabled }]}>
                 <Icon name={hostEnabled ? 'PiPulse' : 'PiProhibit'} size={22} />
             </span>
             <div class="visibility-label">
                 <label for={id}>{t('base-host-form.host-visibility')}</label>
-                <span class:enabled={hostEnabled}
+                <span class={{ enabled: hostEnabled }}
                     >{t(
                         hostEnabled
                             ? 'use-hosts-table-widget.enabled'
@@ -589,7 +589,7 @@
                     : t('host-select-inbound.feature.choose-an-inbound-to-apply-to-the-host')}
                 onclick={() => (inboundOpen = true)}
             >
-                <span class="inbound-icon" class:enabled={!!knownInbound}
+                <span class={['inbound-icon', { enabled: !!knownInbound }]}
                     ><Icon name={knownInbound ? 'XrayLogo' : 'TbAlertTriangle'} size={22} /></span
                 >
                 <span class="inbound-label">
@@ -919,8 +919,8 @@
                 >
                     <div class="chip-grid">
                         {#each subscriptionTypeItems as item (item.value)}
-                            {@const checked = excludedSubscriptions.includes(item.value)}
-                            <label class="chip-card" class:checked>
+                            {const checked = $derived(excludedSubscriptions.includes(item.value))}
+                            <label class={['chip-card', { checked }]}>
                                 <span class="chip-left">
                                     <input
                                         type="checkbox"
@@ -978,7 +978,7 @@
                 template
             )}
             {#snippet template()}
-                {@const savedTemplate = optionValue('xrayJsonTemplateUuid')}
+                {const savedTemplate = $derived(optionValue('xrayJsonTemplateUuid'))}
                 <SelectField
                     name="xrayJsonTemplateUuid"
                     label={t('base-host-form.xray-json-template')}
@@ -998,7 +998,7 @@
                 {/if}
             {/snippet}
             {#each Object.entries(jsonOptions) as [field, label] (field)}
-                {@const key = field as keyof typeof jsonOptions}
+                {const key = $derived(field as keyof typeof jsonOptions)}
                 {@render entry(key, t(label), jsonControl, true)}
                 {#snippet jsonControl()}
                     <HostJsonInput

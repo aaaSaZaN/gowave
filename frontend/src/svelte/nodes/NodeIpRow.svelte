@@ -91,12 +91,12 @@
         iconSize={20}
     >
         {#each statusOrder as value (value)}
-            {@const { tone, icon, label } = statuses[value]}
+            {const { tone, icon, label } = $derived(statuses[value])}
             <button
                 role="menuitem"
                 type="button"
                 tabindex="-1"
-                class:active={value === status}
+                class={{ active: value === status }}
                 onclick={() => onstatus(value)}
             >
                 <span style:color={`var(--mantine-color-${tone}-5)`}

@@ -34,7 +34,7 @@
         <p>{t('template-info-popover.shared.you-can-use-template-variables-in-this-field')}</p>
         <div class="variables">
             {#each keys as key (key)}
-                {@const value = `{{${key}}}`}
+                {const value = $derived(`{{${key}}}`)}
                 <div>
                     <code>{value}</code>
                     <ActionIcon

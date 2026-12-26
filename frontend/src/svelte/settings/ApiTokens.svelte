@@ -93,8 +93,8 @@
             </div>
             <div class="token-scroll">
                 {#each tokens.data.tokens as token (token.uuid)}
-                    {@const isFull = token.scopes.includes('*')}
-                    {@const isExpired = expired(token)}
+                    {const isFull = $derived(token.scopes.includes('*'))}
+                    {const isExpired = $derived(expired(token))}
                     <div class="token-row">
                         <div class="name-cell">
                             <span
@@ -107,7 +107,7 @@
                         <span class="scopes-cell">
                             {isFull ? t('api-tokens-card.widget.full-access') : token.scopes.length}
                         </span>
-                        <span class="expires-col expires-cell" class:expired={isExpired}>
+                        <span class={['expires-col expires-cell', { expired: isExpired }]}>
                             {isExpired
                                 ? t('api-tokens-card.widget.expired')
                                 : formatTimeUtil({

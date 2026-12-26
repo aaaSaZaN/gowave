@@ -222,8 +222,7 @@
 )}
     <button
         type="button"
-        class="bulk-action mantine-UnstyledButton-root"
-        class:armed
+        class={['bulk-action mantine-UnstyledButton-root', { armed }]}
         aria-label={title}
         aria-pressed={armed}
         onclick={activate}
@@ -492,8 +491,7 @@
                             <span class="input-icon"
                                 ><Icon name="PiCalendarDuotone" size={16} />
                                 <input
-                                    class="gw-input"
-                                    class:empty-date={!expiration}
+                                    class={['gw-input', { 'empty-date': !expiration }]}
                                     name="expireAt"
                                     type="datetime-local"
                                     bind:value={expiration}

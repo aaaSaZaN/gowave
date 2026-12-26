@@ -140,16 +140,17 @@
                 {/snippet}
                 <dl>
                     {#each section.rows as [label, value, monospace], index}
-                        {@const key = `${section.title}:${index}`}
+                        {const key = $derived(`${section.title}:${index}`)}
                         <div>
                             <dt>{label}</dt>
                             <dd>
                                 {#if value !== null && value !== undefined && value !== ''}
                                     <button
                                         type="button"
-                                        class="mantine-UnstyledButton-root"
-                                        class:monospace
-                                        class:copied={copied === key}
+                                        class={[
+                                            'mantine-UnstyledButton-root',
+                                            { monospace, copied: copied === key }
+                                        ]}
                                         title={t(
                                             copied === key
                                                 ? 'common.message.copied'

@@ -132,7 +132,7 @@
 </script>
 
 <section aria-label={title}>
-    <header class:finished={isFinished(view)} class:failed={view.kind === 'failed'}>
+    <header class={{ finished: isFinished(view), failed: view.kind === 'failed' }}>
         {#if isFinished(view)}
             <Icon name={view.kind === 'done' ? 'TbCheck' : 'TbAlertTriangle'} size={16} />
         {:else}

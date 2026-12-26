@@ -21,8 +21,7 @@
 </script>
 
 <label
-    class="mantine-Switch-root gw-switch-layout switch"
-    class:rounded-square={roundedSquare}
+    class={['mantine-Switch-root gw-switch-layout switch', { 'rounded-square': roundedSquare }]}
     data-label-position="right"
     title={description ? undefined : label}
     style:--label-lh={`var(--label-lh-${switchSize})`}

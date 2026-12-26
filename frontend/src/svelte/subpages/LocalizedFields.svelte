@@ -39,7 +39,9 @@
             >{(locales[0] && value[locales[0]]) || locale.t('common.message.not-set')}</span
         ></span
     >
-    <span class="badge" class:complete={filled === locales.length}>{filled}/{locales.length}</span>
+    <span class={['badge', { complete: filled === locales.length }]}
+        >{filled}/{locales.length}</span
+    >
 </button>
 {#if open}
     <Overlay

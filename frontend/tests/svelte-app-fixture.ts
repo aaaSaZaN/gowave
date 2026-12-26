@@ -1310,6 +1310,33 @@ async function verify({
 
         get<HTMLAnchorElement>('nav a[href$="/management/config-profiles"]').click()
         await until(() => select('.profile-list li'), 'Config profiles did not load')
+        const browser: Window = window
+        const originalFetch = browser.fetch
+        try {
+            browser.fetch = (input, init) =>
+                String(input).endsWith('/PAGE_CONFIG_PROFILES.md')
+                    ? Promise.resolve(
+                          new Response('[Guide](https://example.org/)\n\n<iframe></iframe>')
+                      )
+                    : originalFetch(input, init)
+            getButton('Help').click()
+            const article = await until(
+                () => select('dialog[open] article.documentation'),
+                'Profile help did not load'
+            )
+            const guide = required(article.querySelector('a'))
+            if (
+                article.querySelector('iframe') ||
+                guide.target !== '_blank' ||
+                !guide.relList.contains('noopener') ||
+                !guide.relList.contains('noreferrer')
+            )
+                throw new Error('Profile help did not sanitize the article and secure its links')
+            getButton('Close', article.closest('dialog')).click()
+            await until(() => !article.isConnected, 'Profile help did not close')
+        } finally {
+            browser.fetch = originalFetch
+        }
         clickVisibleCenter(get('.profile-list .profile-icon'))
         await until(
             () => location.pathname.includes('/management/config-profiles/'),

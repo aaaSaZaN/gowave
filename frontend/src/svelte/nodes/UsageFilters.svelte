@@ -68,7 +68,7 @@
 </script>
 
 {#snippet filters()}
-    <div class="usage-actions" class:page-actions={page}>
+    <div class={['usage-actions', { 'page-actions': page }]}>
         {@render control()}
         <div class="range-actions">
             <div class="range">
@@ -111,7 +111,7 @@
         {@render filters()}
     </PageHeader>
 {:else}
-    <div class="embedded-filters" class:drawer-filters={hideRefresh}>{@render filters()}</div>
+    <div class={['embedded-filters', { 'drawer-filters': hideRefresh }]}>{@render filters()}</div>
 {/if}
 
 {#if selecting}

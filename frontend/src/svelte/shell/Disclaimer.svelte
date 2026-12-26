@@ -47,7 +47,7 @@
         {#if part.type === 'anchor'}
             <a href={terms} target="_blank" rel="noopener noreferrer">{part.text}</a>
         {:else if part.type === 'highlight' || part.type === 'warning'}
-            <strong class:warning={part.type === 'warning'}>{part.text}</strong>
+            <strong class={{ warning: part.type === 'warning' }}>{part.text}</strong>
         {:else}
             {part.text}
         {/if}

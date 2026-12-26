@@ -1,9 +1,14 @@
 version: 2
+# scripts/dependabot.ts checks these Go and Bun group names in signed commits
+# before workflows/dependabot.yml merges. Security updates bypass Dependabot's
+# release cooldown and stay outside these version-update groups for manual review.
 updates:
   - package-ecosystem: "gomod"
     directory: "/backend"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -14,6 +19,7 @@ updates:
       prefix: "chore(deps)"
     groups:
       gomod-dependencies:
+        update-types: ["minor", "patch"]
         patterns:
           - "*"
 
@@ -21,6 +27,8 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -31,17 +39,20 @@ updates:
       prefix: "chore(deps)"
     groups:
       bun-dependencies:
+        update-types: ["minor", "patch"]
         patterns:
           - "*"
     ignore:
       - dependency-name: "typescript"
-        versions: 
+        versions:
           - "7.x"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -59,6 +70,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"

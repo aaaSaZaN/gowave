@@ -229,10 +229,9 @@
 </script>
 
 <section
-    class="inspector-panel"
+    class={['inspector-panel', { compact: prefs.compact ?? true }]}
     aria-label={title}
     bind:this={panel}
-    class:compact={prefs.compact ?? true}
 >
     <TableTitle {title} {icon} tone={rowActions ? 'red' : 'cyan'}>
         <div class="heading-controls">
@@ -298,7 +297,7 @@
                 </div>
                 <ul>
                     {#each allOrder as id, index (id)}
-                        {@const heading = byKey.get(id)?.label ?? id}
+                        {const heading = $derived(byKey.get(id)?.label ?? id)}
                         <li class="button-row">
                             <label class="check"
                                 ><input
@@ -387,7 +386,7 @@
                                 {t('common.action.actions')}
                             </th>
                             {#each ordered as id (id)}
-                                {@const column = byKey.get(id)}
+                                {const column = $derived(byKey.get(id))}
                                 <th
                                     scope="col"
                                     style:width={`${width(id)}px`}
@@ -402,7 +401,7 @@
                                     <div class="column-heading">
                                         {#if sortable.has(id)}
                                             <button
-                                                class:sorted={prefs.sorting[0]?.id === id}
+                                                class={{ sorted: prefs.sorting[0]?.id === id }}
                                                 type="button"
                                                 onclick={(event) => sort(id, event.shiftKey)}
                                             >
@@ -450,8 +449,9 @@
                                                 onfilter={(next) => setFilter(id, next)}
                                             />
                                             {#if column.filterMode === 'choose'}
-                                                {@const exact =
-                                                    prefs.filterModes?.[id] === 'equals'}
+                                                {const exact = $derived(
+                                                    prefs.filterModes?.[id] === 'equals'
+                                                )}
                                                 <ActionIcon
                                                     icon="TbFilterCog"
                                                     label={exact
@@ -478,7 +478,7 @@
                     </thead>
                     <tbody>
                         {#each query.data.rows as row (rowKey(row))}
-                            {@const ip = ipAddress(row)}
+                            {const ip = $derived(ipAddress(row))}
                             <tr>
                                 <td>
                                     <div class="row-controls">
@@ -506,18 +506,21 @@
                                     </div>
                                 </td>
                                 {#each ordered as id (id)}
-                                    {@const column = byKey.get(id)}
-                                    {@const raw =
+                                    {const column = $derived(byKey.get(id))}
+                                    {const raw = $derived(
                                         column && 'value' in column
                                             ? column.value(row)
-                                            : row[id as keyof Row]}
-                                    {@const value = text(raw)}
-                                    {@const prefix = column?.prefix?.(row)}
+                                            : row[id as keyof Row]
+                                    )}
+                                    {const value = $derived(text(raw))}
+                                    {const prefix = $derived(column?.prefix?.(row))}
                                     <td
-                                        class:pinned={left.includes(id) || right.includes(id)}
-                                        class:timestamp={raw instanceof Date}
-                                        class:centered={column?.align === 'center'}
-                                        class:monospace={column?.monospace}
+                                        class={{
+                                            pinned: left.includes(id) || right.includes(id),
+                                            timestamp: raw instanceof Date,
+                                            centered: column?.align === 'center',
+                                            monospace: column?.monospace
+                                        }}
                                         style:inset-inline-start={offset(id, 'left')}
                                         style:inset-inline-end={offset(id, 'right')}
                                     >
@@ -526,8 +529,7 @@
                                         {:else}
                                             <button
                                                 type="button"
-                                                class="cell"
-                                                class:prefixed={prefix}
+                                                class={['cell', { prefixed: prefix }]}
                                                 title={value}
                                                 style:max-width={`${width(id) - 8}px`}
                                                 onclick={() => copy(value)}

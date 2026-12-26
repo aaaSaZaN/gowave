@@ -114,7 +114,7 @@
             {#if platforms.length}
                 <div class="platform-grid">
                     {#each platforms as platform (platform)}
-                        {@const share = (platform.count / totalDevices) * 100}
+                        {const share = $derived((platform.count / totalDevices) * 100)}
                         <button
                             type="button"
                             class="platform"
@@ -258,8 +258,7 @@
                             {#if typeof pageIndex === 'number'}
                                 <button
                                     type="button"
-                                    class="page-number"
-                                    class:current={topPage === pageIndex}
+                                    class={['page-number', { current: topPage === pageIndex }]}
                                     aria-label={`Page ${pageIndex + 1}`}
                                     aria-current={topPage === pageIndex ? 'page' : undefined}
                                     onclick={() => (topPage = pageIndex)}

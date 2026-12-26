@@ -144,7 +144,7 @@
                             >
                         {/if}
                         {#if row.item}
-                            {@const item = row.item}
+                            {const item = $derived(row.item)}
                             <button
                                 type="button"
                                 class="list-entry"
@@ -155,7 +155,7 @@
                                     ><strong>{row.label}</strong><code>ext:{item.name}</code></span
                                 >
                             </button>
-                            <span class="badge" class:asn={item.type === 'asList'}
+                            <span class={['badge', { asn: item.type === 'asList' }]}
                                 >{item.type}</span
                             >
                             <small>{item.itemsCount}</small>

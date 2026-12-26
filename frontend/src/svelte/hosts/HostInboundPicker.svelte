@@ -63,7 +63,7 @@
     <div class="picker">
         <div class="selection">
             <div>
-                <strong class:mono={selectedProfile !== undefined}
+                <strong class={{ mono: selectedProfile !== undefined }}
                     >{selectedProfile?.name ??
                         t(
                             onselectMany
@@ -123,9 +123,9 @@
         </div>
         <div class="profiles">
             {#each visible as profile (profile.uuid)}
-                {@const selectedCount = profile.inbounds.filter(({ uuid }) =>
-                    selected.includes(uuid)
-                ).length}
+                {const selectedCount = $derived(
+                    profile.inbounds.filter(({ uuid }) => selected.includes(uuid)).length
+                )}
                 <div class="profile">
                     <div class="profile-heading">
                         <button
@@ -145,13 +145,15 @@
                                 <strong>{profile.name}</strong>
                                 <span class="counts">
                                     <span
-                                        class="pill"
-                                        class:teal={selectedCount === profile.inbounds.length}
+                                        class={[
+                                            'pill',
+                                            { teal: selectedCount === profile.inbounds.length }
+                                        ]}
                                     >
                                         <Icon name="TbCheck" size={13} />{selectedCount}
                                         / {profile.inbounds.length}
                                     </span>
-                                    <span class="pill" class:teal={profile.nodes.length > 0}>
+                                    <span class={['pill', { teal: profile.nodes.length > 0 }]}>
                                         <Icon name="PiCpu" size={13} />{profile.nodes.length}
                                     </span>
                                 </span>
@@ -187,7 +189,7 @@
                     {#if open.has(profile.uuid)}
                         <ul>
                             {#each profile.inbounds as item (item.uuid)}
-                                <li class:checked={selected.includes(item.uuid)}>
+                                <li class={{ checked: selected.includes(item.uuid) }}>
                                     <label>
                                         <input
                                             type="checkbox"

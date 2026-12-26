@@ -678,8 +678,7 @@
             <EmptyState icon="TbListCheck" label={t('common.message.nothing-found')} />
         {:else}
             <div
-                class="scroll"
-                class:cards={mode === 'cards'}
+                class={['scroll', { cards: mode === 'cards' }]}
                 bind:this={scrollArea}
                 bind:clientHeight={height}
                 onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
@@ -692,17 +691,25 @@
                         bind:this={cardList}
                     >
                         {#each cardRows as { host, index } (host.uuid)}
-                            {@const profile = profiles.data?.configProfiles.find(
-                                ({ uuid }) => uuid === host.inbound.configProfileUuid
+                            {const profile = $derived(
+                                profiles.data?.configProfiles.find(
+                                    ({ uuid }) => uuid === host.inbound.configProfileUuid
+                                )
                             )}
-                            {@const inbound = profile?.inbounds.find(
-                                ({ uuid }) => uuid === host.inbound.configProfileInboundUuid
+                            {const inbound = $derived(
+                                profile?.inbounds.find(
+                                    ({ uuid }) => uuid === host.inbound.configProfileInboundUuid
+                                )
                             )}
                             <li
-                                class="host-card"
-                                class:selected={selection.has(host.uuid)}
-                                class:dangling={!profile}
-                                class:dragging={drag?.uuid === host.uuid}
+                                class={[
+                                    'host-card',
+                                    {
+                                        selected: selection.has(host.uuid),
+                                        dangling: !profile,
+                                        dragging: drag?.uuid === host.uuid
+                                    }
+                                ]}
                                 style:--host-offset={`${cardOffset(index)}px`}
                                 style:height={`${rowHeight - (compact ? 12 : 10)}px`}
                             >
@@ -729,17 +736,20 @@
                                         </button>
                                         <div class="host-parameters">
                                             {#if host.internalSquads.squads.length}
-                                                {@const allowOnly =
+                                                {const allowOnly = $derived(
                                                     host.internalSquads.mode ===
-                                                    INTERNAL_SQUADS_MODE.ALLOW_ONLY}
+                                                        INTERNAL_SQUADS_MODE.ALLOW_ONLY
+                                                )}
                                                 <span
-                                                    class="squad-badge"
+                                                    class={[
+                                                        'squad-badge',
+                                                        { 'allow-only': allowOnly }
+                                                    ]}
                                                     title={t(
                                                         allowOnly
                                                             ? 'base-host-form.allowed-internal-squads'
                                                             : 'base-host-form.excluded-internal-squads'
                                                     )}
-                                                    class:allow-only={allowOnly}
                                                     role="img"
                                                     aria-label={t(
                                                         allowOnly
@@ -843,14 +853,15 @@
                                     >
                                 </th>
                                 {#each Object.keys(columns) as key (key)}
-                                    {@const column = key as Column}
-                                    {@const label = t(columns[column])}
-                                    {@const direction =
+                                    {const column = $derived(key as Column)}
+                                    {const label = $derived(t(columns[column]))}
+                                    {const direction = $derived(
                                         sort?.column === column
                                             ? sort.descending
                                                 ? 'descending'
                                                 : 'ascending'
-                                            : 'none'}
+                                            : 'none'
+                                    )}
                                     <th scope="col" aria-sort={direction}>
                                         <button
                                             class="mantine-UnstyledButton-root table-sort-button"
@@ -922,7 +933,7 @@
                             </tr>
                             {#each rows as host (host.uuid)}
                                 <tr
-                                    class:selected={selection.has(host.uuid)}
+                                    class={{ selected: selection.has(host.uuid) }}
                                     style:height={`${rowHeight}px`}
                                 >
                                     <td>{@render check(host)}</td>
@@ -1008,8 +1019,8 @@
         </Overlay>
     {/if}
     {#if confirmation}
-        {@const { action, items } = confirmation}
-        {@const label = t(actionLabels[action])}
+        {const { action, items } = $derived(confirmation)}
+        {const label = $derived(t(actionLabels[action]))}
         <HostConfirmation
             title={`${label} · ${items.length}`}
             {label}
@@ -1088,7 +1099,7 @@
 </main>
 
 {#snippet bulkAction(action: Action)}
-    {@const { color, icon } = actionStyles[action]}
+    {const { color, icon } = $derived(actionStyles[action])}
     <Button
         {icon}
         {color}
@@ -1132,11 +1143,9 @@
 {/snippet}
 
 {#snippet statusIcon(host: Host)}
-    {@const status = stateOf(host)}
+    {const status = $derived(stateOf(host))}
     <span
-        class="host-status"
-        class:disabled={status === 'disabled'}
-        class:hidden={status === 'hidden'}
+        class={['host-status', { disabled: status === 'disabled', hidden: status === 'hidden' }]}
         title={stateLabel(host)}
     >
         <Icon

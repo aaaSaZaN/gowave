@@ -151,12 +151,14 @@
                     >
                 </th>
                 {#each columns as column (column.id)}
-                    {@const order = sorting[0]}
-                    {@const sort = sorting.find((item) => item.id === column.id)}
+                    {const order = $derived(sorting[0])}
+                    {const sort = $derived(sorting.find((item) => item.id === column.id))}
                     <th
                         scope="col"
-                        class:pinned={Boolean(column.inset)}
-                        class:resized={resizing?.id === column.id}
+                        class={{
+                            pinned: Boolean(column.inset),
+                            resized: resizing?.id === column.id
+                        }}
                         style={column.inset}
                         aria-sort={order?.id === column.id
                             ? order.desc
@@ -167,9 +169,11 @@
                         <div class="column-header">
                             {#if column.sortable}
                                 <button
-                                    class="sort-label mantine-UnstyledButton-root"
+                                    class={[
+                                        'sort-label mantine-UnstyledButton-root',
+                                        { sorted: Boolean(sort) }
+                                    ]}
                                     type="button"
-                                    class:sorted={Boolean(sort)}
                                     onclick={(event) => onsort(column.id, event.shiftKey)}
                                 >
                                     <span>{column.label}</span>
@@ -221,10 +225,14 @@
                         </div>
                         {#if headerFilter}
                             <div
-                                class="column-filter"
-                                class:filter-username={column.id === 'username'}
-                                class:filter-id={column.id === 'id'}
-                                class:filter-tag={column.id === 'tag'}
+                                class={[
+                                    'column-filter',
+                                    {
+                                        'filter-username': column.id === 'username',
+                                        'filter-id': column.id === 'id',
+                                        'filter-tag': column.id === 'tag'
+                                    }
+                                ]}
                             >
                                 {#if column.filter}
                                     {@render headerFilter(column)}
@@ -247,8 +255,7 @@
             {/if}
             {#each rows.slice(visible.from, visible.to) as user (user.id)}
                 <tr
-                    class:selected={userSelection.has(user.id)}
-                    class="user-row"
+                    class={['user-row', { selected: userSelection.has(user.id) }]}
                     onpointerup={(event) => {
                         if (
                             event.button === 0 &&
@@ -269,10 +276,12 @@
                         >
                     </td>
                     {#each columns as column (column.id)}
-                        {@const value = column.value(user)}
+                        {const value = $derived(column.value(user))}
                         <td
-                            class:pinned={Boolean(column.inset)}
-                            class:traffic-cell={column.id === 'usedTrafficBytes'}
+                            class={{
+                                pinned: Boolean(column.inset),
+                                'traffic-cell': column.id === 'usedTrafficBytes'
+                            }}
                             style={column.inset}
                             title={value === null ? undefined : String(value)}
                         >
@@ -321,7 +330,7 @@
                             {:else if column.id === 'usedTrafficBytes'}
                                 <UserTrafficCell {user} />
                             {:else if column.id === 'nodeName'}
-                                {@const country = column.flag?.(user)}
+                                {const country = $derived(column.flag?.(user))}
                                 <span class="node-cell">
                                     {#if country}
                                         <span class="node-flag" aria-hidden="true"

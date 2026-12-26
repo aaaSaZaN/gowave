@@ -413,8 +413,8 @@
                                                 : '—'}
                                         </div>
                                         {#each segment.hops as hop}
-                                            {@const timeout = isTimedOutHop(hop)}
-                                            <div class="hop" class:timeout>
+                                            {const timeout = $derived(isTimedOutHop(hop))}
+                                            <div class={['hop', { timeout }]}>
                                                 <code>{hop.ttl}</code>
                                                 <span class="hop-address">
                                                     <code>{hop.addr || '* * *'}</code>

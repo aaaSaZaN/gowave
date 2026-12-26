@@ -106,7 +106,7 @@
                         {#if inbound.activeSquads.length}
                             <ul>
                                 {#each inbound.activeSquads as uuid (uuid)}
-                                    {@const squad = squadsById.get(uuid)}
+                                    {const squad = $derived(squadsById.get(uuid))}
                                     <li>
                                         <a
                                             href={p('/dashboard/open/internal-squad/:id', {

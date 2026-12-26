@@ -49,7 +49,7 @@
 
 <svelte:element
     this={href ? 'a' : 'button'}
-    use:reorderHandle={reorder}
+    {@attach reorderHandle(() => reorder)}
     {...attrs}
     type={href ? undefined : type}
     disabled={href ? undefined : disabled || pending}
@@ -57,9 +57,12 @@
     {href}
     {target}
     {rel}
-    class={['mantine-UnstyledButton-root', 'action-icon', className]}
-    class:subtle
-    class:tinted={tone !== undefined}
+    class={[
+        'mantine-UnstyledButton-root',
+        'action-icon',
+        className,
+        { subtle, tinted: tone !== undefined }
+    ]}
     aria-label={label}
     title={label}
     style:--action-size={`${size}px`}

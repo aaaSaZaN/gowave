@@ -211,7 +211,7 @@
         {#key applyCheck}
             <ConfigApplyStatus profileUuid={profile.uuid} check={applyCheck} />
         {/key}
-        <div class="status" class:invalid={!configValid} class:wasm={validator.status !== 'ready'}>
+        <div class={['status', { invalid: !configValid, wasm: validator.status !== 'ready' }]}>
             {#if validator.status === 'idle' || validator.status === 'loading'}
                 <p class="loading" role="status">
                     <span class="loading-spinner" aria-hidden="true"></span>

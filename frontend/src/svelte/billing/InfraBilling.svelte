@@ -162,7 +162,7 @@
 {/snippet}
 
 {#snippet providerIcon(name: string, favicon: string | null, tone: 'teal' | 'violet')}
-    {@const src = faviconResolver(favicon)}
+    {const src = $derived(faviconResolver(favicon))}
     <span
         class="billing-icon"
         style:--billing-tone={`var(--mantine-color-${tone}-6)`}
@@ -284,7 +284,7 @@
         />
     </div>
     <div class="columns">
-        <section class:expanded={mobile === 'nodes'} aria-labelledby="billing-nodes">
+        <section class={{ expanded: mobile === 'nodes' }} aria-labelledby="billing-nodes">
             <header class="column-header">
                 <h2 id="billing-nodes">
                     <Icon name="TbServer" size={18} />{t('constants.nodes')}
@@ -374,14 +374,20 @@
                             </h3>
                             <ul class="card-list">
                                 {#each group as node (node.uuid)}
-                                    {@const name = node.node?.name ?? node.name ?? node.uuid}
-                                    {@const url = safeLink(node.provider.loginUrl)}
-                                    {@const tone = dayjs.utc(node.nextBillingAt).isBefore(today)
-                                        ? 'red'
-                                        : 'teal'}
+                                    {const name = $derived(
+                                        node.node?.name ?? node.name ?? node.uuid
+                                    )}
+                                    {const url = $derived(safeLink(node.provider.loginUrl))}
+                                    {const tone = $derived(
+                                        dayjs.utc(node.nextBillingAt).isBefore(today)
+                                            ? 'red'
+                                            : 'teal'
+                                    )}
                                     <li
-                                        class="billing-card"
-                                        class:selected={selectMode && selected.has(node.uuid)}
+                                        class={[
+                                            'billing-card',
+                                            { selected: selectMode && selected.has(node.uuid) }
+                                        ]}
                                     >
                                         <div class="card-row">
                                             <div class="entity">
@@ -479,7 +485,7 @@
                 </div>
             {/if}
         </section>
-        <section class:expanded={mobile === 'history'} aria-labelledby="billing-history">
+        <section class={{ expanded: mobile === 'history' }} aria-labelledby="billing-history">
             <header class="column-header">
                 <h2 id="billing-history">
                     <Icon name="TbCreditCard" size={18} />{t('mobile-infra-billing.widget.history')}
@@ -574,7 +580,7 @@
                 </div>
             {/if}
         </section>
-        <section class:expanded={mobile === 'providers'} aria-labelledby="billing-providers">
+        <section class={{ expanded: mobile === 'providers' }} aria-labelledby="billing-providers">
             <header class="column-header">
                 <h2 id="billing-providers">
                     <Icon name="TbCloud" size={18} />
@@ -614,7 +620,7 @@
             {/if}
             <ul class="column-scroll card-list">
                 {#each providers.data?.providers ?? [] as provider (provider.uuid)}
-                    {@const url = safeLink(provider.loginUrl)}
+                    {const url = $derived(safeLink(provider.loginUrl))}
                     <li class="billing-card">
                         <div class="card-row">
                             <div class="entity">

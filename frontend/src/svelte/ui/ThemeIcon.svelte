@@ -25,9 +25,7 @@
 </script>
 
 <span
-    class={['theme-icon', className]}
-    class:rounded
-    class:glow
+    class={['theme-icon', className, { rounded, glow }]}
     aria-hidden="true"
     style:--theme-icon-size={`${size}px`}
     style:--theme-icon-radius={`var(--mantine-radius-${radius})`}

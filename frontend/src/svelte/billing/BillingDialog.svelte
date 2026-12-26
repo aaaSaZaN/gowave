@@ -171,7 +171,7 @@
         focus?: boolean
     }
 )}
-    {@const fieldId = `${id}-${name}`}
+    {const fieldId = $derived(`${id}-${name}`)}
     <div class="field">
         <label for={fieldId} class="mantine-InputWrapper-label"
             >{label}
@@ -326,7 +326,7 @@
         tabindex="-1"
         onsubmit={save}
     >
-        <fieldset class:date-form={mode.kind === 'date'} disabled={busy}>
+        <fieldset class={{ 'date-form': mode.kind === 'date' }} disabled={busy}>
             {#if mode.kind === 'provider'}
                 {@render textField('name', t('common.field.name'), {
                     value: provider?.name ?? '',
@@ -420,7 +420,7 @@
                                 label: t('create-infra-billing-node.modal.widget.custom')
                             }
                         ] as const as option (option.value)}
-                            <label class:active={nodeType === option.value}>
+                            <label class={{ active: nodeType === option.value }}>
                                 <input
                                     type="radio"
                                     class="sr-only"

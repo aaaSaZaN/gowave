@@ -33,7 +33,7 @@
 
 {#snippet fields()}
     {#each rows as row (row.id)}
-        <div class="header-row" class:compact>
+        <div class={['header-row', { compact }]}>
             <label>
                 {#if !compact}
                     {t('headers-manager.widget.key')}

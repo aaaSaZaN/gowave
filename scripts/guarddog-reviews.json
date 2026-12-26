@@ -1,0 +1,62 @@
+{
+  "@lottiefiles/dotlottie-web@0.84.0": {
+    "reason": "The worker fetches its WebAssembly module. The WebGL helper calls RegExp.exec on an object tag.",
+    "sha256": "e770cf1ae48fb0ba291cb11043649994de3906e42bca93b5e21d73e9ce907475"
+  },
+  "@noble/curves@2.5.0": {
+    "reason": "The new nested copy defines the same FFT eval method as the existing dependency. It evaluates a polynomial.",
+    "sha256": "b064d68eb0f9b464c5d9f7cc6e39afef470b342d22b238ea68b4abebfc3e21a4"
+  },
+  "@noble/post-quantum@0.8.0": {
+    "reason": "WebCrypto support detection caches a local Promise.resolve call.",
+    "sha256": "0fb01a7d88027e405b035828fc7c03b818fba9f62fe2dbcc6faaf4126ce274b2"
+  },
+  "@sveltejs/load-config@0.2.4": {
+    "reason": "loadConfig calls node:path.resolve on the supplied path.",
+    "sha256": "d02625b24031d18502e2cd0fc033e69ae60491131640ef400cf15cd9f27faa48"
+  },
+  "@tanstack/query-core@5.108.9": {
+    "reason": "The renamed hydration declaration file declares the protected fetch method.",
+    "sha256": "294503a411d8f77d45f52aca941eceeaca1b8d5377ba20dc0d6a4df63c0d4755"
+  },
+  "bun-types@1.5.0": {
+    "reason": "The Redis eval signature and the PNG loader documentation example are both in TypeScript declaration files.",
+    "sha256": "dce6d0204f9403ee9a6ae98bf517a6348f9e569d694cc753e47a02f95c24a6b2"
+  },
+  "github.com/coder/websocket@v1.8.17": {
+    "reason": "The close test reads from a WebSocket and the Autobahn test removes its own Docker container.",
+    "sha256": "274ce9fbc06ebef8916d4322ec64ada7e1531ee3c485a96e62edc409cfaa58c4"
+  },
+  "github.com/jackc/pgx/v5@v5.13.0": {
+    "reason": "The connection test adds sslcertmode=require alongside the existing PGX_SSL_PASSWORD lookup.",
+    "sha256": "2dbd816cce25b4bfba3d784727392864f7c92261e97361bd9127385f4c2bba5c"
+  },
+  "github.com/klauspost/compress@v1.21.0": {
+    "reason": "The s2c command test launches its own test binary to exercise the CLI.",
+    "sha256": "57060acea094802a335cce4ef067d383ea2a300eeaa5c860121cd18c9b7a5dac"
+  },
+  "golang.org/x/tools@v0.53.0": {
+    "reason": "The deadcode test creates fixture directories under t.TempDir with os.MkdirAll.",
+    "sha256": "fef7a2f8afe4eb350949a74238abf441ad11bed743bd75d26fba52a649a96a22"
+  },
+  "marked@18.4.2": {
+    "reason": "CLI help resolves the bundled manual path and runs man with that file as an argument.",
+    "sha256": "514bcd2d5101329b82428feb6ba6feef97397622744b54745f005793978a4ca0"
+  },
+  "rolldown@1.5.1": {
+    "reason": "The WebContainer fallback still reads the package version and clears its own binding cache. Hot reload uses Promise.resolve and posts large queries to /__rolldown_hmr_have.",
+    "sha256": "f2a5c25a9253c1b184dc1280391948f2c8aa328d22390d2319854ba5a611ef23"
+  },
+  "svelte@5.62.0": {
+    "reason": "The compiler reads CSS selector tokens and uses RegExp.exec to parse svelte-ignore comments.",
+    "sha256": "15e453ecac611ecc353965190d47f6433c947dff88990a89393bd0d2fc017f59"
+  },
+  "svelte-check@4.8.1": {
+    "reason": "The diagnostic cache resolves local paths. The bundled cancellation and URI helpers use a timer and RegExp.exec.",
+    "sha256": "da2c046dd7b95e9c4884cdde527cc97602f4d13156b2678f0496d0561991f2c9"
+  },
+  "vite@8.4.4": {
+    "reason": "The reported matches are unchanged. Buffer.concat joins size-limited hot reload request chunks and adds one YARA string match.",
+    "sha256": "9cfa216dc3a4b17a571a7f76ffa2506c34ee729106670eafcaace33243c45c6e"
+  }
+}

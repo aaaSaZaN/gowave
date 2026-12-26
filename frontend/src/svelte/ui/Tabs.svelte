@@ -57,7 +57,7 @@
         />
     </div>
 {/if}
-<div class="tabs" class:compact role="tablist" aria-label={label}>
+<div class={['tabs', { compact }]} role="tablist" aria-label={label}>
     {#each items as item, index (item.id)}
         <button
             type="button"

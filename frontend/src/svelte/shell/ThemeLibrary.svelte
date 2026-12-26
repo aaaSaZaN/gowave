@@ -218,8 +218,8 @@
                 <strong>{index === 0 ? t('palette.library') : t('palette.community')}</strong>
                 <div class="list">
                     {#each files as file (file.name)}
-                        {@const sample = paletteColors(scheme, file)}
-                        <div class="row entry" class:active={active === file}>
+                        {const sample = $derived(paletteColors(scheme, file))}
+                        <div class={['row entry', { active: active === file }]}>
                             <button
                                 type="button"
                                 class="pick"
