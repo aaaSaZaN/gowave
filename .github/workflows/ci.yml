@@ -140,5 +140,5 @@ jobs:
 
       - name: Scan new Go and npm package versions
         run: |
-          uv tool install guarddog==3.2.0
+          uv tool install --python 3.12 guarddog==3.2.0
           bun scripts/guarddog.ts
