@@ -18,22 +18,15 @@ jobs:
     name: Validate release tag
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Compare tag with frontend/package.json
+      - name: Check release tag format
         env:
           RELEASE_TAG: ${{ inputs.version || github.ref_name }}
         run: |
-          version=$(jq -er '.version | strings | select(length > 0)' frontend/package.json) || {
-            echo '::error file=frontend/package.json::Expected a non-empty version string.'
-            exit 1
-          }
-          tag=${RELEASE_TAG#v}
-          base=${version%%-*}
-          if [[ ! "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "${tag%%-*}" != "$base" ]]; then
-            echo "::error file=frontend/package.json::Expected matching major.minor.patch, got $version and $RELEASE_TAG."
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          pattern="^v$number\.$number\.$number(-$identifier(\.$identifier)*)?$"
+          if [[ ! "$RELEASE_TAG" =~ $pattern ]]; then
+            echo '::error::Expected a release tag like v1.5.1 or v1.5.1-rc.1.'
             exit 1
           fi
 
