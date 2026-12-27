@@ -68,6 +68,11 @@ t() {
     if [ "$UI_LANG" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi
 }
 
+t_line() {
+    t "$@"
+    printf '\n'
+}
+
 # run hides command output in $LOG and shows its tail on failure.
 run() {
     printf '\n$ %s\n' "$*" >>"$LOG"
@@ -271,7 +276,7 @@ installed_channel() {
     if [ "$MODE" = docker ]; then
         image=$(compose_image)
         case $image in
-        *'${GOWAVE_IMAGE'*) image=$(env_get "$ENV_FILE" GOWAVE_IMAGE) ;;
+        *"\${GOWAVE_IMAGE"*) image=$(env_get "$ENV_FILE" GOWAVE_IMAGE) ;;
         esac
         case $image in
         *:dev | *:dev-*) echo dev ;;
@@ -620,7 +625,7 @@ copy_notifications() {
         count=$((count + 1))
     done
     if [ "$count" -gt 0 ]; then
-        grep -vE "^($(echo $NOTIFY_KEYS | tr ' ' '|'))=" "$dest" >"$kept" || true
+        grep -vE "^($(printf '%s' "$NOTIFY_KEYS" | tr -s '[:space:]' '|'))=" "$dest" >"$kept" || true
         # Rewrite in place so the file keeps its owner and mode.
         { cat "$kept"; printf '# Notifications copied from %s\n' "$src"; cat "$added"; } >"$dest"
     fi
@@ -1030,7 +1035,7 @@ ask_proxy() {
 }
 
 open_firewall() {
-    if have ufw && ufw status 2>/dev/null | grep -q 'Status: active'; then
+    if have ufw && ufw status 2>/dev/null | grep -F 'Status: active' >/dev/null; then
         run ufw allow 80/tcp
         run ufw allow 443/tcp
     fi
@@ -1268,23 +1273,23 @@ fresh_install() {
     if [ "$EXTENDED" = false ]; then APP_PORT=$(free_port 3000); fi
 
     printf '\n%s\n' "${BOLD}$(t 'Будет установлено:' 'About to install:')${RESET}"
-    echo "$(t "  Панель:   https://$DOMAIN$PANEL_BASE_PATH (локально 127.0.0.1:$APP_PORT)" "  Panel:     https://$DOMAIN$PANEL_BASE_PATH (locally 127.0.0.1:$APP_PORT)")"
+    t_line "  Панель:   https://$DOMAIN$PANEL_BASE_PATH (локально 127.0.0.1:$APP_PORT)" "  Panel:     https://$DOMAIN$PANEL_BASE_PATH (locally 127.0.0.1:$APP_PORT)"
     if [ "$DB_MODE" = sqlite ]; then
-        echo "$(t "  База:     SQLite, $INSTALL_DIR" "  Database:  SQLite, $INSTALL_DIR")"
+        t_line "  База:     SQLite, $INSTALL_DIR" "  Database:  SQLite, $INSTALL_DIR"
     elif [ "$SOURCE" = upstream ]; then
-        echo "$(t "  База:     PostgreSQL в Docker, $DOCKER_DIR (перенос напрямую, без промежуточного SQLite)" \
-            "  Database:  PostgreSQL in Docker, $DOCKER_DIR (copied directly, without a SQLite hop)")"
+        t_line "  База:     PostgreSQL в Docker, $DOCKER_DIR (перенос напрямую, без промежуточного SQLite)" \
+            "  Database:  PostgreSQL in Docker, $DOCKER_DIR (copied directly, without a SQLite hop)"
     else
-        echo "$(t "  База:     PostgreSQL в Docker, $DOCKER_DIR" "  Database:  PostgreSQL in Docker, $DOCKER_DIR")"
+        t_line "  База:     PostgreSQL в Docker, $DOCKER_DIR" "  Database:  PostgreSQL in Docker, $DOCKER_DIR"
     fi
-    echo "$(t "  Канал:    $GOWAVE_CHANNEL ($(panel_version_label))" "  Channel:   $GOWAVE_CHANNEL ($(panel_version_label))")"
+    t_line "  Канал:    $GOWAVE_CHANNEL ($(panel_version_label))" "  Channel:   $GOWAVE_CHANNEL ($(panel_version_label))"
     if [ "$PROXY" = external ]; then
-        echo "$(t "  Прокси:   свой, направьте его на 127.0.0.1:$APP_PORT" "  Proxy:     your own, point it to 127.0.0.1:$APP_PORT")"
+        t_line "  Прокси:   свой, направьте его на 127.0.0.1:$APP_PORT" "  Proxy:     your own, point it to 127.0.0.1:$APP_PORT"
     else
-        echo "$(t "  Прокси:   $PROXY" "  Proxy:     $PROXY")"
+        t_line "  Прокси:   $PROXY" "  Proxy:     $PROXY"
     fi
     if [ "$SOURCE" != none ]; then
-        echo "$(t "  Перенос:  $SOURCE. Старая панель будет остановлена (контейнеры и данные не удаляются)." "  Migrate:   $SOURCE. The old panel will be stopped (containers and data are not deleted).")"
+        t_line "  Перенос:  $SOURCE. Старая панель будет остановлена (контейнеры и данные не удаляются)." "  Migrate:   $SOURCE. The old panel will be stopped (containers and data are not deleted)."
     fi
     if [ "$EXTENDED" = true ]; then extended_summary; fi
     confirm "$(t 'Продолжить?' 'Continue?')" || die "$(t 'Отменено.' 'Cancelled.')"
@@ -1375,13 +1380,13 @@ on_exit() {
 # print_external_proxy tells the admin where to point their own proxy.
 print_external_proxy() {
     printf '%s\n' "${YELLOW}$(t "Reverse proxy не настроен: направьте свой прокси с HTTPS на http://127.0.0.1:$APP_PORT" "Reverse proxy is not configured: point your own HTTPS proxy to http://127.0.0.1:$APP_PORT")${RESET}"
-    echo "$(t 'Нужны заголовки Host, X-Forwarded-For, X-Forwarded-Proto, а для SSH-терминала нод - WebSocket (Upgrade, Connection).' \
-        'Forward paths unchanged. Pass Host, X-Forwarded-For and X-Forwarded-Proto headers, plus WebSocket (Upgrade, Connection) for the node SSH terminal.')"
-    echo "$(t 'Если прокси работает в Docker, ему нужен network_mode: host: панель слушает только 127.0.0.1.' \
-        'If the proxy runs in Docker, it needs network_mode: host, because the panel listens on 127.0.0.1 only.')"
+    t_line 'Нужны заголовки Host, X-Forwarded-For, X-Forwarded-Proto, а для SSH-терминала нод - WebSocket (Upgrade, Connection).' \
+        'Forward paths unchanged. Pass Host, X-Forwarded-For and X-Forwarded-Proto headers, plus WebSocket (Upgrade, Connection) for the node SSH terminal.'
+    t_line 'Если прокси работает в Docker, ему нужен network_mode: host: панель слушает только 127.0.0.1.' \
+        'If the proxy runs in Docker, it needs network_mode: host, because the panel listens on 127.0.0.1 only.'
     echo "$(t 'Примеры:' 'Examples:') https://aaasazan.github.io/gowave-docs/install/reverse-proxy/overview/"
-    echo "$(t 'Пока прокси не настроен, панель доступна только с этого сервера, создать администратора извне нельзя.' \
-        'Until the proxy is set up, the panel is reachable only from this server, so the admin cannot be created from outside.')"
+    t_line 'Пока прокси не настроен, панель доступна только с этого сервера, создать администратора извне нельзя.' \
+        'Until the proxy is set up, the panel is reachable only from this server, so the admin cannot be created from outside.'
 }
 
 print_done() {
@@ -1390,20 +1395,20 @@ print_done() {
     case $SOURCE in
     none)
         if [ "$PROXY" = external ]; then
-            echo "$(t 'Когда прокси заработает, откройте адрес и создайте администратора: это сделает первый, кто откроет панель.' \
-                'Once the proxy works, open the address and create the admin: whoever opens the panel first gets to do it.')"
+            t_line 'Когда прокси заработает, откройте адрес и создайте администратора: это сделает первый, кто откроет панель.' \
+                'Once the proxy works, open the address and create the admin: whoever opens the panel first gets to do it.'
         else
-            echo "$(t 'Откройте адрес и создайте администратора: это сделает первый, кто откроет панель.' \
-                'Open the address and create the admin: whoever opens the panel first gets to do it.')"
+            t_line 'Откройте адрес и создайте администратора: это сделает первый, кто откроет панель.' \
+                'Open the address and create the admin: whoever opens the panel first gets to do it.'
         fi
         ;;
     upstream)
-        echo "$(t 'Данные прежней панели перенесены, входите под прежним администратором.' \
-            'Upstream panel data has been migrated, log in with your existing admin.')"
+        t_line 'Данные прежней панели перенесены, входите под прежним администратором.' \
+            'Upstream panel data has been migrated, log in with your existing admin.'
         ;;
     pasarguard)
-        echo "$(t 'Перенесены пользователи PasarGuard и их HWID. Создайте администратора, затем настройте ноды, профили и хосты.' \
-            'PasarGuard users and their HWIDs have been migrated. Create an admin, then set up nodes, profiles and hosts.')"
+        t_line 'Перенесены пользователи PasarGuard и их HWID. Создайте администратора, затем настройте ноды, профили и хосты.' \
+            'PasarGuard users and their HWIDs have been migrated. Create an admin, then set up nodes, profiles and hosts.'
         ;;
     esac
     if [ "$DB_MODE" = docker ]; then
@@ -1413,13 +1418,13 @@ print_done() {
     fi
     echo "$(t 'Консоль:       ' 'Console:       ') gowave cli"
     if [ "$SOURCE" != none ]; then
-        echo "$(t "Старая панель остановлена и не запускается при загрузке. Её файлы остались в $SOURCE_DIR." \
-            "The old panel is stopped and will not start on boot. Its files are still in $SOURCE_DIR.")"
-        echo "$(t "Когда убедитесь, что всё работает, удалите её: cd $SOURCE_DIR && docker compose down" \
-            "Once you are sure everything works, remove it: cd $SOURCE_DIR && docker compose down")"
+        t_line "Старая панель остановлена и не запускается при загрузке. Её файлы остались в $SOURCE_DIR." \
+            "The old panel is stopped and will not start on boot. Its files are still in $SOURCE_DIR."
+        t_line "Когда убедитесь, что всё работает, удалите её: cd $SOURCE_DIR && docker compose down" \
+            "Once you are sure everything works, remove it: cd $SOURCE_DIR && docker compose down"
     fi
-    echo "$(t 'Повторный запуск установщика: обновление, смена домена, удаление.' \
-        'Run the installer again to update, change the domain or dashboard path, install a node, or uninstall.')"
+    t_line 'Повторный запуск установщика: обновление, смена домена, удаление.' \
+        'Run the installer again to update, change the domain or dashboard path, install a node, or uninstall.'
 }
 
 # ---------------------------------------------------------------- existing install
@@ -1497,7 +1502,7 @@ set_docker_image() {
     image=$(compose_image)
     wanted=$(panel_image)
     case $image in
-    *'${GOWAVE_IMAGE'*)
+    *"\${GOWAVE_IMAGE"*)
         image=$(env_get "$ENV_FILE" GOWAVE_IMAGE)
         case $image in
         '' | "$IMAGE_REPO" | "$IMAGE_REPO":*) ;;

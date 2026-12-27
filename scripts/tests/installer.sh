@@ -14,6 +14,24 @@ INSTALL_DIR=$WORK/panel
 mkdir -p "$INSTALL_DIR"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# A large ruleset must not cause an early grep exit to break ufw status under pipefail.
+(
+    have() { [ "$1" = ufw ]; }
+    run() { echo "$*"; }
+    ufw() {
+        [ "$1" = status ] || fail "unexpected ufw command"
+        printf 'Status: %s\n' "$state"
+        printf '%1048576s\n' ''
+        return "$result"
+    }
+    state=active result=0
+    [ "$(open_firewall)" = $'ufw allow 80/tcp\nufw allow 443/tcp' ] || fail 'active UFW skipped'
+    result=1
+    [ -z "$(open_firewall)" ] || fail 'failed UFW status accepted'
+    state=inactive result=0
+    [ -z "$(open_firewall)" ] || fail 'inactive UFW modified'
+)
+
 for value in /api api /api/sub api/sub /metrics metrics /a/../b ../b //evil /bad?x /a//b a//b 'two words'; do
     if normalize_panel_path "$value" >/dev/null; then fail "accepted $value"; fi
 done
@@ -158,7 +176,7 @@ printf 'GOWAVE_IMAGE=ghcr.io/aaasazan/gowave:dev\n' >"$ENV_FILE"
 [ "$(installed_channel)" = dev ] || fail 'legacy docker dev channel'
 reset_channel; GOWAVE_CHANNEL=stable; apply_channel; set_docker_image >/dev/null
 [ "$(env_get "$ENV_FILE" GOWAVE_IMAGE)" = ghcr.io/aaasazan/gowave:latest ] || fail 'legacy docker switch to stable'
-[ "$(compose_image)" = '${GOWAVE_IMAGE:-ghcr.io/aaasazan/gowave:latest}' ] || fail 'legacy compose rewritten'
+[ "$(compose_image)" = "\${GOWAVE_IMAGE:-ghcr.io/aaasazan/gowave:latest}" ] || fail 'legacy compose rewritten'
 MODE=native
 
 # Native installs repair old CLI files and links even under a restrictive umask.

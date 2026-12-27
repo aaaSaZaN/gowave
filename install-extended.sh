@@ -96,7 +96,7 @@ extended_ask_domain() {
         domain=$(ask "$prompt")
         domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
         domain=${domain%.}
-        if valid_domain "$domain" && ! printf '%s\n' "$@" | grep -Fxq -- "$domain"; then
+        if valid_domain "$domain" && ! printf '%s\n' "$@" | grep -Fx -- "$domain" >/dev/null; then
             if check_dns "$domain"; then printf '%s\n' "$domain"; return; fi
         else
             warn "$(t 'Укажите отдельное DNS-имя для этого сервиса.' 'Enter a separate DNS name for this service.')"
@@ -410,11 +410,11 @@ extended_stage_site() (
     install -d -o nobody -m 0700 "$stage/render"
     local templates=(A1 A2 A3 B1 B2 B3)
     code=${templates[RANDOM % ${#templates[@]}]}
-    output=$stage/render/site/$code
     # The upstream templates contain placeholders and must be rendered before serving.
     (cd "$stage" && run runuser -u nobody -- python3 -I -B "$source/assets/cover-sites/tools/generate.py" \
         --sites "$code" --out "$stage/render/site")
 
+    output=$stage/render/site/$code
     [ -s "$output/index.html" ] && [ -z "$(find "$output" ! -type d ! -type f -print -quit)" ] ||
         die "$(t 'Не удалось подготовить файлы сайта.' 'Could not render the cover site files.')"
     install -d -m 0755 "$output/docs" "$output/LICENSES"
