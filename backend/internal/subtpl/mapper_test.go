@@ -90,3 +90,23 @@ func parseMapperObject(t *testing.T, data string) *ojson.Object {
 	}
 	return value.(*ojson.Object)
 }
+
+func TestXrayJSONFlatSettings(t *testing.T) {
+	for _, tc := range []struct{ protocol, want string }{
+		{"vless", `{"address":"example.org","port":443,"id":"route-id","encryption":"custom","flow":"xtls-rprx-vision","email":"route-id"}`},
+		{"trojan", `{"address":"example.org","port":443,"password":"secret"}`},
+		{"shadowsocks", `{"address":"example.org","port":443,"password":"secret","method":"aes-128-gcm","uot":true,"UoTVersion":2}`},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			host := &Resolved{Protocol: tc.protocol, Address: "example.org", Port: 443, ID: "route-id", Encryption: "custom", Flow: "xtls-rprx-vision", Password: "secret", Method: "aes-128-gcm", UoT: true, UoTVersion: 2}
+			if tc.protocol == "vless" {
+				host.Mapper = parseMapperObject(t, `{"xrayJson":[{"op":"copy","from":"$self.settings.vnext[0].users[0].id","to":"settings.vnext[0].users[0].email"}]}`)
+			}
+			body := GenerateXrayJSON(XrayJSONParams{Hosts: []*Resolved{host}, Template: ojson.New()})
+			settings := get(ojson.MustParse(body), "0", "outbounds", "0", "settings")
+			if got := ojson.Stringify(settings); got != tc.want {
+				t.Fatalf("settings %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

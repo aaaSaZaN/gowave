@@ -20,6 +20,7 @@ import (
 
 // srrContext is ISRRContext.
 type srrContext struct {
+	OldXrayJSON                bool
 	UserAgent                  string
 	Hwid                       *hwidHeaders
 	IsExtendedClient           bool
@@ -143,7 +144,7 @@ func (h *Handler) responseRules(w http.ResponseWriter, r *http.Request) *srrCont
 	}
 	ctx := &srrContext{
 		UserAgent: *userAgent, Hwid: extractHwidHeaders(r), IsExtendedClient: extended,
-		ResponseType: result.ResponseType, IP: httpx.ClientIP(r), Settings: settings,
+		OldXrayJSON: result.OldXrayJSON, ResponseType: result.ResponseType, IP: httpx.ClientIP(r), Settings: settings,
 	}
 	if result.MatchedRule != nil {
 		name := result.MatchedRule.Name
@@ -163,6 +164,7 @@ func (h *Handler) responseRules(w http.ResponseWriter, r *http.Request) *srrCont
 		}
 		ctx.OverrideTemplateName = mods.SubscriptionTemplate
 		ctx.TemplateByExternalSquad = mods.SubscriptionTemplateByExternalSquad
+		ctx.OldXrayJSON = mods.XrayJSONFormat == "json-old"
 		ctx.IgnoreHostXrayJSONTemplate = mods.IgnoreHostXrayJSONTemplate
 		ctx.IgnoreServeJSON = mods.IgnoreServeJSONAtBaseSubscription
 		ctx.DisableHwidCheck = mods.DisableHwidCheck
@@ -331,7 +333,7 @@ func (h *Handler) renderRequest(ctx *srrContext, tplUser *subtpl.User, hosts []*
 	}
 
 	return subtpl.RenderRequest{
-		ResponseType: ctx.ResponseType, IsExtendedClient: ctx.IsExtendedClient,
+		OldXrayJSON: ctx.OldXrayJSON, ResponseType: ctx.ResponseType, IsExtendedClient: ctx.IsExtendedClient,
 		OverrideTemplateName: ctx.OverrideTemplateName, IgnoreHostXrayJSONTemplate: ctx.IgnoreHostXrayJSONTemplate,
 		Resolve: subtpl.ResolveOptions{
 			Settings: ctx.Settings.template(), Hosts: hosts, User: tplUser, HostOverrides: overrides, Fallback: fallback,

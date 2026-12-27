@@ -241,7 +241,7 @@ func TestRenderMatchesUpstream(t *testing.T) {
 								options.ExcludeHostsByTags[tag] = true
 							}
 						}
-						body, contentType := Render(RenderRequest{ResponseType: kind, IsExtendedClient: extended, IgnoreHostXrayJSONTemplate: ignore, Resolve: options}, lookup)
+						body, contentType := Render(RenderRequest{OldXrayJSON: true, ResponseType: kind, IsExtendedClient: extended, IgnoreHostXrayJSONTemplate: ignore, Resolve: options}, lookup)
 						want := golden[key]
 						if contentType != want.ContentType {
 							t.Errorf("content type %q, want %q", contentType, want.ContentType)

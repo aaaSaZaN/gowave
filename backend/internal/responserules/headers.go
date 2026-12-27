@@ -99,6 +99,12 @@ func Normalize(data []byte) ([]byte, error) {
 		if err := json.Unmarshal(raw, &mods); err != nil {
 			return nil, err
 		}
+		if raw, ok := mods["xrayJsonFormat"]; ok {
+			var format string
+			if json.Unmarshal(raw, &format) != nil || (format != "json" && format != "json-old") {
+				return nil, fmt.Errorf("xrayJsonFormat must be json or json-old")
+			}
+		}
 		rawHeaders := bytes.TrimSpace(mods["headers"])
 		if len(rawHeaders) == 0 || bytes.Equal(rawHeaders, []byte("null")) {
 			continue

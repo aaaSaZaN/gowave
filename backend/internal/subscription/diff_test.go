@@ -244,8 +244,30 @@ func TestHTTPMatchesUpstream(t *testing.T) {
 		t.Run(result.Name, func(t *testing.T) {
 			db := testdb.Open(t)
 			seedHTTPScenario(t, db, fixture, index)
+			// Upstream fixtures use nested settings, including in ETags and lengths.
+			path := result.Request.Path
+			if path == "/json" || path == "/v2ray-json" {
+				path = "/json-old"
+			} else if path == "" && strings.Contains(result.Response.Body, `"vnext"`) {
+				var rules SRRConfig
+				if err := json.Unmarshal(result.State.Settings["responseRules"], &rules); err != nil {
+					t.Fatal(err)
+				}
+				for i := range rules.Rules {
+					rule := &rules.Rules[i]
+					if rule.ResponseModifications == nil {
+						rule.ResponseModifications = &SRRResponseModifications{}
+					}
+					rule.ResponseModifications.XrayJSONFormat = "json-old"
+				}
+				raw, err := json.Marshal(rules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				setSettings(t, db, map[string]any{"response_rules": string(raw)})
+			}
 			router := subscriptionRouter(db, fixture.SubPublicDomain)
-			request := httptest.NewRequest("GET", "/api/sub/"+result.Request.ShortUUID+result.Request.Path, nil)
+			request := httptest.NewRequest("GET", "/api/sub/"+result.Request.ShortUUID+path, nil)
 			request.Header = map[string][]string{}
 			for name, value := range result.Request.Headers {
 				if name == "host" {

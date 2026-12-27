@@ -12,6 +12,7 @@ type Templates func(templateType, name string) (*ojson.Object, error)
 // RenderRequest mirrors IGenerateSubscription plus the SRR context fields
 // the renderer reads.
 type RenderRequest struct {
+	OldXrayJSON                bool
 	ResponseType               string
 	IsExtendedClient           bool
 	OverrideTemplateName       string
@@ -74,7 +75,8 @@ func Render(request RenderRequest, templates Templates) (body, contentType strin
 			return "", ContentTypes["XRAY_JSON"]
 		}
 		params := XrayJSONParams{
-			Hosts: hosts, IsExtendedClient: request.IsExtendedClient, Template: t,
+			OldXrayJSON: request.OldXrayJSON,
+			Hosts:       hosts, IsExtendedClient: request.IsExtendedClient, Template: t,
 			IgnoreHostXrayJSONTemplate: request.IgnoreHostXrayJSONTemplate,
 		}
 		if len(request.XrayPreviewCandidates) > 0 && len(request.Resolve.Hosts) == 1 && len(hosts) == 1 &&

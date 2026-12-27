@@ -341,6 +341,34 @@ func TestBaseSubscriptionHeadersAndBody(t *testing.T) {
 	}
 }
 
+func TestXrayJSONFormats(t *testing.T) {
+	db, user := subscriptionDB(t)
+	base := "/api/sub/" + user.ShortUUID
+	setSettings(t, db, map[string]any{"response_rules": `{"version":"1","rules":[
+ {"name":"old","enabled":true,"operator":"AND","conditions":[{"headerName":"user-agent","operator":"CONTAINS","value":"old"}],"responseType":"XRAY_JSON","responseModifications":{"xrayJsonFormat":"json-old"}},
+ {"name":"new","enabled":true,"operator":"AND","conditions":[],"responseType":"XRAY_JSON","responseModifications":{"xrayJsonFormat":"json"}}
+ ]}`})
+	router := subscriptionRouter(db)
+	for _, tc := range []struct {
+		path, agent string
+		nested      bool
+	}{
+		{"", "old", true}, {"", "new", false}, {"/json", "old", false}, {"/v2ray-json", "old", false}, {"/json-old", "new", true},
+	} {
+		w := get(router, base+tc.path, map[string]string{"User-Agent": tc.agent})
+		var configs []struct {
+			Outbounds []struct{ Settings map[string]any }
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &configs) != nil || len(configs) != 1 || len(configs[0].Outbounds) == 0 {
+			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body.String())
+		}
+		settings := configs[0].Outbounds[0].Settings
+		if (settings["vnext"] != nil) != tc.nested || (settings["id"] == user.VlessUUID) == tc.nested {
+			t.Fatalf("%s %s: unexpected settings %v", tc.path, tc.agent, settings)
+		}
+	}
+}
+
 func TestHiddenHostsReachXrayJSONInjector(t *testing.T) {
 	db, user := subscriptionDB(t)
 	router := subscriptionRouter(db)

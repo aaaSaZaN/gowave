@@ -39,6 +39,7 @@ type SRRCondition struct {
 }
 
 type SRRResponseModifications struct {
+	XrayJSONFormat                      string                `json:"xrayJsonFormat,omitempty"`
 	Headers                             responserules.Headers `json:"headers"`
 	ApplyHeadersToEnd                   bool                  `json:"applyHeadersToEnd"`
 	SubscriptionTemplate                string                `json:"subscriptionTemplate,omitempty"`
@@ -64,6 +65,7 @@ type SRREncryption struct {
 }
 
 type SRRMatcherResult struct {
+	OldXrayJSON  bool
 	Matched      bool
 	MatchedRule  *SRRRule
 	ResponseType string
@@ -247,6 +249,8 @@ func handleOverrideClientType(clientType string) SRRMatcherResult {
 		return SRRMatcherResult{Matched: true, ResponseType: "SINGBOX"}
 	case "mihomo":
 		return SRRMatcherResult{Matched: true, ResponseType: "MIHOMO"}
+	case "json-old":
+		return SRRMatcherResult{Matched: true, ResponseType: "XRAY_JSON", OldXrayJSON: true}
 	case "json", "v2ray-json":
 		return SRRMatcherResult{Matched: true, ResponseType: "XRAY_JSON"}
 	case "clash":

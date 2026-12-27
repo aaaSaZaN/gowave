@@ -9,6 +9,7 @@ import (
 
 // XrayJSONParams mirrors IGenerateConfigParams.
 type XrayJSONParams struct {
+	OldXrayJSON                bool
 	Hosts                      []*Resolved
 	InjectionHosts             []*Resolved
 	IsExtendedClient           bool
@@ -29,12 +30,12 @@ func GenerateXrayJSON(params XrayJSONParams) string {
 		}
 		base := xrayTemplate(params, host.XrayJSONTemplate)
 		if ojson.Truthy(base.Value("remnawave")) {
-			if injected := applyTemplateInjector(base, host, injectionHosts, params.IsExtendedClient); injected != nil {
+			if injected := params.applyTemplateInjector(base, host, injectionHosts); injected != nil {
 				configs = append(configs, injected)
 			}
 			continue
 		}
-		outbounds := []any{buildXrayOutbound(host, "proxy")}
+		outbounds := []any{params.buildXrayOutbound(host, "proxy")}
 		if existing, ok := base.Value("outbounds").([]any); ok {
 			outbounds = append(outbounds, existing...)
 		}
@@ -58,7 +59,7 @@ func xrayMeta(host *Resolved, isExtendedClient bool) any {
 	return ojson.Undefined
 }
 
-func buildXrayOutbound(host *Resolved, tag string) any {
+func (params XrayJSONParams) buildXrayOutbound(host *Resolved, tag string) any {
 	outbound := ojson.New("tag", tag, "protocol", host.Protocol, "settings", xrayProtocolSettings(host), "streamSettings", xrayStreamSettings(host))
 	if host.Mux != nil && host.Protocol != "masque" {
 		mux := ojson.New()
@@ -71,7 +72,52 @@ func buildXrayOutbound(host *Resolved, tag string) any {
 			outbound.Set("mux", mux)
 		}
 	}
-	return applyHostMapper(outbound, host.mapperOps("xrayJson"), host, false)
+	// Run stored mapper operations against their original paths before flattening.
+	outbound = applyHostMapper(outbound, host.mapperOps("xrayJson"), host, false).(*ojson.Object)
+	if !params.OldXrayJSON {
+		flattenXraySettings(outbound, host.Protocol)
+	}
+	return outbound
+}
+
+func singleXrayEntry(value any) *ojson.Object {
+	entries, _ := value.([]any)
+	if len(entries) != 1 {
+		return nil
+	}
+	entry, _ := entries[0].(*ojson.Object)
+	return entry
+}
+
+func flattenXraySettings(outbound *ojson.Object, protocol string) {
+	key := "servers"
+	switch protocol {
+	case "vless":
+		key = "vnext"
+	case "trojan", "shadowsocks":
+	default:
+		return
+	}
+	settings, _ := outbound.Value("settings").(*ojson.Object)
+	if settings == nil {
+		return
+	}
+	// A custom mapper can replace whole arrays. Never discard extra entries.
+	server := singleXrayEntry(settings.Value(key))
+	if server == nil {
+		return
+	}
+	flat := ojson.New().Spread(server)
+	if protocol == "vless" {
+		user := singleXrayEntry(server.Value("users"))
+		if user == nil {
+			return
+		}
+		flat.Delete("users")
+		flat.Spread(user)
+	}
+	settings.Delete(key)
+	outbound.Set("settings", flat.Spread(settings))
 }
 
 func xrayProtocolSettings(host *Resolved) *ojson.Object {
@@ -202,12 +248,12 @@ func splitAny(s, sep string) []any {
 	return append(parts, s[start:])
 }
 
-func buildTaggedOutbounds(hosts []*Resolved, entry *ojson.Object) []any {
+func (params XrayJSONParams) buildTaggedOutbounds(hosts []*Resolved, entry *ojson.Object) []any {
 	var out []any
 	switch {
 	case ojson.Truthy(entry.Value("useHostRemarkAsTag")):
 		for _, h := range hosts {
-			out = append(out, buildXrayOutbound(h, h.FinalRemark))
+			out = append(out, params.buildXrayOutbound(h, h.FinalRemark))
 		}
 	case ojson.Truthy(entry.Value("useHostTagAsTag")):
 		for _, h := range hosts {
@@ -215,7 +261,7 @@ func buildTaggedOutbounds(hosts []*Resolved, entry *ojson.Object) []any {
 			if len(h.Meta.Tags) > 0 && h.Meta.Tags[0] != "" {
 				tag = h.Meta.Tags[0]
 			}
-			out = append(out, buildXrayOutbound(h, tag))
+			out = append(out, params.buildXrayOutbound(h, tag))
 		}
 	default:
 		prefix := "proxy"
@@ -227,7 +273,7 @@ func buildTaggedOutbounds(hosts []*Resolved, entry *ojson.Object) []any {
 			if i > 0 {
 				tag = prefix + "-" + itoa(i+1)
 			}
-			out = append(out, buildXrayOutbound(h, tag))
+			out = append(out, params.buildXrayOutbound(h, tag))
 		}
 	}
 	return out
@@ -306,7 +352,7 @@ func sharesTag(a, b []string) bool {
 	return false
 }
 
-func applyTemplateInjector(base *ojson.Object, host *Resolved, all []*Resolved, isExtendedClient bool) any {
+func (params XrayJSONParams) applyTemplateInjector(base *ojson.Object, host *Resolved, all []*Resolved) any {
 	injector, _ := base.Value("remnawave").(*ojson.Object)
 	if injector == nil {
 		return nil
@@ -322,7 +368,7 @@ func applyTemplateInjector(base *ojson.Object, host *Resolved, all []*Resolved, 
 	}
 	var injected []any
 	if ojson.Truthy(injector.Value("addVirtualHostAsOutbound")) {
-		injected = append(injected, buildXrayOutbound(host, "proxy"))
+		injected = append(injected, params.buildXrayOutbound(host, "proxy"))
 	}
 	entries, _ := injector.Value("injectHosts").([]any)
 	for _, raw := range entries {
@@ -334,12 +380,12 @@ func applyTemplateInjector(base *ojson.Object, host *Resolved, all []*Resolved, 
 		if selector == nil {
 			continue
 		}
-		injected = append(injected, buildTaggedOutbounds(resolveInjectedHosts(selector, entry.Value("selectFrom"), host, all), entry)...)
+		injected = append(injected, params.buildTaggedOutbounds(resolveInjectedHosts(selector, entry.Value("selectFrom"), host, all), entry)...)
 	}
 	existing, _ := template.Value("outbounds").([]any)
 	outbounds := append(append([]any{}, injected...), existing...)
 	config := ojson.New().Spread(template).Set("outbounds", outbounds).Set("remarks", host.FinalRemark)
-	if isExtendedClient && host.ServerDescription != nil && *host.ServerDescription != "" {
+	if params.IsExtendedClient && host.ServerDescription != nil && *host.ServerDescription != "" {
 		config.Set("meta", ojson.New("serverDescription", js.DecodeBase64String(*host.ServerDescription)))
 	}
 	return config

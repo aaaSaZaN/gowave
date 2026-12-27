@@ -54,6 +54,20 @@ assert.deepEqual(saved.responseRules?.rules[0]?.responseModifications?.headers, 
     'X-Test': 'value'
 })
 
+for (const xrayJsonFormat of ['json', 'json-old', 'unknown']) {
+    const rule = {
+        ...config({}).rules[0],
+        responseType: 'XRAY_JSON',
+        responseModifications: { xrayJsonFormat }
+    }
+    const result = ResponseRulesConfigSchema.safeParse({ version: '1', rules: [rule] })
+    if (xrayJsonFormat === 'unknown') {
+        assert.equal(result.success, false)
+    } else {
+        assert.equal(result.data?.rules[0]?.responseModifications?.xrayJsonFormat, xrayJsonFormat)
+    }
+}
+
 const schema = ResponseRulesConfigSchema.toJSONSchema({ target: 'draft-07', io: 'input' })
 const rules = schema.properties?.['rules']
 assert.ok(rules && typeof rules === 'object' && rules.items && !Array.isArray(rules.items))
@@ -61,6 +75,9 @@ const rule = rules.items
 assert.ok(typeof rule === 'object')
 const modifications = rule.properties?.['responseModifications']
 assert.ok(modifications && typeof modifications === 'object')
+const format = modifications.properties?.['xrayJsonFormat']
+assert.ok(format && typeof format === 'object')
+assert.deepEqual(format.enum, ['json', 'json-old'])
 const headers = modifications.properties?.['headers']
 assert.ok(headers && typeof headers === 'object')
 assert.equal(headers.anyOf?.[0]?.type, 'object')

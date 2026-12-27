@@ -39,7 +39,13 @@ const headersSchema = z
 
 const baseResponseRuleSchema = ResponseRuleSchema.extend({
     responseModifications: upstreamModifications
-        .extend({ headers: headersSchema.optional() })
+        .extend({
+            headers: headersSchema.optional(),
+            xrayJsonFormat: z.enum(['json', 'json-old']).optional().meta({
+                description:
+                    'Xray outbound settings. Use json (flat, default) or json-old (nested) for older clients.'
+            })
+        })
         .optional()
         .meta({
             title: 'Response Modifications',
@@ -56,7 +62,7 @@ const responseRuleSchema = baseResponseRuleSchema.meta({
         .parse(ResponseRuleSchema.meta()?.['defaultSnippets'])
 })
 
-// Gowave uses header objects; all other fields follow the pinned upstream contract.
+// Extend the pinned contract with header objects and Xray format selection.
 export const ResponseRulesConfigSchema = UpstreamResponseRulesConfigSchema.extend({
     rules: z.array(responseRuleSchema)
 })
