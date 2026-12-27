@@ -38,7 +38,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -o /out/gowave ./cmd/server
 
 # Stage 3: Minimal runtime
-FROM alpine:3.24 AS final
+FROM alpine:3.25 AS final
 
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates tzdata \
