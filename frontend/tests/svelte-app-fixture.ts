@@ -3918,11 +3918,8 @@ async function verify({
             () => select<HTMLInputElement>('dialog[open] .saved-notice input'),
             'Saving a subscription page did not show the restart command'
         )
-        if (
-            savedSubpage.value !==
-            'docker compose -f /opt/gowave-subpage/docker-compose.yml restart subpage'
-        )
-            throw new Error('The restart command must target only the installed subpage service')
+        if (savedSubpage.value !== 'docker restart gowave-subpage')
+            throw new Error('The restart command must target the gowave-subpage container')
         getButton('Close', savedSubpage.closest('dialog')).click()
         await until(() => !savedSubpage.isConnected, 'The restart notice did not close')
 

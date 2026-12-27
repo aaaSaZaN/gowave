@@ -462,6 +462,7 @@ name: gowave-subpage
 services:
   subpage:
     image: $SUBPAGE_IMAGE
+    container_name: gowave-subpage
     restart: unless-stopped
     ports:
       - "127.0.0.1:$SUB_PORT:3010"
