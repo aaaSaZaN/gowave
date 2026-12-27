@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-// Fetches the Xray config validator (Xray-core compiled to WebAssembly) and
+// Fetches the Xray config validator (Gowave Checker) and
 // editor schemas, and precompresses the built dashboard for gzip delivery.
 //
 //   bun scripts/editor-assets.ts download [dir]   (default: public/assets)
 //   bun scripts/editor-assets.ts compress [dir]   (default: dist)
 //
-// Downloads are pinned by SHA-256 because wasm_exec.js runs in the dashboard
+// Downloads are pinned by SHA-256 because checker.js runs in the dashboard
 // origin. To update, download the new files, review them, and replace the hashes.
 
 import { createHash } from 'node:crypto'
@@ -16,13 +16,18 @@ import { constants, gzipSync } from 'node:zlib'
 const BASE_URL =
     process.env['EDITOR_ASSETS_URL'] || 'https://remnawave.github.io/xray-monaco-editor'
 
+const CHECKER_URL = 'https://github.com/gowave-labs/checker/releases/download/v1.0.0'
+
 const FILES: Record<string, { sha256: string; url?: string }> = {
-    'main.wasm': {
-        sha256: 'dce14aaa675b6360f366e30a3e382e0890f988f3aa8a7fbb9ff19ad6745000b7'
+    'checker_bg.wasm': {
+        url: `${CHECKER_URL}/checker_bg.wasm`,
+        sha256: 'aebc72f01958dfeb8ddc6a97df523ead064501f9b0204613e5f2f62f61ba9995'
     },
-    'wasm_exec.js': {
-        sha256: '0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14'
+    'checker.js': {
+        url: `${CHECKER_URL}/checker.js`,
+        sha256: '402a0c18635c3ccff26fb87bf7c82f6fb6b7d88962412ea778937e74a568fdcf'
     },
+    // Host fields and snippet fragments still use the detailed, localized schemas.
     'xray.schema.json': {
         sha256: '1cc9b2c8da54c9c800349865ee4a23115618506d89d731fac1f6bd8ada1ed30d'
     },
@@ -42,7 +47,7 @@ const FILES: Record<string, { sha256: string; url?: string }> = {
 // Text assets keep their originals for clients without gzip. The WebAssembly
 // runtime is only stored compressed; the server decompresses it when needed.
 const COMPRESSIBLE = new Set(['.css', '.js', '.json', '.svg', '.wasm'])
-const COMPRESSED_ONLY_FILES = new Set(['main.wasm'])
+const COMPRESSED_ONLY_FILES = new Set(['checker_bg.wasm'])
 const MIN_SIZE = 1024
 const FETCH_TIMEOUT_MS = 60_000
 
@@ -81,6 +86,11 @@ async function fetchAsset(name: string, url = `${BASE_URL}/${name}`) {
 
 async function download(dir: string) {
     fs.mkdirSync(dir, { recursive: true })
+    if (path.resolve(dir) === path.resolve('public/assets')) {
+        for (const legacy of ['main.wasm', 'wasm_exec.js']) {
+            fs.rmSync(path.join(dir, legacy), { force: true })
+        }
+    }
 
     for (const [name, { sha256: expected, url }] of Object.entries(FILES)) {
         const target = path.join(dir, name)

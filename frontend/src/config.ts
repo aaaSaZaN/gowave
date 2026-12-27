@@ -6,8 +6,8 @@ export const app = {
     githubIssues: 'https://github.com/aaaSaZaN/gowave/issues',
     githubOrg: 'https://github.com/aaaSaZaN',
     configEditor: {
-        wasmUrl: panelUrl('/assets/main.wasm'),
-        wasmJsUrl: panelUrl('/assets/wasm_exec.js'),
+        wasmUrl: panelUrl('/assets/checker_bg.wasm'),
+        wasmJsUrl: panelUrl('/assets/checker.js'),
         jsonSchemaUrl: panelUrl('/assets/xray.schema.json'),
         jsonSchemaCnUrl: panelUrl('/assets/xray.schema.cn.json')
     },

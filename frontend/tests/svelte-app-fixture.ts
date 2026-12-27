@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
     GetApiTokenScopesCommand,
@@ -26,12 +26,14 @@ const templateValidationCases = ['MIHOMO', 'STASH', 'CLASH', 'SINGBOX', 'STASH']
 
 // Runs inside Chromium after the app entry module.
 async function verify({
+    hasChecker,
     externalUuid,
     mihomoUuid,
     squadUuid,
     hostUuid,
     templateValidationCases
 }: {
+    hasChecker: boolean
     externalUuid: string
     mihomoUuid: string
     squadUuid: string
@@ -1360,6 +1362,14 @@ async function verify({
                 getButton('Save', saveAnyway).click()
                 await until(() => !saveAnyway.isConnected, 'Save confirmation did not close')
             }
+        }
+        if (hasChecker) {
+            await until(
+                () =>
+                    document.body.textContent.includes('LoG.logLevel:') &&
+                    select('.editor-paper .monaco-editor .squiggly-error'),
+                'Gowave Checker did not mark the mixed-case log level in Monaco'
+            )
         }
         await saveProfile()
         const configError = await until(
@@ -4454,12 +4464,13 @@ export function startSvelteFixture(output: string) {
         rawInbound: { tag: string; protocol: string }
         activeSquads: string[]
     }
+    const hasChecker = existsSync(join(output, 'assets/checker_bg.wasm'))
     const fixtureProfile = (name: string, viewPosition: number) => ({
         uuid: `44444444-4444-4444-8444-44444444444${viewPosition}`,
         name,
         viewPosition,
         tags: [] as string[],
-        config: {},
+        config: { LoG: { logLevel: 42 } } as Record<string, unknown>,
         inbounds: [] as ProfileInbound[],
         nodes: [] as { uuid: string; name: string; countryCode: string }[],
         createdAt: '2025-05-01T11:00:00Z',
@@ -5912,7 +5923,7 @@ export function startSvelteFixture(output: string) {
             if (!pathname.startsWith(panel)) return new Response(null, { status: 404 })
             if (pathname === `${panel}__verify.js`) {
                 return new Response(
-                    `(${verify.toString()})(${JSON.stringify({ externalUuid, mihomoUuid, squadUuid, hostUuid, templateValidationCases })});`,
+                    `(${verify.toString()})(${JSON.stringify({ hasChecker, externalUuid, mihomoUuid, squadUuid, hostUuid, templateValidationCases })});`,
                     {
                         headers: { 'Content-Type': 'text/javascript' }
                     }

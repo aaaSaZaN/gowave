@@ -15,7 +15,7 @@ Gowave combines a Go backend with a Svelte 5 frontend. Compatibility with `@remn
 - `scripts/` contains contract export/validation, subscription differential fixtures, and a node migration installer.
 - Root `README.md` links to the external project documentation and Ansible repository. For defaults, consult executable configuration (`backend/config/config.go`); the default SQLite filename is `gowave.db`.
 
-JavaScript source files (`.js`, `.mjs`, `.cjs`, and `.jsx`) are prohibited in this project. Use TypeScript for application code, scripts, and tests, and use `lang="ts"` in Svelte script blocks. Generated bundles and third-party runtime assets such as `wasm_exec.js` may be JavaScript.
+JavaScript source files (`.js`, `.mjs`, `.cjs`, and `.jsx`) are prohibited in this project. Use TypeScript for application code, scripts, and tests, and use `lang="ts"` in Svelte script blocks. Generated bundles and third-party runtime assets such as `checker.js` may be JavaScript.
 
 ## Commands and verification
 
@@ -58,7 +58,7 @@ just build
 - `just typecheck` verifies generated CSS declarations and runs svelte-check on the application and TypeScript on the Vite configuration, tooling, and browser tests under the shared strict options in `tsconfig.base.json`. Run `just css-types` after changing CSS class names and commit the generated `*.module.d.css.ts` files. `skipLibCheck` remains enabled for incompatible upstream declarations.
 - `just test-frontend` runs frontend unit and crypto interoperability tests with Bun's built-in test runner and checks response-rule schemas. `just test-browser` runs UI smoke checks using a local Chromium executable (`CHROMIUM_BIN` overrides its path). Backend tests and schema probes cover API compatibility.
 - Vite listens on `0.0.0.0:3333` with `strictPort` and proxies `/api` to `127.0.0.1:3000`. `just preview` serves an existing build on loopback port 3333 and proxies `/api` to the same backend. Start the API separately.
-- `just editor-assets download` fetches the hash-pinned Xray validator WASM, `wasm_exec.js`, and Xray, Sing-box, and Mihomo editor schemas into `frontend/public/assets/`. Run it before a local build if you need those editor features. After the build, `just editor-assets compress` writes `.gz` siblings into `frontend/dist` and keeps `main.wasm` only as `main.wasm.gz`. `just build-frontend-release` runs both steps around the build for releases and Docker. Monaco and the validator load lazily in the administrator's browser. See the asset-serving caveat below before changing their paths.
+- `just editor-assets download` fetches the hash-pinned Gowave Checker Rust/WASM module and `checker.js` from its GitHub release, plus Xray, Sing-box, and Mihomo editor schemas into `frontend/public/assets/`. Run it before a local build if you need those editor features. After the build, `just editor-assets compress` writes `.gz` siblings into `frontend/dist` and keeps `checker_bg.wasm` only as `checker_bg.wasm.gz`. `just build-frontend-release` runs both steps around the build for releases and Docker. Monaco and the validator load lazily in the administrator's browser. Xray profiles use the checker's embedded schema for completions and its diagnostics for markers. The Monaco patch limits schema validation suppression to `xray-config://` models. Hosts and snippets still use the standalone schemas. See the asset-serving caveat below before changing their paths.
 
 ### API contract checks
 

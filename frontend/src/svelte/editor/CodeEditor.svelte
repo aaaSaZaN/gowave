@@ -30,6 +30,10 @@
         compact?: boolean
         onchange: (text: string) => void
         onready?: (instance: editor.IStandaloneCodeEditor | null) => void
+        markers?: (
+            model: editor.ITextModel,
+            severity: editor.IMarkerData['severity']
+        ) => editor.IMarkerData[]
         onvalidate?: (error: string) => void
         ondiagnostics?: (diagnostics: EditorDiagnostic[]) => void
     }
@@ -43,6 +47,7 @@
         compact = false,
         onchange,
         onready,
+        markers: customMarkers,
         onvalidate,
         ondiagnostics
     }: Props = $props()
@@ -54,6 +59,17 @@
     let current = $state.raw<editor.IStandaloneCodeEditor | null>(null)
     let runtime: typeof import('@shared/utils/setup-monaco/setup-monaco') | undefined
     let updatingModel = false
+
+    $effect(() => {
+        const model = current?.getModel()
+        if (!model || !runtime || !customMarkers) return
+        const { monaco } = runtime
+        monaco.editor.setModelMarkers(
+            model,
+            'gowave',
+            customMarkers(model, monaco.MarkerSeverity.Error)
+        )
+    })
 
     function currentTheme(api: typeof editor): string {
         return editorTheme(api, theme.scheme, theme.palettes[theme.scheme])

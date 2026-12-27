@@ -57,6 +57,7 @@
   },
   "packageManager": "bun@1.4.5",
   "patchedDependencies": {
-    "sv-router@0.20.0": "patches/sv-router@0.20.0.patch"
+    "sv-router@0.20.0": "patches/sv-router@0.20.0.patch",
+    "monaco-editor@0.58.0": "patches/monaco-editor@0.58.0.patch"
   }
 }

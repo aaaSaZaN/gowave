@@ -1,5 +1,4 @@
 import { fetchWithProgress } from '@shared/utils/fetch-with-progress'
-import { loadScript } from '@shared/utils/load-script'
 import { app } from 'src/config'
 
 type ValidatorState =
@@ -8,10 +7,16 @@ type ValidatorState =
     | { status: 'ready' }
     | { status: 'failed'; error: string }
 
+interface Checker {
+    default(options: { module_or_path: ArrayBuffer }): Promise<unknown>
+    validate(config: string): string
+    schema(): string
+}
+
 const listeners = new Set<(state: ValidatorState) => void>()
 let state: ValidatorState = { status: 'idle' }
 let startup: Promise<void> | undefined
-let wasmBytes: ArrayBuffer | undefined
+let checker: Checker | undefined
 
 function publish(value: ValidatorState): void {
     state = value
@@ -24,42 +29,18 @@ function fail(reason: unknown): void {
 }
 
 async function initialize(): Promise<void> {
-    await loadScript(app.configEditor.wasmJsUrl)
-    const Go = window.Go
-    if (!Go) throw new Error('Xray validator runtime could not start')
-
-    wasmBytes ??= await fetchWithProgress(app.configEditor.wasmUrl, (progress) => {
+    const module: Checker = await import(/* @vite-ignore */ app.configEditor.wasmJsUrl)
+    const bytes = await fetchWithProgress(app.configEditor.wasmUrl, (progress) => {
         publish({ status: 'loading', progress })
     })
-    publish({ status: 'loading', progress: 100 })
-    const go = new Go()
-    const { instance } = await WebAssembly.instantiate(wasmBytes, go.importObject)
-    let notifyInitialized: (() => void) | undefined
-    let timeout: ReturnType<typeof setTimeout> | undefined
+    await module.default({ module_or_path: bytes })
+    checker = module
+    publish({ status: 'ready' })
+}
 
-    const initialized = new Promise<void>((resolve, reject) => {
-        timeout = setTimeout(
-            () => reject(new Error('Xray validator initialization timed out')),
-            60_000
-        )
-        notifyInitialized = resolve
-        window.onWasmInitialized = resolve
-    })
-
-    try {
-        const stopped = go.run(instance).then(() => {
-            throw new Error('Xray validator exited')
-        })
-        await Promise.race([initialized, stopped])
-        if (typeof window.XrayParseConfig !== 'function') {
-            throw new Error('Xray validator did not export its parser')
-        }
-        publish({ status: 'ready' })
-        void stopped.catch(fail)
-    } finally {
-        clearTimeout(timeout)
-        if (window.onWasmInitialized === notifyInitialized) delete window.onWasmInitialized
-    }
+export function getXrayChecker(): Checker {
+    if (!checker) throw new Error('Xray validator is unavailable')
+    return checker
 }
 
 export function getXrayValidatorState(): ValidatorState {

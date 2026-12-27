@@ -1,0 +1,16 @@
+diff --git a/esm/vs/languages/features/json/jsonWorker.js b/esm/vs/languages/features/json/jsonWorker.js
+index 14ad243e99854ffd483bcbe78c60f879d492cdea..a729cdc289e6a4b0ac3aa02b66c5b3449e9e63ff 100644
+--- a/esm/vs/languages/features/json/jsonWorker.js
++++ b/esm/vs/languages/features/json/jsonWorker.js
+@@ -30,7 +30,10 @@ class JSONWorker {
+     let document = this._getTextDocument(uri);
+     if (document) {
+       let jsonDocument = this._languageService.parseJSONDocument(document);
+-      return this._languageService.doValidation(document, jsonDocument, this._languageSettings);
++      const settings = uri.startsWith("xray-config://")
++        ? { ...this._languageSettings, schemaValidation: "ignore" }
++        : this._languageSettings;
++      return this._languageService.doValidation(document, jsonDocument, settings);
+     }
+     return Promise.resolve([]);
+   }

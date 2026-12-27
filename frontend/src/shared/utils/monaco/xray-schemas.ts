@@ -3,6 +3,7 @@ import consola from '@shared/lib/logger'
 import { setupHostJsonFields, setupHostMapperSchema } from '@shared/utils/monaco/host-schemas'
 import { registerJsonSchema } from '@shared/utils/monaco/json-schema-registry'
 import { setupNodePluginSchema, setupSharedListSchema } from '@shared/utils/monaco/plugin-schemas'
+import { getXrayChecker } from '@shared/utils/xray/validator'
 import axios from 'axios'
 import { app } from 'src/config'
 
@@ -16,15 +17,6 @@ interface ISchemaNode {
 interface IXraySchema {
     $ref?: unknown
     definitions?: Record<string, ISchemaNode | undefined>
-}
-
-function allowLegacyWebsocketAlias(schema: IXraySchema): void {
-    const network = schema.definitions?.['StreamSettingsObject']?.properties?.['network'] as
-        | { anyOf?: { const?: unknown; title?: string }[] }
-        | undefined
-    if (!network?.anyOf || network.anyOf.some((value) => value.const === 'ws')) return
-
-    network.anyOf.push({ const: 'ws', title: 'websocket (legacy alias: ws)' })
 }
 
 const DEFINITIONS_REF_PREFIX = '#/definitions/'
@@ -117,25 +109,11 @@ const resolveRootNode = (schema: IXraySchema | undefined): ISchemaNode | undefin
 }
 
 export const MonacoSetupFeature = {
-    setup: async (
-        currentLanguage: string,
-        snippets: GetSnippetsCommand.Response['response']['snippets']
-    ) => {
+    setup: (snippets: GetSnippetsCommand.Response['response']['snippets']) => {
         try {
             const snippetNames = snippets.map((s) => s.name)
 
-            let { jsonSchemaUrl } = app.configEditor
-            switch (currentLanguage) {
-                case 'zh':
-                    jsonSchemaUrl = app.configEditor.jsonSchemaCnUrl
-                    break
-                default:
-                    jsonSchemaUrl = app.configEditor.jsonSchemaUrl
-            }
-
-            const response = await axios.get(jsonSchemaUrl)
-            const schema = response.data
-            allowLegacyWebsocketAlias(schema)
+            const schema = JSON.parse(getXrayChecker().schema())
 
             const snippetDescriptions = snippets.map((snippet) => {
                 const snippetJson = JSON.stringify(snippet.snippet, null, 1)

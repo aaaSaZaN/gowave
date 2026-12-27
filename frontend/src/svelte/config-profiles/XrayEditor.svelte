@@ -6,8 +6,9 @@
     } from '@remnawave/backend-contract'
     import { XRAY_CORE_TEMPLATE_LIST_LINK } from '@shared/constants/templates'
     import { MonacoSetupFeature } from '@shared/utils/monaco/xray-schemas'
-    import { prepareXrayConfig } from '@shared/utils/xray/prepare-config'
+    import { diagnoseXray, xrayMarkers } from '@shared/utils/xray/diagnostics'
     import {
+        getXrayChecker,
         getXrayValidatorState,
         startXrayValidator,
         subscribeXrayValidator
@@ -53,8 +54,10 @@
         new Map(snippets.map((snippet) => [snippet.name, snippet.snippet]))
     )
     let validation = $state<string | null | undefined>(undefined)
+    let issues = $state.raw<ReturnType<typeof diagnoseXray>['issues']>([])
     let validationTime = $state('')
     let applyCheck = $state.raw<ConfigApplyCheck>()
+    let saving = $state(false)
     let confirmSave = $state(false)
     const configValid = $derived(validator.status === 'ready' && validation === null)
     let importOpen = $state(false)
@@ -95,8 +98,7 @@
             void queryClient.invalidateQueries({
                 queryKey: computedProfileQuery(updated.uuid).queryKey
             })
-        },
-        onError: (error) => report(error, 'Update Config Profile')
+        }
     }))
 
     onMount(() => {
@@ -110,7 +112,7 @@
     })
 
     $effect(() => {
-        void MonacoSetupFeature.setup(locale.language, snippets)
+        if (validator.status === 'ready') MonacoSetupFeature.setup(snippets)
     })
 
     $effect(() => {
@@ -118,30 +120,27 @@
         const text = draft
         const map = snippetsByName
         const timeout = setTimeout(() => {
-            validation = validate(text, map)
+            try {
+                const result = diagnoseXray(text, map, getXrayChecker().validate)
+                issues = result.issues
+                validation = result.error
+            } catch (reason) {
+                issues = []
+                validation = reason instanceof Error ? reason.message : t('common.message.error')
+            }
             validationTime = new Date().toTimeString().slice(0, 8)
         }, 175)
         return () => clearTimeout(timeout)
     })
 
-    function validate(text: string, map: ReadonlyMap<string, unknown>): string | null {
-        const prepared = prepareXrayConfig(text, map)
-        if ('error' in prepared) return prepared.error
-        try {
-            if (!window.XrayParseConfig) return 'Xray validator is unavailable'
-            return window.XrayParseConfig(prepared.config) || null
-        } catch (reason) {
-            return reason instanceof Error ? reason.message : t('common.message.error')
-        }
-    }
-
     function updateDraft(text: string): void {
         draft = text
+        issues = []
         validation = undefined
     }
 
-    function saveConfig(): void {
-        if (save.isPending) return
+    async function saveConfig(): Promise<void> {
+        if (saving) return
         let config: unknown
         try {
             config = JSON.parse(draft)
@@ -153,7 +152,14 @@
             })
             return
         }
-        save.mutate(config)
+        saving = true
+        try {
+            await save.mutateAsync(config)
+        } catch (reason) {
+            report(reason, 'Update Config Profile')
+        } finally {
+            saving = false
+        }
     }
 
     function report(reason: unknown, title = t('common.message.error')): void {
@@ -196,10 +202,11 @@
     {#snippet children()}
         <CodeEditor
             language="json"
+            markers={(model, severity) => xrayMarkers(model, issues, severity)}
             modelUri={`xray-config://${profile.uuid}/config.json`}
             label={t('config-profiles-grid.widget.xray-config')}
             value={draft}
-            readOnly={save.isPending}
+            readOnly={saving}
             onchange={updateDraft}
             onready={(value) => {
                 current = value
@@ -216,13 +223,13 @@
                 <p class="loading" role="status">
                     <span class="loading-spinner" aria-hidden="true"></span>
                     <code
-                        >Xray Core (WASM) is loading...
+                        >Gowave Checker is loading...
                         {validator.status === 'loading' ? validator.progress : 0}%</code
                     >
                 </p>
             {:else if validator.status === 'failed'}
                 <p role="alert">
-                    <code>Xray Core (WASM) is not running. Validation is unavailable.</code>
+                    <code>Gowave Checker is not running. Validation is unavailable.</code>
                 </p>
                 <Button size="compact-xs" color="red" variant="light" onclick={startXrayValidator}
                     >{t('restart-node-button.feature.restart')}</Button
@@ -240,7 +247,7 @@
         <EditorActions
             {current}
             value={draft}
-            saving={save.isPending}
+            {saving}
             onsave={saveConfig}
             oncopy={() =>
                 notifications.show({
