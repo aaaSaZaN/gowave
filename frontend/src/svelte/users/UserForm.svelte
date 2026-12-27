@@ -201,7 +201,7 @@
     actions={headerActions}
     inlineActions
 >
-    <form onsubmit={submit} class:editing={!!original}>
+    <form onsubmit={submit} class={{ editing: !!original }}>
         <div class="form-columns">
             <div class="form-column">
                 {#if original && identity}
@@ -460,10 +460,12 @@
                                 style:height={`${Math.min(200, Math.max(1, visibleSquads.length) * 80)}px`}
                             >
                                 {#each visibleSquads as squad (squad.uuid)}
-                                    {@const info = squadInfo.get(squad.uuid)}
+                                    {const info = $derived(squadInfo.get(squad.uuid))}
                                     <div
-                                        class="squad"
-                                        class:selected={chosenSquads.includes(squad.uuid)}
+                                        class={[
+                                            'squad',
+                                            { selected: chosenSquads.includes(squad.uuid) }
+                                        ]}
                                     >
                                         <label class="checkbox">
                                             <input

@@ -30,11 +30,11 @@
     const negative = $derived(comparison?.startsWith('-'))
 </script>
 
-<div class="metric-card" class:compact-on-mobile={mobileLabel !== undefined}>
+<div class={['metric-card', { 'compact-on-mobile': mobileLabel !== undefined }]}>
     <ThemeIcon class="metric-icon" {icon} tone={color} size={44} iconSize={24} radius="lg" />
     <div class="metric-copy">
         <p class={[metric['title'], 'metric-primary-title']} title={label}>{label}</p>
-        <p class={[metric['value'], 'metric-value']} class:text-value={valueFont === 'text'}>
+        <p class={[metric['value'], 'metric-value', { 'text-value': valueFont === 'text' }]}>
             {typeof value === 'number' ? formatInt(value) : value}
         </p>
         {#if mobileLabel}

@@ -134,6 +134,12 @@ jobs:
         with:
           bun-version: '1.4.5'
 
+      - uses: actions/setup-go@v7
+        if: startsWith(github.head_ref, 'dependabot/go_modules/')
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false

@@ -10,8 +10,7 @@
 </script>
 
 <div
-    class="loading-state"
-    class:compact
+    class={['loading-state', { compact }]}
     role="status"
     aria-label={text ?? label ?? (locale.ready ? locale.t('common.message.loading') : 'Loading…')}
     style:--height={height}

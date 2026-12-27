@@ -73,10 +73,12 @@
             {#if reports.data.records.length}
                 <ul>
                     {#each reports.data.records as record (record.id)}
-                        {@const xray = record.report.xrayReport}
-                        {@const action = record.report.actionReport}
-                        {@const processedAt = dates.format(new Date(action.processedAt))}
-                        {@const willUnblockAt = dates.format(new Date(action.willUnblockAt))}
+                        {const xray = $derived(record.report.xrayReport)}
+                        {const action = $derived(record.report.actionReport)}
+                        {const processedAt = $derived(dates.format(new Date(action.processedAt)))}
+                        {const willUnblockAt = $derived(
+                            dates.format(new Date(action.willUnblockAt))
+                        )}
                         <li>
                             <h3>
                                 <a

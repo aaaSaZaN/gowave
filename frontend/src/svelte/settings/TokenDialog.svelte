@@ -168,7 +168,7 @@
                 </div>
                 <div class="meta-cell">
                     <span class="meta-label">{t('api-tokens-card.widget.col-expires')}</span>
-                    <span class="meta-value" class:expired={isExpired}>
+                    <span class={['meta-value', { expired: isExpired }]}>
                         {formatTimeUtil({
                             time: current.expireAt,
                             template: 'TIME_FIRST_DATETIME',
@@ -218,7 +218,7 @@
                 {#each resources.filter((resource) =>
                     countSelected(resource.endpoints, granted)
                 ) as resource (resource.resource)}
-                    {@const open = expanded.has(resource.resource)}
+                    {const open = $derived(expanded.has(resource.resource))}
                     <div class="resource-row">
                         <div class="resource-header">
                             <button
@@ -227,7 +227,7 @@
                                 aria-expanded={open}
                                 onclick={() => toggleResource(resource.resource)}
                             >
-                                <span class="chevron" class:open>
+                                <span class={['chevron', { open }]}>
                                     <Icon name="TbChevronRight" size={14} />
                                 </span>
                                 <span class="resource-name"
@@ -314,7 +314,7 @@
                     </div>
                     <div class="resources-list">
                         {#each resources as resource (resource.resource)}
-                            {@const open = expanded.has(resource.resource)}
+                            {const open = $derived(expanded.has(resource.resource))}
                             <div class="resource-row">
                                 <div class="resource-header">
                                     <button
@@ -323,7 +323,7 @@
                                         aria-expanded={open}
                                         onclick={() => toggleResource(resource.resource)}
                                     >
-                                        <span class="chevron" class:open>
+                                        <span class={['chevron', { open }]}>
                                             <Icon name="TbChevronRight" size={14} />
                                         </span>
                                         <span class="resource-name"
@@ -347,14 +347,15 @@
                                             }
                                         ] as group (group.kind)}
                                             {#if group.keys.length}
-                                                {@const groupId = `${id}-${resource.resource}-${group.kind}`}
-                                                {@const allChecked = group.keys.every((key) =>
-                                                    selected.has(key)
+                                                {const groupId = $derived(
+                                                    `${id}-${resource.resource}-${group.kind}`
+                                                )}
+                                                {const allChecked = $derived(
+                                                    group.keys.every((key) => selected.has(key))
                                                 )}
                                                 <label
                                                     for={groupId}
-                                                    class="kind-pill"
-                                                    class:active={allChecked}
+                                                    class={['kind-pill', { active: allChecked }]}
                                                 >
                                                     <Checkbox
                                                         id={groupId}
@@ -378,8 +379,10 @@
                                     <ul class="endpoint-list">
                                         {#each resource.endpoints as endpoint (endpoint.key)}
                                             <li
-                                                class="endpoint-row"
-                                                class:checked={selected.has(endpoint.key)}
+                                                class={[
+                                                    'endpoint-row',
+                                                    { checked: selected.has(endpoint.key) }
+                                                ]}
                                             >
                                                 <label
                                                     for={`${id}-${endpoint.key}`}

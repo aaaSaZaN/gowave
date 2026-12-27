@@ -78,8 +78,8 @@
                     </summary>
                     <div class="branch">
                         {#each orderedInbounds as inbound (inbound.uuid)}
-                            {@const entries = hostsByInbound.get(inbound.uuid) ?? []}
-                            <details class:inactive={!activeIds.has(inbound.uuid)}>
+                            {const entries = $derived(hostsByInbound.get(inbound.uuid) ?? [])}
+                            <details class={{ inactive: !activeIds.has(inbound.uuid) }}>
                                 <summary>
                                     <Icon name="TbChevronRight" size={16} />
                                     <Icon name="TbTag" size={14} />{inbound.tag}<small

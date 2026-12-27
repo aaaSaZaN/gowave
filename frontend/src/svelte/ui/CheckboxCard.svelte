@@ -22,7 +22,7 @@
     const id = $props.id()
 </script>
 
-<label for={id} class:checked>
+<label for={id} class={{ checked }}>
     <ThemeIcon {icon} {tone} />
     <span>{label}</span>
     <Checkbox

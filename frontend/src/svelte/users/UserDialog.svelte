@@ -316,9 +316,13 @@
                 <div class="identity-metrics identity-section">
                     <Tooltip block text={t('create-user-modal.widget.expiry-date')}>
                         <div
-                            class="expiry"
-                            class:expired={expiryDays <= 0}
-                            class:ending={expiryDays > 0 && expiryDays <= 7}
+                            class={[
+                                'expiry',
+                                {
+                                    expired: expiryDays <= 0,
+                                    ending: expiryDays > 0 && expiryDays <= 7
+                                }
+                            ]}
                         >
                             <Icon name="TbCalendar" size={18} />
                             <span>{dayjs(user.expireAt).format('DD.MM.YYYY HH:mm')}</span>

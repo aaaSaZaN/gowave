@@ -18,7 +18,7 @@
     const parts = $derived(parseColoredTextUtil(branding?.title || '{cyan}Go{white}wave'))
 </script>
 
-<a class="brand" class:compact href={p(ROUTES.DASHBOARD.HOME)}>
+<a class={['brand', { compact }]} href={p(ROUTES.DASHBOARD.HOME)}>
     <img
         src={branding?.logoUrl || fallback}
         alt=""

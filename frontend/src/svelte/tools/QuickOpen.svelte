@@ -47,8 +47,8 @@
     />
     <div class="targets">
         {#each targets as [entity, label] (entity)}
-            {@const id = values[entity]?.trim() ?? ''}
-            {@const valid = validEntityId(entity, id)}
+            {const id = $derived(values[entity]?.trim() ?? '')}
+            {const valid = $derived(validEntityId(entity, id))}
             <form
                 onsubmit={(event) => {
                     event.preventDefault()

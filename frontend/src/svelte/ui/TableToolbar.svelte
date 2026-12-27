@@ -28,7 +28,7 @@
     } = $props()
 </script>
 
-<div class="table-toolbar" class:layered>
+<div class={['table-toolbar', { layered }]}>
     {@render actions?.()}
     <ActionIcon
         icon={density.icon}

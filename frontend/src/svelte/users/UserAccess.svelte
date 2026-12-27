@@ -22,15 +22,12 @@
     let { userId, section }: { userId: number; section: 'access' | 'history' } = $props()
     let t = $derived(locale.t)
     type Request = GetUserSubscriptionRequestHistoryCommand.Response['response']['records'][number]
-    type HistoryColumn =
-        | 'id'
-        | 'requestIp'
-        | 'userAgent'
-        | 'requestAt'
-        | 'srrRuleName'
-        | 'srrResponseType'
+    type HistoryColumn = RecordColumn<
+        Request,
+        'id' | 'requestIp' | 'userAgent' | 'requestAt' | 'srrRuleName' | 'srrResponseType'
+    >
 
-    let columns = $derived<RecordColumn<Request, HistoryColumn>[]>([
+    let columns = $derived<HistoryColumn[]>([
         {
             key: 'id',
             label: 'ID',
@@ -197,7 +194,7 @@
                 {:else if column === 'userAgent' ||
                     column === 'srrRuleName' ||
                     column === 'srrResponseType'}
-                    {@const raw = record[column]}
+                    {const raw = $derived(record[column])}
                     {#if raw}
                         <button
                             class="mantine-UnstyledButton-root cell-copy"

@@ -44,7 +44,7 @@
 {:else}
     <div class="summary">
         <div class="line">
-            <span class:active={!!active} class="logo"><Icon name="XrayLogo" size={20} /></span>
+            <span class={['logo', { active: !!active }]}><Icon name="XrayLogo" size={20} /></span>
             {#if active}
                 <strong>{active.name}</strong
                 ><span class="count"><Icon name="TbTag" size={12} />{selected.length}</span>

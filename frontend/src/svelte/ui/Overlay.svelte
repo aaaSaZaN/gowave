@@ -89,20 +89,26 @@
         backdropPointer = undefined
     }}
     closedby={preventClose ? 'none' : 'closerequest'}
-    class={['panel-overlay', className]}
-    class:mobile-fullscreen={fullscreenOnMobile}
-    class:drawer
-    class:modal={!drawer}
-    class:large-padding={largePadding}
+    class={[
+        'panel-overlay',
+        className,
+        {
+            'mobile-fullscreen': fullscreenOnMobile,
+            drawer,
+            modal: !drawer,
+            'large-padding': largePadding
+        }
+    ]}
     style:--drawer-width={`${width}px`}
 >
     <div class="drawer-content">
         {#if !hideHeader}
             <header class="overlay-header">
                 <div
-                    class="overlay-heading"
-                    class:with-inline-actions={inlineActions}
-                    class:wrap-actions={wrapActions}
+                    class={[
+                        'overlay-heading',
+                        { 'with-inline-actions': inlineActions, 'wrap-actions': wrapActions }
+                    ]}
                 >
                     <ThemeIcon {icon} {tone} />
                     <div class="overlay-title">

@@ -520,8 +520,7 @@
             <EmptyState icon="PiCpu" label={t('common.message.nothing-found')} />
         {:else}
             <div
-                class="scroll"
-                class:cards={mode === 'cards'}
+                class={['scroll', { cards: mode === 'cards' }]}
                 bind:this={area}
                 bind:clientHeight={height}
                 onscroll={(event) => (offset = event.currentTarget.scrollTop)}
@@ -529,8 +528,8 @@
                 {#if mode === 'cards'}
                     <ul aria-label={t('constants.nodes')}>
                         {#each cardItems as item, index (item.key)}
-                            {@const node = visible[item.index]}
-                            {@const gap = item.start - (cardItems[index - 1]?.end ?? 0)}
+                            {const node = $derived(visible[item.index])}
+                            {const gap = $derived(item.start - (cardItems[index - 1]?.end ?? 0))}
                             {#if gap > 0}
                                 <li aria-hidden="true" style:height={`${gap}px`}></li>
                             {/if}
@@ -569,12 +568,13 @@
                             <tr>
                                 <th scope="col">{t('common.action.select')}</th>
                                 {#each columns as column (column)}
-                                    {@const direction =
+                                    {const direction = $derived(
                                         sort?.column === column
                                             ? sort.descending
                                                 ? 'descending'
                                                 : 'ascending'
-                                            : 'none'}
+                                            : 'none'
+                                    )}
                                     <th scope="col" aria-sort={direction}>
                                         <button
                                             class="mantine-UnstyledButton-root table-sort-button"

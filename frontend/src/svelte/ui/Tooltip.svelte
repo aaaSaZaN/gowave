@@ -126,8 +126,7 @@
 
 <span
     bind:this={trigger}
-    class={`tooltip-trigger ${className}`.trim()}
-    class:block
+    class={['tooltip-trigger', className, { block }]}
     aria-describedby={open ? id : undefined}
 >
     {@render children()}

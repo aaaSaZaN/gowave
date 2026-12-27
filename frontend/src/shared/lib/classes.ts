@@ -1,13 +1,6 @@
-type ClassValue =
-    | string
-    | number
-    | boolean
-    | null
-    | undefined
-    | ClassValue[]
-    | Record<string, unknown>
+type ClassArg = string | number | boolean | null | undefined | ClassArg[] | Record<string, unknown>
 
-export default function clsx(...values: ClassValue[]): string {
+export default function clsx(...values: ClassArg[]): string {
     const classes: string[] = []
     for (const value of values) {
         if (!value) continue

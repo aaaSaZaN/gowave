@@ -63,7 +63,7 @@
     empty: string,
     inbound: boolean
 )}
-    <section class="traffic" class:inbound aria-label={heading}>
+    <section class={['traffic', { inbound }]} aria-label={heading}>
         <h3>
             <Icon name={inbound ? 'PiArrowDownDuotone' : 'PiArrowUpDuotone'} size={16} />
             {heading}
@@ -93,7 +93,7 @@
 {/snippet}
 
 {#snippet direction(label: string, value: string, upload: boolean)}
-    <div class="direction" class:upload>
+    <div class={['direction', { upload }]}>
         <dt>
             <Icon name={upload ? 'PiArrowUpDuotone' : 'PiArrowDownDuotone'} size={12} />
             {label}

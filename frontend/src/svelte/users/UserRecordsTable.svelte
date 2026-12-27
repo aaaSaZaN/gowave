@@ -183,7 +183,7 @@
             <thead>
                 <tr>
                     {#each visible as key (key)}
-                        {@const column = byKey.get(key)}
+                        {const column = $derived(byKey.get(key))}
                         <th
                             scope="col"
                             aria-sort={sort === key
@@ -198,10 +198,10 @@
                                     type="button"
                                     class="mantine-UnstyledButton-root drag"
                                     aria-label={`Reorder ${columnLabel(key)}`}
-                                    use:reorderHandle={{
+                                    {@attach reorderHandle(() => ({
                                         axis: 'x',
                                         drop: (target) => reorder(key, target)
-                                    }}
+                                    }))}
                                     onkeydown={(event) => {
                                         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
                                             return
@@ -396,7 +396,7 @@
         close={() => (popup = undefined)}
     >
         {#if popup.mode === 'filter' && popup.key}
-            {@const key = popup.key}
+            {const key = $derived(popup.key)}
             <input
                 class="gw-input filter"
                 type="search"

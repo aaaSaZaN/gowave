@@ -64,11 +64,16 @@
 />
 
 <div
-    class={['dashboard', shell['appShellFadeIn']]}
-    class:sidebar
-    class:mobile={mobile.current}
-    class:wide={wide.current && !sidebar}
-    class:sidebar-pinned={sidebar && !mobile.current && showDesktopNav}
+    class={[
+        'dashboard',
+        shell['appShellFadeIn'],
+        {
+            sidebar,
+            mobile: mobile.current,
+            wide: wide.current && !sidebar,
+            'sidebar-pinned': sidebar && !mobile.current && showDesktopNav
+        }
+    ]}
 >
     <header class={['dashboard-header', shell['header']]}>
         <div class={shell['brandRow']}>
@@ -125,8 +130,7 @@
         {/if}
         <aside
             id="dashboard-sidebar"
-            class={['dashboard-sidebar', shell['sidebarWrapper']]}
-            class:nav-open={navOpen}
+            class={['dashboard-sidebar', shell['sidebarWrapper'], { 'nav-open': navOpen }]}
             inert={!navOpen}
             aria-hidden={!navOpen}
         >
@@ -163,8 +167,7 @@
     <div class="dashboard-content">
         <TelegramBanner />
         <div
-            class="route-content"
-            class:pending={Boolean($navigationPending)}
+            class={['route-content', { pending: Boolean($navigationPending) }]}
             aria-busy={Boolean($navigationPending)}
             inert={Boolean($navigationPending)}
             bind:this={page}

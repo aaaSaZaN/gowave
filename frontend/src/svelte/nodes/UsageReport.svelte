@@ -130,8 +130,7 @@
         </div>
         <section
             aria-label="Daily traffic by node"
-            class:empty={!hasChart}
-            class="daily"
+            class={['daily', { empty: !hasChart }]}
             style:--empty-chart-height={isUser ? '400px' : '600px'}
         >
             {#if hasChart}

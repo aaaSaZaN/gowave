@@ -35,15 +35,13 @@ self.MonacoEnvironment = {
     }
 }
 
-interface ILegacyWebWorkerOptions {
+interface LegacyWorkerOptions {
     createData?: unknown
     label?: string
     moduleId?: string
 }
 
-type WebWorkerOptions =
-    | ILegacyWebWorkerOptions
-    | Parameters<typeof monaco.editor.createWebWorker>[0]
+type WebWorkerOptions = LegacyWorkerOptions | Parameters<typeof monaco.editor.createWebWorker>[0]
 
 const nativeCreateWebWorker = monaco.editor.createWebWorker
 

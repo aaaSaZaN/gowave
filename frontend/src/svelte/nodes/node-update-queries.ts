@@ -61,9 +61,8 @@ const updatesResponse = z.object({
     }) satisfies z.ZodType<IUpdatesCheckResponse>
 })
 
-export type NodeUpdate =
-    | { type: UpdateComponent; version: string }
-    | { type: 'core'; downloadUrl: string }
+type CoreDownload = { type: 'core'; downloadUrl: string }
+export type NodeUpdate = { type: UpdateComponent; version: string } | CoreDownload
 
 function updatesUrl(nodeId: string): string {
     return `/api/nodes/${encodeURIComponent(nodeId)}/updates`

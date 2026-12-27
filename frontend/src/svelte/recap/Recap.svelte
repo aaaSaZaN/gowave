@@ -110,7 +110,7 @@
         <p role="alert">{recap.error.message}</p>
         <Button onclick={() => void recap.refetch()}>{t('common.action.try-again')}</Button>
     {:else}
-        {@const data = recap.data}
+        {const data = $derived(recap.data)}
         <div class="layout">
             <div class="controls">
                 <section class="controlPanel">
@@ -139,7 +139,7 @@
                     <div class="controlLabel">Mask fields</div>
                     <div class="choices">
                         {#each MASKABLE_FIELDS as item (item.value)}
-                            {@const hidden = masked.has(item.value)}
+                            {const hidden = $derived(masked.has(item.value))}
                             <Button
                                 variant="soft"
                                 size="compact-sm"

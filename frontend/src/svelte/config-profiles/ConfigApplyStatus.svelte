@@ -112,7 +112,7 @@
                 {#if group.count}
                     <button
                         type="button"
-                        class:success={group.id === 'applied'}
+                        class={{ success: group.id === 'applied' }}
                         aria-expanded={active?.id === group.id}
                         aria-controls={detailsId}
                         onclick={() => (expanded = active?.id === group.id ? undefined : group.id)}

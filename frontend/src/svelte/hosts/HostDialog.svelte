@@ -117,8 +117,10 @@
 </Overlay>
 
 {#if confirmation}
-    {@const action = confirmation}
-    {@const label = t(action === 'delete' ? 'common.action.delete' : 'common.action.clone')}
+    {const action = $derived(confirmation)}
+    {const label = $derived(
+        t(action === 'delete' ? 'common.action.delete' : 'common.action.clone')
+    )}
     <HostConfirmation
         title={label}
         {label}

@@ -191,7 +191,7 @@
             {/if}
         </span>
         {#if online || mobile}
-            <span class:online-uptime={online}>
+            <span class={{ 'online-uptime': online }}>
                 <Icon name="XrayLogo" size={mobile ? 12 : 14} />
                 {online ? getXrayUptimeUtil(node.xrayUptime) : 'offline'}
             </span>
@@ -201,8 +201,7 @@
 
 <li
     bind:this={itemElement}
-    class="node-item"
-    class:mobile
+    class={['node-item', { mobile }]}
     style:min-height={`${height}px`}
     style:--row-height={`${height}px`}
     style:--node-tone={border}
@@ -226,8 +225,7 @@
                         <Icon name={health.icon} size={18} />
                     </span>
                     <span
-                        class="users"
-                        class:with-users={activeUsers > 0}
+                        class={['users', { 'with-users': activeUsers > 0 }]}
                         title={locale.t('nodes-quick-stats.widget.users-online')}
                     >
                         <Icon name="PiUsersDuotone" size={14} />{activeUsers}
@@ -245,8 +243,7 @@
                 {#if !mobile}
                     {#if hasError}
                         <span
-                            class="error-badge"
-                            class:rejected
+                            class={['error-badge', { rejected }]}
                             title={node.lastStatusMessage ?? undefined}
                         >
                             {locale.t(
@@ -356,7 +353,7 @@
                     {#if plugin}
                         <span title={plugin}><Icon name="TbPackage" size={12} />{plugin}</span>
                     {/if}
-                    <span class:custom={isCustomXrayVersion(node.versions)}
+                    <span class={{ custom: isCustomXrayVersion(node.versions) }}
                         ><Icon name="XrayLogo" size={12} />{node.versions?.xray ?? '—'}</span
                     >
                     <span><BrandIcon size={12} />{node.versions?.node ?? '—'}</span>
@@ -366,15 +363,17 @@
         <button
             type="button"
             class="mantine-UnstyledButton-root handle"
-            use:reorderHandle={reorder
-                ? {
-                      drop: (target) => reorder?.(node.uuid, target),
-                      onactive: (active) => {
-                          if (active) menu = false
-                          onreordering(active)
+            {@attach reorderHandle(() =>
+                reorder
+                    ? {
+                          drop: (target) => reorder?.(node.uuid, target),
+                          onactive: (active) => {
+                              if (active) menu = false
+                              onreordering(active)
+                          }
                       }
-                  }
-                : undefined}
+                    : undefined
+            )}
             aria-label={locale.t('common.action.actions')}
             aria-expanded={menu}
             aria-controls={menu ? menuId : undefined}

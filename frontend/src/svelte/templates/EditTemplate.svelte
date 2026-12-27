@@ -120,7 +120,7 @@
         {#if diagnostics.length}
             <ul class="editor-diagnostics" role="status">
                 {#each diagnostics as diagnostic}
-                    <li class:warning={diagnostic.warning}>
+                    <li class={{ warning: diagnostic.warning }}>
                         <code>{diagnostic.line}:{diagnostic.column} {diagnostic.message}</code>
                     </li>
                 {/each}

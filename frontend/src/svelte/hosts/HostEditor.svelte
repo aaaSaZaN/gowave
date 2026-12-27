@@ -116,7 +116,7 @@
     <fieldset class="form-fields" disabled={save.isPending}>
         <HostFields {bulk} {host} onfieldchange={fieldChanged} />
     </fieldset>
-    <div class="editor-footer" class:with-actions={!!footer && !!host}>
+    <div class={['editor-footer', { 'with-actions': !!footer && !!host }]}>
         <Button
             type="submit"
             icon="PiFloppyDiskDuotone"
@@ -140,7 +140,7 @@
 {/if}
 
 {#if confirmation && bulkIds}
-    {@const { patch, summary } = confirmation}
+    {const { patch, summary } = $derived(confirmation)}
     <HostConfirmation
         title={t('edit-many-hosts-drawer.confirm-title')}
         label={t('common.action.save')}

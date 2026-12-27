@@ -90,8 +90,7 @@
         <input
             id={inputId}
             type="text"
-            class="mantine-Input-input copy-input"
-            class:monospace
+            class={['mantine-Input-input copy-input', { monospace }]}
             readonly
             spellcheck={false}
             {placeholder}

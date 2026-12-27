@@ -165,8 +165,10 @@
                 type="button"
                 id={optionId(value)}
                 role="option"
-                class="option gw-combobox-option gw-combobox-option-layout mantine-UnstyledButton-root"
-                class:keyboard-active={active === value}
+                class={[
+                    'option gw-combobox-option gw-combobox-option-layout mantine-UnstyledButton-root',
+                    { 'keyboard-active': active === value }
+                ]}
                 aria-selected={active === value}
                 tabindex="-1"
                 onmousedown={(event) => event.preventDefault()}

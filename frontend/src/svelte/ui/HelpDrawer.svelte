@@ -50,6 +50,7 @@
                     const clean = DOMPurify.sanitize(marked.parse(markdown, { async: false }), {
                         RETURN_DOM_FRAGMENT: true
                     })
+                    if (!clean) throw new Error(failure)
                     for (const link of clean.querySelectorAll('a')) {
                         link.setAttribute('rel', 'noopener noreferrer')
                         link.setAttribute('target', '_blank')

@@ -84,8 +84,8 @@
             {#if routes.length}
                 <ul aria-label={t('constants.http-stats')}>
                     {#each routes as entry (`${entry.method} ${entry.route}`)}
-                        {@const share = total > 0 ? entry.count / total : 0}
-                        {@const tone = tones[entry.method] ?? 'gray'}
+                        {const share = $derived(total > 0 ? entry.count / total : 0)}
+                        {const tone = $derived(tones[entry.method] ?? 'gray')}
                         <li
                             style:--method-color={`var(--mantine-color-${tone}-6)`}
                             style:--badge-color={`var(--mantine-color-${tone}-light-color)`}

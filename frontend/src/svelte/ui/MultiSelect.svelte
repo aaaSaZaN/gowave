@@ -113,7 +113,9 @@
             <input type="hidden" {name} {value}>
         {/each}
         {#each values as value (value)}
-            {@const caption = options.find((option) => option.value === value)?.label ?? value}
+            {const caption = $derived(
+                options.find((option) => option.value === value)?.label ?? value
+            )}
             <span class="pill">
                 <button
                     type="button"
@@ -181,12 +183,14 @@
             keyboardNavigation={false}
             {close}
         >
-            {#each filtered as { value, label: caption, name: itemName, flag: itemFlag, badge } (value)}
+            {#each filtered as { value, label: caption, name: itemName, flag, badge } (value)}
                 <button
                     type="button"
                     id={optionId(value)}
-                    class="option gw-combobox-option gw-combobox-option-layout mantine-UnstyledButton-root"
-                    class:keyboard-active={active === value}
+                    class={[
+                        'option gw-combobox-option gw-combobox-option-layout mantine-UnstyledButton-root',
+                        { 'keyboard-active': active === value }
+                    ]}
                     role="option"
                     aria-selected={values.includes(value)}
                     tabindex="-1"
@@ -195,8 +199,7 @@
                 >
                     {#if !create}
                         <span
-                            class="check"
-                            class:checked={values.includes(value)}
+                            class={['check', { checked: values.includes(value) }]}
                             aria-hidden="true"
                         >
                             {#if values.includes(value)}
@@ -204,8 +207,8 @@
                             {/if}
                         </span>
                     {/if}
-                    {#if itemFlag}
-                        <span class="opt-flag" aria-hidden="true">{itemFlag}</span>
+                    {#if flag}
+                        <span class="opt-flag" aria-hidden="true">{flag}</span>
                     {/if}
                     <span class="opt-label">{itemName ?? caption}</span>
                     {#if badge}

@@ -295,8 +295,8 @@
 <svelte:head><title>{t('constants.users')} | Gowave</title></svelte:head>
 
 {#snippet headerFilter(column: (typeof columns)[number], mobileSearch = false)}
-    {@const id = `user-filter-${column.id}`}
-    {@const selected = filterFor(column.id)}
+    {const id = $derived(`user-filter-${column.id}`)}
+    {const selected = $derived(filterFor(column.id))}
     {#if column.filter === 'status' || column.filter === 'tag' || column.filter === 'node'}
         <UserTableChoice
             {id}
@@ -363,10 +363,10 @@
 {/snippet}
 
 {#each columnMenu ? [columnMenu] : [] as entry (entry.column.id)}
-    {@const column = entry.column}
-    {@const id = column.id}
-    {@const sort = tableState.sorting.find((item) => item.id === id)}
-    {@const pin = pinFor(id)}
+    {const column = $derived(entry.column)}
+    {const id = $derived(column.id)}
+    {const sort = $derived(tableState.sorting.find((item) => item.id === id))}
+    {const pin = $derived(pinFor(id))}
     <TablePopup
         anchor={entry.anchor}
         label={`Column actions for ${column.label}`}
@@ -452,7 +452,7 @@
         close={() => (modeAnchor = undefined)}
     >
         {#each usernameModes as [value, label] (value)}
-            {@const selected = (modes['username'] ?? 'contains') === value}
+            {const selected = $derived((modes['username'] ?? 'contains') === value)}
             <button
                 type="button"
                 role="menuitemradio"
@@ -483,7 +483,7 @@
             {/each}
         </div>
     {/if}
-    <div class="users-panel" class:compact bind:this={panel}>
+    <div class={['users-panel', { compact }]} bind:this={panel}>
         <TableTitle title={t('constants.users')} icon="PiUsersDuotone">
             {#if narrow.current}
                 <ActionMenu
@@ -577,7 +577,7 @@
             {/if}
         </TableTitle>
         {#if compact}
-            {@const username = columns.find(({ id }) => id === 'username')}
+            {const username = $derived(columns.find(({ id }) => id === 'username'))}
             <div class="mobile-user-filters">
                 {#if username}
                     {@render headerFilter(username, true)}
@@ -763,7 +763,7 @@
                         <Switch label="Select" switchSize="sm" showLabel checked disabled />
                     </li>
                     {#each ordered as column, index (column.id)}
-                        {@const pin = pinFor(column.id)}
+                        {const pin = $derived(pinFor(column.id))}
                         <li data-reorder-key={column.id}>
                             <ActionIcon
                                 icon="TbGripHorizontal"
@@ -975,7 +975,7 @@
 
 {#key editing}
     <!-- A native close event can arrive after another editor opens. -->
-    {@const opened = untrack(() => editing)}
+    {const opened = $derived(untrack(() => editing))}
     {#if opened}
         <UserDialog
             id={opened.id}

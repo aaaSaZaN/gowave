@@ -152,7 +152,7 @@
         />
     </div>
     {#if stats.data}
-        {@const data = stats.data}
+        {const data = $derived(stats.data)}
         <div class="leaders">
             <section>
                 <header>

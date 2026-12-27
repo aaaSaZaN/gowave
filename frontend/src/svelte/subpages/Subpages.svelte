@@ -182,8 +182,8 @@
             {:else}
                 <ul class="entity-grid">
                     {#each visible as config (config.uuid)}
-                        {@const reserved = config.uuid === SUBPAGE_DEFAULT_CONFIG_UUID}
-                        {@const reorderable = !action.isPending && !tag}
+                        {const reserved = $derived(config.uuid === SUBPAGE_DEFAULT_CONFIG_UUID)}
+                        {const reorderable = $derived(!action.isPending && !tag)}
                         <EntityCard
                             name={config.name}
                             icon="TbFile"
@@ -264,7 +264,7 @@
         {/if}
     {/if}
     {#if editing}
-        {@const intent = editing}
+        {const intent = $derived(editing)}
         <Overlay
             title={intent.action === 'tags' ? t('common.field.tags') : t('common.field.creation')}
             icon={intent.action === 'tags' ? 'PiTag' : 'TbNewSection'}
@@ -320,7 +320,7 @@
         </Overlay>
     {/if}
     {#if renaming}
-        {@const config = renaming}
+        {const config = $derived(renaming)}
         <RenameDialog
             currentName={config.name}
             rename={async (name) => {

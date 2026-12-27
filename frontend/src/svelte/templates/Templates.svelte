@@ -199,8 +199,8 @@
                 {:else}
                     <ul class="entity-grid">
                         {#each visible as template (template.uuid)}
-                            {@const active = template.name === 'Default'}
-                            {@const reorderable = !mutate.isPending && !activeTag}
+                            {const active = $derived(template.name === 'Default')}
+                            {const reorderable = $derived(!mutate.isPending && !activeTag)}
                             <EntityCard
                                 name={template.name}
                                 icon={templateLogos[type]}

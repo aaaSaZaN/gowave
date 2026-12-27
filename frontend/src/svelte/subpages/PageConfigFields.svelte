@@ -149,11 +149,10 @@
             <hr>
             <div class="locale-scroll two-column">
                 {#each languages as language (language.code)}
-                    {@const enabled = config.locales.includes(language.code)}
+                    {const enabled = $derived(config.locales.includes(language.code))}
                     <button
                         type="button"
-                        class="mantine-UnstyledButton-root locale-card"
-                        class:enabled
+                        class={['mantine-UnstyledButton-root locale-card', { enabled }]}
                         aria-pressed={enabled}
                         disabled={enabled && config.locales.length === 1}
                         onclick={() => setLocale(language.code, !enabled)}
@@ -338,7 +337,7 @@
             </div>
         {/if}
         {#each configured as key (key)}
-            {@const platform = config.platforms[key]}
+            {const platform = $derived(config.platforms[key])}
             {#if platform}
                 <div class="platform-card">
                     <details ontoggle={(event) => (loaded[key] = event.currentTarget.open)}>

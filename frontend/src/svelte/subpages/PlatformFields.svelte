@@ -151,8 +151,8 @@
     </Button>
 </div>
 {#if editing !== undefined}
-    {@const appIndex = editing}
-    {@const app = platform.apps[appIndex]}
+    {const appIndex = $derived(editing)}
+    {const app = $derived(platform.apps[appIndex])}
     {#if app}
         <Overlay
             class="app-editor-overlay"
@@ -260,7 +260,7 @@
                 </section>
             </div>
             {#if editingBlock}
-                {@const block = editingBlock}
+                {const block = $derived(editingBlock)}
                 <Overlay
                     title={block.title[locales[0] ?? 'en'] || 'Block'}
                     icon="TbEdit"

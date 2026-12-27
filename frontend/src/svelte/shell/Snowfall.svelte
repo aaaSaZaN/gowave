@@ -56,8 +56,7 @@
 <div class="snowfall" aria-hidden="true">
     {#each flakes.slice(0, mobile ? 24 : flakes.length) as flake (flake)}
         <span
-            class="flake"
-            class:detailed={flake.detailed}
+            class={['flake', { detailed: flake.detailed }]}
             style:--offset={`${flake.offset}%`}
             {@attach (node) => fall(node, flake)}
             style:top={`-${entry}px`}
@@ -67,7 +66,7 @@
             style:--opacity={flake.opacity}
         >
             {#if flake.detailed}
-                <span class="shape" class:reverse={flake.direction < 0}>
+                <span class={['shape', { reverse: flake.direction < 0 }]}>
                     {#if flake.shape}
                         {@html flake.shape}
                     {:else}

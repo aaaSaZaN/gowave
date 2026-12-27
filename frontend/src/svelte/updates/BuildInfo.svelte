@@ -159,12 +159,11 @@
                 <legend>Update channel</legend>
                 <div class="segments">
                     <span
-                        class="segment-indicator"
-                        class:dev={target === 'dev'}
+                        class={['segment-indicator', { dev: target === 'dev' }]}
                         aria-hidden="true"
                     ></span>
                     {#each ['stable', 'dev'] as channel (channel)}
-                        <label class:chosen={target === channel}>
+                        <label class={{ chosen: target === channel }}>
                             <input
                                 type="radio"
                                 name="update-channel"
@@ -182,7 +181,7 @@
             </fieldset>
         {/if}
         {#if switching}
-            <div class="alert" class:danger={target === 'dev'}>
+            <div class={['alert', { danger: target === 'dev' }]}>
                 <Icon name="TbAlertTriangle" size={16} />
                 {target === 'dev'
                     ? 'Dev builds are made from every commit to main and may be unstable. Make a backup first.'
@@ -288,7 +287,7 @@
             <div class="row">
                 <div class="badges">
                     <span class="badge"><BrandIcon size={16} />{metadata.version}</span>
-                    <span class="badge branch" class:dev={current === 'dev'}
+                    <span class={['badge branch', { dev: current === 'dev' }]}
                         ><Icon name="TbGitBranch" size={16} />
                         {metadata.git?.backend?.branch || 'main'}</span
                     >

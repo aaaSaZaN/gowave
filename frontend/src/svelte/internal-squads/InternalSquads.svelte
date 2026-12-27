@@ -174,8 +174,10 @@
             {:else}
                 <ul class="entity-grid squad-list">
                     {#each visible as squad (squad.uuid)}
-                        {@const active = squad.info.membersCount > 0}
-                        {@const reorderable = !tag && !pending && visible.length === ordered.length}
+                        {const active = $derived(squad.info.membersCount > 0)}
+                        {const reorderable = $derived(
+                            !tag && !pending && visible.length === ordered.length
+                        )}
                         <EntityCard
                             name={squad.name}
                             icon="TbCirclesRelation"
@@ -320,7 +322,7 @@
         {/if}
     {/if}
     {#if renaming}
-        {@const squad = renaming}
+        {const squad = $derived(renaming)}
         <RenameDialog
             currentName={squad.name}
             rename={async (name) => {

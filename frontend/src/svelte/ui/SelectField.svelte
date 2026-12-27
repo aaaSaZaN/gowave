@@ -154,9 +154,10 @@
         <div id={`${id}-description`} class="mantine-InputWrapper-description">{description}</div>
     {/if}
     <div
-        class="mantine-Input-wrapper select-input"
-        class:medium={size === 'md'}
-        class:double-actions={doubleActions}
+        class={[
+            'mantine-Input-wrapper select-input',
+            { medium: size === 'md', 'double-actions': doubleActions }
+        ]}
         data-variant="default"
         data-with-left-section={selected?.flag || selected?.avatar || leading ? true : undefined}
         data-with-right-section
@@ -277,10 +278,12 @@
                     id={optionId(item.value)}
                     role="option"
                     tabindex="-1"
-                    class:keyboard-active={item.value === active}
                     onmousedown={(event) => event.preventDefault()}
                     aria-selected={item.value === value}
-                    class="gw-combobox-option gw-combobox-option-layout option mantine-UnstyledButton-root"
+                    class={[
+                        'gw-combobox-option gw-combobox-option-layout option mantine-UnstyledButton-root',
+                        { 'keyboard-active': item.value === active }
+                    ]}
                     onclick={() => choose(item.value)}
                 >
                     {#if item.value === value && !autocomplete}

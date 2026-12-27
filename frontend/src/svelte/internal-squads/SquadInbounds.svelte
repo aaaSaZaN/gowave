@@ -128,8 +128,7 @@
     soft = false
 )}
     <span
-        class="badge"
-        class:soft
+        class={['badge', { soft }]}
         title={label}
         style:--badge-color={`var(--mantine-color-${tone}-light-color)`}
         style:--badge-tint={`var(--mantine-color-${tone}-6)`}
@@ -143,9 +142,10 @@
 
 {#snippet inboundCard(inbound: Inbound, profileName?: string)}
     <div
-        class="inbound-card"
-        class:checked={selected.has(inbound.uuid)}
-        class:flat-card={profileName !== undefined}
+        class={[
+            'inbound-card',
+            { checked: selected.has(inbound.uuid), 'flat-card': profileName !== undefined }
+        ]}
     >
         <label>
             <input
@@ -211,9 +211,9 @@
         {:else if squad.error || profiles.error}
             <p role="alert">{squad.error?.message || profiles.error?.message}</p>
         {:else if squad.data}
-            {@const active = squad.data.info.membersCount > 0}
+            {const active = $derived(squad.data.info.membersCount > 0)}
             <section class="summary">
-                <span class="squad-icon" class:active
+                <span class={['squad-icon', { active }]}
                     ><Icon name="TbCirclesRelation" size={28} /></span
                 >
                 <div class="summary-copy">
@@ -282,10 +282,10 @@
             {#if tab === 'profiles'}
                 <div class="profiles">
                     {#each matching as profile (profile.uuid)}
-                        {@const selectedCount = profile.inbounds.filter(({ uuid }) =>
-                            selected.has(uuid)
-                        ).length}
-                        {@const open = expanded.has(profile.uuid)}
+                        {const selectedCount = $derived(
+                            profile.inbounds.filter(({ uuid }) => selected.has(uuid)).length
+                        )}
+                        {const open = $derived(expanded.has(profile.uuid))}
                         <article class="profile-card">
                             <div class="profile-heading">
                                 <button

@@ -143,7 +143,7 @@
             <p role="alert">{settings.error.message}</p>
             <Button onclick={() => void settings.refetch()}>{t('common.action.try-again')}</Button>
         {:else}
-            {@const current = settings.data}
+            {const current = $derived(settings.data)}
             <Tabs
                 id={tabsId}
                 compact

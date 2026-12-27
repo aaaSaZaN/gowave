@@ -123,7 +123,7 @@
         </div>
         <div {id} bind:this={resultList} class="results" role="listbox" aria-label={label}>
             {#each results as item, index (item.id)}
-                {@const match = item.name.toLowerCase().indexOf(term)}
+                {const match = $derived(item.name.toLowerCase().indexOf(term))}
                 {#snippet content()}
                     {#if item.flag}
                         <span class="flag" aria-hidden="true">{item.flag}</span>

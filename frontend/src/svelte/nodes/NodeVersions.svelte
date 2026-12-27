@@ -163,8 +163,7 @@
                 <button
                     type="button"
                     role="tab"
-                    class="tab"
-                    class:active={component === tab}
+                    class={['tab', { active: component === tab }]}
                     aria-selected={component === tab}
                     disabled={installing}
                     onclick={() => {
@@ -297,9 +296,10 @@
                             <Icon name="TbArrowRight" size={14} />
                         </span>
                         <span
-                            class="badge mono"
-                            class:badge-blue-filled={hasTarget}
-                            class:badge-gray={!hasTarget}
+                            class={[
+                                'badge mono',
+                                { 'badge-blue-filled': hasTarget, 'badge-gray': !hasTarget }
+                            ]}
                         >
                             {targetLabel}
                         </span>

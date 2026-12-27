@@ -15,10 +15,10 @@
 
 {#snippet jsonEntry(value: unknown, key: string | undefined, depth: number)}
     {#if typeof value === 'object' && value !== null && !(value instanceof Date)}
-        {@const entries = Object.entries(value)}
-        {@const isArray = Array.isArray(value)}
-        {@const opening = isArray ? '[' : '{'}
-        {@const closing = isArray ? ']' : '}'}
+        {const entries = $derived(Object.entries(value))}
+        {const isArray = $derived(Array.isArray(value))}
+        {const opening = $derived(isArray ? '[' : '{')}
+        {const closing = $derived(isArray ? ']' : '}')}
         {#if entries.length || (expandEmptyRoot && depth === 0)}
             <details open={depth < 3}>
                 <summary>

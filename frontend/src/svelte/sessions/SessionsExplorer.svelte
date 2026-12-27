@@ -141,7 +141,7 @@
                         {#each t('active-sessions-drawer.widget.warning-activity').split(
                             /<\/?highlight>/g
                         ) as part, index}
-                            <span class:highlight={index % 2 === 1}>{part}</span>
+                            <span class={{ highlight: index % 2 === 1 }}>{part}</span>
                         {/each}
                     </p>
                 </div>
@@ -274,9 +274,9 @@
             {:else}
                 <div class="results">
                     {#each visible as user (user.userId)}
-                        {@const tone = countTone(user.uniqueIps)}
-                        {@const uniqueLabel = t('sessions-explorer.widget.unique-ips')}
-                        {@const totalLabel = t('sessions-explorer.widget.total-ips')}
+                        {const tone = $derived(countTone(user.uniqueIps))}
+                        {const uniqueLabel = $derived(t('sessions-explorer.widget.unique-ips'))}
+                        {const totalLabel = $derived(t('sessions-explorer.widget.total-ips'))}
                         <article>
                             <header>
                                 <h2>

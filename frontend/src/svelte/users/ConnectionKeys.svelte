@@ -73,7 +73,9 @@
                             <span class="count">{group.links.length}</span>
                         {/snippet}
                         {#each group.links as key}
-                            {@const label = connectionKeyLabel(key, t('base-host-form.host'))}
+                            {const label = $derived(
+                                connectionKeyLabel(key, t('base-host-form.host'))
+                            )}
                             <div class="key">
                                 <span>{label}</span>
                                 <div class="control">

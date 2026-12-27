@@ -37,8 +37,7 @@
 {#snippet tab(value: string, text: string, count: number, icon: IconName)}
     <button
         type="button"
-        class="tag-tab mantine-UnstyledButton-root"
-        class:active={active === value}
+        class={['tag-tab mantine-UnstyledButton-root', { active: active === value }]}
         aria-pressed={active === value}
         onclick={() => select(value)}
     >

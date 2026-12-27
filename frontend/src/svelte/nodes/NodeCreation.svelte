@@ -176,7 +176,7 @@
         aria-valuenow={step + 1}
     >
         {#each [0, 1, 2] as index (index)}
-            <span class:filled={index <= step}></span>
+            <span class={{ filled: index <= step }}></span>
         {/each}
     </div>
     {#if step === 0}
@@ -326,7 +326,7 @@
             <div class="status-panel" data-state={connectionState}>
                 <div class="status-animation" aria-hidden="true">
                     {#key connectionState}
-                        <canvas bind:this={statusCanvas} class:animationReady></canvas>
+                        <canvas bind:this={statusCanvas} class={{ animationReady }}></canvas>
                     {/key}
                     {#if !animationReady}
                         <Icon name={statusEffects[connectionState].icon} size={96} />

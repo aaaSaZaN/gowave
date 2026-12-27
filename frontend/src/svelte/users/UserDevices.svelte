@@ -20,19 +20,15 @@
     import { type HwidDevice, userDevicesQuery } from './queries'
     import UserRecordsTable, { type RecordColumn } from './UserRecordsTable.svelte'
 
-    type DeviceColumn =
-        | 'platform'
-        | 'hwid'
-        | 'requestIp'
-        | 'deviceModel'
-        | 'userAgent'
-        | 'createdAt'
-        | 'updatedAt'
+    type DeviceColumn = RecordColumn<
+        HwidDevice,
+        'platform' | 'hwid' | 'requestIp' | 'deviceModel' | 'userAgent' | 'createdAt' | 'updatedAt'
+    >
     let { userId, close }: { userId: number; close: () => void } = $props()
     let t = $derived(locale.t)
     let confirmation = $state<{ hwid?: string }>()
     let collator = $derived(new Intl.Collator(locale.language, { numeric: true }))
-    let columns = $derived<RecordColumn<HwidDevice, DeviceColumn>[]>([
+    let columns = $derived<DeviceColumn[]>([
         {
             key: 'platform',
             label: 'Platform',
@@ -181,7 +177,7 @@
                         >
                     </span>
                 {:else if field === 'hwid' || field === 'userAgent'}
-                    {@const value = device[field]}
+                    {const value = $derived(device[field])}
                     {#if value}
                         <button
                             class="mantine-UnstyledButton-root cell-copy"

@@ -270,7 +270,7 @@
             {:else}
                 <ul class="entity-grid">
                     {#each visible as config (config.uuid)}
-                        {@const reorderable = !action.isPending && !tag}
+                        {const reorderable = $derived(!action.isPending && !tag)}
                         <EntityCard
                             name={config.name}
                             icon="TbPackage"

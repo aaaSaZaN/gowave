@@ -28,9 +28,7 @@
 
     const confirmAction = useConfirmation()
 
-    type Target =
-        | { kind: 'node'; uuid: string; name: string }
-        | { kind: 'user'; id: number; name: string }
+    type Target = { name: string } & ({ kind: 'node'; uuid: string } | { kind: 'user'; id: number })
     type NodeUser = Awaited<ReturnType<typeof loadNodeSessions>>[number]
     type SortMode = 'default' | 'asc' | 'desc'
 
@@ -281,8 +279,8 @@
                 </p>
             {:else if target.kind === 'user'}
                 {#each nodes as node (node.nodeUuid)}
-                    {@const selection = { kind: 'node' as const, nodeUuid: node.nodeUuid }}
-                    {@const countryFlag = flag(node.countryCode)}
+                    {const selection = $derived({ kind: 'node' as const, nodeUuid: node.nodeUuid })}
+                    {const countryFlag = $derived(flag(node.countryCode))}
                     <article class="session-card">
                         <header class="card-header">
                             <h3>
@@ -324,11 +322,11 @@
                         {#if node.ips.length}
                             <SessionIps ips={node.ips} copy={notifyCopied} {now}>
                                 {#snippet actions(session)}
-                                    {@const ipSelection = {
+                                    {const ipSelection = $derived({
                                         kind: 'ip' as const,
                                         nodeUuid: node.nodeUuid,
                                         ip: session.ip
-                                    }}
+                                    })}
                                     <ActionIcon
                                         icon="PiLinkBreak"
                                         tone="orange"
@@ -377,9 +375,11 @@
                         page * pageSize,
                         (page + 1) * pageSize
                     ) as user (user.userId)}
-                        {@const userHref = p('/dashboard/open/user/:id', {
-                            params: { id: String(user.userId) }
-                        })}
+                        {const userHref = $derived(
+                            p('/dashboard/open/user/:id', {
+                                params: { id: String(user.userId) }
+                            })
+                        )}
                         <article class="session-card">
                             <header class="card-header">
                                 <h3>
