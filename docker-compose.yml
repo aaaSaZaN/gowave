@@ -6,7 +6,7 @@ name: gowave
 services:
   gowave:
     # Stable by default. For the dev channel, change the tag to :dev.
-    image: ghcr.io/aaasazan/gowave:latest
+    image: ghcr.io/gowave-labs/gowave:latest
     container_name: gowave
     # Other containers on gowave-network (the subscription page) reach the
     # panel at http://gowave:3000.

@@ -2,7 +2,7 @@
 # Gowave installer. Run it again on the same server to update, change the
 # domain or remove Gowave.
 #
-#   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave/main/install.sh)"
+#   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/gowave-labs/gowave/main/install.sh)"
 #
 # Installs the panel (SQLite with systemd, or PostgreSQL in Docker) behind
 # Caddy or Nginx with HTTPS, or leaves the reverse proxy to the admin. The
@@ -20,8 +20,9 @@
 # terminal, keeping its channel unless one is given.
 set -Eeuo pipefail
 
-REPO=aaaSaZaN/gowave
-IMAGE_REPO=ghcr.io/aaasazan/gowave
+REPO=gowave-labs/gowave
+IMAGE_REPO=ghcr.io/$REPO
+LEGACY_IMAGE_REPO=ghcr.io/aaasazan/gowave
 GOWAVE_VERSION=${GOWAVE_VERSION:-latest}
 GOWAVE_CHANNEL=${GOWAVE_CHANNEL:-}
 GOWAVE_ACTION=${GOWAVE_ACTION:-}
@@ -140,7 +141,7 @@ usage() {
 Gowave installer / Установщик Gowave
 
 Usage: install.sh [options]
-  sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave/main/install.sh)" _ [options]
+  sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/gowave-labs/gowave/main/install.sh)" _ [options]
 
   --stable               Stable channel: tagged releases (default)
                          Канал stable: релизы по тегам (по умолчанию)
@@ -1497,34 +1498,29 @@ update_gowave() {
 # image from elsewhere (a local build, a mirror) is left alone. Older projects
 # keep the image in .env and are updated there.
 set_docker_image() {
-    local image wanted
+    local image wanted in_env=false
     [ -f "$DOCKER_DIR/docker-compose.yml" ] || return 0
     image=$(compose_image)
     wanted=$(panel_image)
     case $image in
     *"\${GOWAVE_IMAGE"*)
+        in_env=true
         image=$(env_get "$ENV_FILE" GOWAVE_IMAGE)
-        case $image in
-        '' | "$IMAGE_REPO" | "$IMAGE_REPO":*) ;;
-        *)
-            warn "$(t "Используется свой образ $image, канал не меняю." "A custom image $image is configured, the channel is left unchanged.")"
-            return 0
-            ;;
-        esac
-        [ "$image" = "$wanted" ] && return 0
-        env_set "$ENV_FILE" GOWAVE_IMAGE "$wanted"
-        info "$(t 'Образ панели:' 'Panel image:') $wanted"
-        return 0
         ;;
     esac
     case $image in
-    '' | "$IMAGE_REPO" | "$IMAGE_REPO":*) ;;
+    '' | "$IMAGE_REPO" | "$IMAGE_REPO":* | "$LEGACY_IMAGE_REPO" | "$LEGACY_IMAGE_REPO":*) ;;
     *)
         warn "$(t "Используется свой образ $image, канал не меняю." "A custom image $image is configured, the channel is left unchanged.")"
         return 0
         ;;
     esac
     [ "$image" = "$wanted" ] && return 0
+    if [ "$in_env" = true ]; then
+        env_set "$ENV_FILE" GOWAVE_IMAGE "$wanted"
+        info "$(t 'Образ панели:' 'Panel image:') $wanted"
+        return 0
+    fi
     # Rewrite only the panel service's image line; the PostgreSQL image and the
     # rest of the file stay untouched.
     local tmp

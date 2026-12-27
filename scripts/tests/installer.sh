@@ -115,11 +115,13 @@ verify_panel_path --legacy || fail 'old bundle rejected during recovery'
 reset_channel() { GOWAVE_CHANNEL=''; GOWAVE_VERSION=latest; GOWAVE_ACTION=''; GOWAVE_LANG=''; }
 reset_channel; parse_args --dev
 [ "$GOWAVE_CHANNEL/$GOWAVE_VERSION" = dev/dev ] || fail '--dev'
-[ "$(panel_image)" = ghcr.io/aaasazan/gowave:dev ] || fail 'dev image'
+[ "$(panel_image)" = ghcr.io/gowave-labs/gowave:dev ] || fail 'dev image'
+[ "$(release_url SHA256SUMS)" = https://github.com/gowave-labs/gowave/releases/download/dev/SHA256SUMS ] || fail 'dev release URL'
 reset_channel; parse_args --channel=stable --update --lang en
 [ "$GOWAVE_CHANNEL/$GOWAVE_VERSION/$GOWAVE_ACTION/$GOWAVE_LANG" = stable/latest/update/en ] || fail '--channel=stable --update'
+[ "$(release_url SHA256SUMS)" = https://github.com/gowave-labs/gowave/releases/latest/download/SHA256SUMS ] || fail 'stable release URL'
 reset_channel; GOWAVE_VERSION=v1.2.3; parse_args
-[ "$GOWAVE_CHANNEL" = stable ] && [ "$(panel_image)" = ghcr.io/aaasazan/gowave:1.2.3 ] || fail 'pinned version'
+[ "$GOWAVE_CHANNEL" = stable ] && [ "$(panel_image)" = ghcr.io/gowave-labs/gowave:1.2.3 ] || fail 'pinned version'
 reset_channel; GOWAVE_VERSION=dev; parse_args
 [ "$GOWAVE_CHANNEL" = dev ] || fail 'GOWAVE_VERSION=dev'
 for args in '--dev --version v1.2.3' '--channel nightly' '--version 1.2' '--lang de' '--bogus' '--channel'; do
@@ -142,7 +144,7 @@ reset_channel; choose_channel dev 2>/dev/null
 ask() { fail 'asked although the channel was given'; }
 reset_channel; GOWAVE_CHANNEL=dev; choose_channel stable
 
-# Docker: the channel is read from and written to the image tag in Compose.
+# Docker: migrate the old official image and keep supporting channel changes.
 MODE=docker
 DOCKER_DIR=$WORK/docker
 mkdir -p "$DOCKER_DIR"
@@ -158,10 +160,12 @@ YAML
 printf 'GOWAVE_IMAGE=ghcr.io/aaasazan/gowave:dev\n' >"$ENV_FILE"
 [ "$(installed_channel)" = stable ] || fail 'docker stable channel'
 reset_channel; GOWAVE_CHANNEL=dev; apply_channel; set_docker_image >/dev/null
-[ "$(compose_image)" = ghcr.io/aaasazan/gowave:dev ] || fail 'docker switch to dev'
+[ "$(compose_image)" = ghcr.io/gowave-labs/gowave:dev ] || fail 'docker switch to dev'
 [ "$(env_get "$ENV_FILE" GOWAVE_IMAGE)" = ghcr.io/aaasazan/gowave:dev ] || fail 'leftover GOWAVE_IMAGE rewritten'
 grep -q '^    image: postgres:18-alpine$' "$COMPOSE" || fail 'postgres image changed'
 [ "$(installed_channel)" = dev ] || fail 'docker dev channel'
+reset_channel; GOWAVE_CHANNEL=stable; apply_channel; set_docker_image >/dev/null
+[ "$(compose_image)" = ghcr.io/gowave-labs/gowave:latest ] || fail 'docker switch to stable'
 printf 'services:\n  gowave:\n    image: registry.local/gowave:custom\n' >"$COMPOSE"
 set_docker_image 2>/dev/null
 [ "$(compose_image)" = registry.local/gowave:custom ] || fail 'custom image replaced'
@@ -175,7 +179,7 @@ YAML
 printf 'GOWAVE_IMAGE=ghcr.io/aaasazan/gowave:dev\n' >"$ENV_FILE"
 [ "$(installed_channel)" = dev ] || fail 'legacy docker dev channel'
 reset_channel; GOWAVE_CHANNEL=stable; apply_channel; set_docker_image >/dev/null
-[ "$(env_get "$ENV_FILE" GOWAVE_IMAGE)" = ghcr.io/aaasazan/gowave:latest ] || fail 'legacy docker switch to stable'
+[ "$(env_get "$ENV_FILE" GOWAVE_IMAGE)" = ghcr.io/gowave-labs/gowave:latest ] || fail 'legacy docker switch to stable'
 [ "$(compose_image)" = "\${GOWAVE_IMAGE:-ghcr.io/aaasazan/gowave:latest}" ] || fail 'legacy compose rewritten'
 MODE=native
 

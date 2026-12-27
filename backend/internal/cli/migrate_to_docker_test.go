@@ -107,7 +107,7 @@ func TestBuildDockerEnvKeepsSecretsAndRendersLiterally(t *testing.T) {
 		"DATABASE_URL":       "/opt/gowave/gowave.sqlite3",
 		"FRONT_END_DOMAIN":   "*",
 		"TELEGRAM_BOT_TOKEN": "123:abc def",
-		"GOWAVE_IMAGE":       "ghcr.io/aaasazan/gowave:dev",
+		"GOWAVE_IMAGE":       "ghcr.io/gowave-labs/gowave:dev",
 	}
 	env := buildDockerEnv(old, "/opt/gowave-docker", "pgpass", "5432")
 	for _, key := range []string{"DB_DRIVER", "DATABASE_URL", "GOWAVE_IMAGE"} {
@@ -155,7 +155,7 @@ func TestRenderDockerComposePinsImage(t *testing.T) {
 		t.Fatalf("default image: %v", err)
 	}
 
-	for _, image := range []string{"ghcr.io/aaasazan/gowave:dev", "registry.local/gowave:custom"} {
+	for _, image := range []string{"ghcr.io/gowave-labs/gowave:dev", "registry.local/gowave:custom"} {
 		compose, err := renderDockerCompose(image)
 		if err != nil {
 			t.Fatalf("%s: %v", image, err)

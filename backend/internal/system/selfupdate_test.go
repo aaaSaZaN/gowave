@@ -202,7 +202,7 @@ func TestReadRequestedChannelRejectsUntrustedRequests(t *testing.T) {
 }
 
 func TestInstallerCommandPassesChannelToScript(t *testing.T) {
-	want := `sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave/main/install.sh)" _ --update --dev`
+	want := `sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/gowave-labs/gowave/main/install.sh)" _ --update --dev`
 	if got := installerCommand(ChannelDev); got != want {
 		t.Fatalf("installerCommand(dev) = %q, want %q", got, want)
 	}

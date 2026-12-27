@@ -33,7 +33,7 @@ var dockerComposeTemplate []byte
 
 const (
 	defaultDockerDir   = "/opt/gowave-docker"
-	defaultGowaveImage = "ghcr.io/aaasazan/gowave:latest"
+	defaultGowaveImage = "ghcr.io/gowave-labs/gowave:latest"
 	cliWrapperPath     = "/usr/local/bin/gowave"
 	systemdUnit        = "gowave.service"
 	// Fixed by the `name:` and `container_name:` entries of the compose file.

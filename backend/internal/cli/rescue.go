@@ -317,7 +317,7 @@ func PrintUsage() {
 	fmt.Println("  migrate to-docker                    Move this SQLite install to Docker + PostgreSQL")
 	fmt.Println("      --from-upstream [dsn]            Copy the upstream panel's PostgreSQL instead of this SQLite")
 	fmt.Println("      --dir <path>                     Compose project directory (default /opt/gowave-docker)")
-	fmt.Println("      --image <ref>                    Panel image (default ghcr.io/aaasazan/gowave:latest)")
+	fmt.Println("      --image <ref>                    Panel image (default ghcr.io/gowave-labs/gowave:latest)")
 	fmt.Println("      --from <path>                    Current install directory (default: this binary's)")
 	fmt.Println("      --yes                            Do not ask for confirmation")
 	fmt.Println("  --migrate-pg-to-pg [src_dsn] [dsn]   Copy upstream panel PostgreSQL data into Gowave PostgreSQL")

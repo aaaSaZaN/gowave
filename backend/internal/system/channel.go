@@ -23,7 +23,7 @@ var (
 	CommitSha = ""
 )
 
-const githubRepo = "aaaSaZaN/gowave"
+const githubRepo = "gowave-labs/gowave"
 
 // CurrentChannel is the channel this binary was built for.
 func CurrentChannel() string {
