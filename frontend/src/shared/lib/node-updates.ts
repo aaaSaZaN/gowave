@@ -25,7 +25,7 @@ export interface IUpdatesCheckResponse {
 
 export type ReleaseChannel = 'stable' | 'prerelease' | 'version'
 
-export const NODE_REPOSITORY = 'aaaSaZaN/gowave-node'
+export const NODE_REPOSITORY = 'gowave-labs/node'
 export const XRAY_REPOSITORY = 'XTLS/Xray-core'
 
 const archAliases: Record<string, string[]> = {

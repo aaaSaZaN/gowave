@@ -10,7 +10,7 @@ rectangle was removed; the logo mark and its colors are unchanged.
 An accessibility title was added to the SVG; PNGs are resized format reproductions.
 
 Attribution: “Gowave logo — Gowave Contributors”,
-https://github.com/aaaSaZaN/gowave.
+https://github.com/gowave-labs/gowave.
 
 License: https://creativecommons.org/licenses/by-nd/4.0/.
 The full license text is included in `CC-BY-ND-4.0.txt`.

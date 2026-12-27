@@ -1,10 +1,10 @@
 import { panelUrl } from '@shared/lib/panel-path'
 export const app = {
     name: 'Gowave',
-    githubRepo: 'https://github.com/aaaSaZaN/gowave',
-    githubStars: 'https://github.com/aaaSaZaN/gowave/stargazers',
-    githubIssues: 'https://github.com/aaaSaZaN/gowave/issues',
-    githubOrg: 'https://github.com/aaaSaZaN',
+    githubRepo: 'https://github.com/gowave-labs/gowave',
+    githubStars: 'https://github.com/gowave-labs/gowave/stargazers',
+    githubIssues: 'https://github.com/gowave-labs/gowave/issues',
+    githubOrg: 'https://github.com/gowave-labs',
     configEditor: {
         wasmUrl: panelUrl('/assets/checker_bg.wasm'),
         wasmJsUrl: panelUrl('/assets/checker.js'),

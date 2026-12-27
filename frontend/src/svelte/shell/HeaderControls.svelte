@@ -32,7 +32,7 @@
         showBuild: () => void
     } = $props()
 
-    const github = 'https://github.com/aaaSaZaN/gowave'
+    const github = 'https://github.com/gowave-labs/gowave'
     const logo = panelUrl(`favicons/gowave.svg?v=${__BUILD_ID__}`)
     const starsSchema = z.object({ totalStars: z.number().nonnegative() })
     const storeSchema = z.object({
@@ -64,7 +64,7 @@
     const stars = createQuery(() => ({
         queryKey: ['gowave', 'repository-stars'],
         queryFn: async ({ signal }) => {
-            const response = await fetch('https://ungh.cc/stars/aaaSaZaN/gowave', {
+            const response = await fetch('https://ungh.cc/stars/gowave-labs/gowave', {
                 signal: AbortSignal.any([signal, AbortSignal.timeout(5000)])
             })
             if (!response.ok) throw new Error('Could not load repository stars')

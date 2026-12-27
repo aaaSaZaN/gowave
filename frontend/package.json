@@ -2,15 +2,15 @@
   "name": "@gowave/frontend",
   "version": "0.0.0",
   "private": false,
-  "homepage": "https://github.com/aaaSaZaN/gowave",
+  "homepage": "https://github.com/gowave-labs/gowave",
   "bugs": {
-    "url": "https://github.com/aaaSaZaN/gowave/issues"
+    "url": "https://github.com/gowave-labs/gowave/issues"
   },
   "license": "AGPL-3.0-only",
   "author": "Gowave Contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aaaSaZaN/gowave.git"
+    "url": "git+https://github.com/gowave-labs/gowave.git"
   },
   "type": "module",
   "dependencies": {

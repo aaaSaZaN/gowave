@@ -1,3 +1,3 @@
-https://aaasazan.github.io/gowave-docs/
+https://docs.applonelabs.com/
 
-Repo with Ansible playbooks: https://github.com/aaaSaZaN/gowave-ansible.
+Repo with Ansible playbooks: https://github.com/gowave-labs/ansible.

@@ -765,7 +765,7 @@ async function verify({
             throw new Error('Dashboard artwork did not preserve the panel base')
         }
         const github = required(header).querySelector<HTMLAnchorElement>(
-            'a[href="https://github.com/aaaSaZaN/gowave"]'
+            'a[href="https://github.com/gowave-labs/gowave"]'
         )
         const telegram = github?.nextElementSibling
         const snowfallButton = getButton('Snowfall', header)
@@ -5874,7 +5874,7 @@ export function startSvelteFixture(output: string) {
                 if (pathname === '/api/system/metadata') {
                     const commit = {
                         commitSha: '1234567890abcdef',
-                        commitUrl: 'https://github.com/aaaSaZaN/gowave/commit/1234567890abcdef'
+                        commitUrl: 'https://github.com/gowave-labs/gowave/commit/1234567890abcdef'
                     }
                     return result({
                         version: '1.2.3',

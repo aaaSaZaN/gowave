@@ -185,8 +185,8 @@
                 {t('create-node-step-1-connection.run-the-install-command')}
                 <a
                     href={locale.language.startsWith('ru')
-                        ? 'https://aaasazan.github.io/gowave-docs/install/node/install/'
-                        : 'https://aaasazan.github.io/gowave-docs/en/install/node/install/'}
+                        ? 'https://docs.applonelabs.com/install/node/install/'
+                        : 'https://docs.applonelabs.com/en/install/node/install/'}
                     target="_blank"
                     rel="noopener noreferrer"
                     >{t('create-node-step-1-connection.learn-more')}</a

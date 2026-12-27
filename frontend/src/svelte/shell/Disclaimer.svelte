@@ -12,7 +12,7 @@
     let overlay = $state<ReturnType<typeof Overlay>>()
     let visible = $state(false)
     const t = $derived(locale.t)
-    const terms = 'https://github.com/aaaSaZaN/gowave/blob/main/LICENSE'
+    const terms = 'https://github.com/gowave-labs/gowave/blob/main/LICENSE'
 
     onMount(() => {
         try {

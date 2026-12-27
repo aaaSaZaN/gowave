@@ -314,7 +314,11 @@
                 </div>
             {/if}
         </section>
-        <a class="github" href="https://github.com/aaaSaZaN/gowave" target="_blank" rel="noreferrer"
+        <a
+            class="github"
+            href="https://github.com/gowave-labs/gowave"
+            target="_blank"
+            rel="noreferrer"
             ><Icon name="TbBrandGithub" size={16} />GitHub</a
         >
         {#if copyError}
