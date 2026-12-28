@@ -51,6 +51,10 @@
     "reason": "The compiler reads CSS selector tokens and uses RegExp.exec to parse svelte-ignore comments.",
     "sha256": "15e453ecac611ecc353965190d47f6433c947dff88990a89393bd0d2fc017f59"
   },
+  "svelte@5.63.0": {
+    "reason": "Minification renamed variables in unchanged compiler code. The CSS parser reads attribute selectors and RegExp.exec matches svelte-ignore comments.",
+    "sha256": "b53e6f6801d9996cd4163a11b0f1db91f3975f3163ced777813f0b199dbc1197"
+  },
   "svelte-check@4.8.1": {
     "reason": "The diagnostic cache resolves local paths. The bundled cancellation and URI helpers use a timer and RegExp.exec.",
     "sha256": "da2c046dd7b95e9c4884cdde527cc97602f4d13156b2678f0496d0561991f2c9"
