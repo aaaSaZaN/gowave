@@ -205,8 +205,14 @@
     }
 
     .snippet-editor {
+        display: flex;
+        flex-direction: column;
         height: 40dvh;
+        min-height: 12rem;
         margin-block: 0.75rem;
+        overflow: hidden;
+        border: 1px solid var(--mantine-color-default-border);
+        border-radius: var(--mantine-radius-md);
     }
     li {
         margin-block: 0.75rem;

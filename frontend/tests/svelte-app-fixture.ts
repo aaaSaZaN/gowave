@@ -1638,10 +1638,20 @@ async function verify({
             return dialog && findButton('Edit', dialog) && dialog
         }, 'Xray snippets did not load')
         getButton('Edit', snippets).click()
-        await until(
+        const snippetEditor = await until(
             () => snippets.querySelector<HTMLElement>('.monaco-editor'),
             'Snippet editor did not load Monaco'
         )
+        await until(() => {
+            const host = snippets.querySelector<HTMLElement>('.snippet-editor')
+            const hostHeight = host?.getBoundingClientRect().height ?? 0
+            const editorHeight = snippetEditor.getBoundingClientRect().height
+            return (
+                hostHeight >= 150 &&
+                editorHeight >= hostHeight - 40 &&
+                snippets.querySelector<HTMLElement>('.monaco-editor .view-line')
+            )
+        }, 'Snippet editor did not fill its container')
         getButton('Save', snippets).click()
         const apply = await until(
             () => findButton('Apply now', snippets),
