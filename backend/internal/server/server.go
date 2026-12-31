@@ -705,6 +705,7 @@ func NewApp(cfg *config.Config, db *gorm.DB) *App {
 		protected.Post("/api/hosts/bulk/enable", cpHandler.BulkEnableHosts)
 		protected.Patch("/api/hosts/bulk/update", cpHandler.BulkUpdateHosts)
 
+		cpHandler.RegisterTemplates(protected)
 		protected.Get("/api/config-profiles/tags", cpHandler.GetConfigProfilesTags)
 		protected.Patch("/api/config-profiles/tags", cpHandler.SetConfigProfilesTags)
 		protected.Get("/api/config-profiles/inbounds", cpHandler.GetAllInbounds)

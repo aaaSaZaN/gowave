@@ -205,7 +205,7 @@ var foreignKeyPattern = regexp.MustCompile(`FOREIGN KEY \("([a-z_]+)"\) REFERENC
 func SchemaTableOrder() []string {
 	data, _ := migrationFiles.ReadFile("migrations/sqlite/001_initial.sql")
 	pattern := regexp.MustCompile("CREATE TABLE IF NOT EXISTS `([a-z_]+)`")
-	var result []string
+	result := []string{"config_templates", "config_variables"}
 	for _, match := range pattern.FindAllStringSubmatch(string(data), -1) {
 		result = append(result, match[1])
 	}

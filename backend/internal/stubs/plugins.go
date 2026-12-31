@@ -2,6 +2,7 @@ package stubs
 
 import (
 	"encoding/json"
+	"gowave/internal/configrender"
 	"gowave/internal/database"
 	"gowave/internal/jobs"
 	"net/http"
@@ -156,27 +157,31 @@ func (s *StubHandler) snippetSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var snippet database.ConfigProfileSnippet
-		if err := tx.Where("name=?", body.Name).First(&snippet).Error; err != nil {
+		snippets, err := configrender.LoadSnippets(tx)
+		if err != nil {
 			return err
 		}
 		var profiles []database.ConfigProfile
-		if err := tx.Find(&profiles).Error; err != nil {
+		if err := tx.Select("uuid", "config").Find(&profiles).Error; err != nil {
 			return err
 		}
+		var affected []string
 		for _, profile := range profiles {
-			encoded, _ := json.Marshal(body.Name)
-			if !strings.Contains(profile.Config, string(encoded)) {
-				continue
+			config, err := configrender.Object(profile.Config)
+			if err == nil && snippets.Expand(config)[body.Name] {
+				affected = append(affected, profile.UUID)
 			}
-			var ids []string
-			if err := tx.Model(&database.Node{}).Where("active_config_profile_uuid=? AND is_disabled=?", profile.UUID, false).Pluck("uuid", &ids).Error; err != nil {
+		}
+		if len(affected) == 0 {
+			return nil
+		}
+		var ids []string
+		if err := database.ProfileNodes(tx, affected).Where("is_disabled = ? OR is_disabled IS NULL", false).Pluck("uuid", &ids).Error; err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := jobs.EnqueueNode(tx, id, "node-start"); err != nil {
 				return err
-			}
-			for _, id := range ids {
-				if err := jobs.EnqueueNode(tx, id, "node-start"); err != nil {
-					return err
-				}
 			}
 		}
 		return nil

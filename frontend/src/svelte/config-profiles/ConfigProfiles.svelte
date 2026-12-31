@@ -31,11 +31,35 @@
     import Icon from '../ui/Icon.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import Tabs from '../ui/Tabs.svelte'
     import TextInput from '../ui/TextInput.svelte'
     import ProfilePreview from './ProfilePreview.svelte'
     import ProfileRelations from './ProfileRelations.svelte'
     import { type Profile, profileQuery, profilesQuery } from './queries'
     import Snippets from './Snippets.svelte'
+    import TemplateEditor from './TemplateEditor.svelte'
+    import { catalogQuery, removeSource, type Selection, type SourceKind } from './templates'
+
+    const catalog = createQuery(() => catalogQuery)
+    let tab = $state<'profiles' | SourceKind>('profiles')
+    let selection = $state<Selection>()
+    let sourceError = $state('')
+    const bindings = $derived(new Map(catalog.data?.profiles.map((p) => [p.uuid, p])))
+    const records = $derived(tab === 'template' ? catalog.data?.templates : catalog.data?.variables)
+
+    async function removeRecord(
+        kind: SourceKind,
+        item: { uuid: string; name: string; revision: string }
+    ): Promise<void> {
+        if (!(await confirmAction(`${t('common.action.delete')} ${item.name}?`))) return
+        sourceError = ''
+        try {
+            await removeSource(kind, item)
+            await queryClient.invalidateQueries({ queryKey: catalogQuery.queryKey })
+        } catch (reason) {
+            sourceError = reason instanceof Error ? reason.message : String(reason)
+        }
+    }
 
     const confirmAction = useConfirmation()
 
@@ -159,7 +183,7 @@
             }),
         onSuccess: async (profile) => {
             creating = false
-            await queryClient.invalidateQueries({ queryKey: profilesQuery.queryKey })
+            await queryClient.invalidateQueries({ queryKey: ['configProfiles'] })
             await navigate(ROUTES.DASHBOARD.MANAGEMENT.CONFIG_PROFILE_BY_UUID, {
                 params: { uuid: profile.uuid }
             })
@@ -201,7 +225,7 @@
                 })
                 .catch(handleRequestError)
         },
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: profilesQuery.queryKey })
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['configProfiles'] })
     }))
 
     function startCreate(): void {
@@ -253,207 +277,314 @@
                 icon="TbRefresh"
                 tone="cyan"
                 label={t('common.action.update')}
-                pending={profiles.isFetching}
-                onclick={() => void profiles.refetch()}
+                pending={profiles.isFetching || catalog.isFetching}
+                onclick={() => {
+                    void profiles.refetch()
+                    void catalog.refetch()
+                }}
             />
             <ActionIcon
                 icon="TbPlus"
                 tone="teal"
                 label={t('common.action.create')}
-                onclick={startCreate}
+                onclick={() => {
+                    if (tab === 'profiles') startCreate()
+                    else selection = { kind: tab }
+                }}
             />
         </PageHeader>
         {#if helpOpen}
             <HelpDrawer screen="PAGE_CONFIG_PROFILES" close={() => (helpOpen = false)} />
         {/if}
-        <EntityTagBar
-            ready={!profiles.isPending}
-            items={ordered}
-            active={tag}
-            select={(value) => (tag = value)}
+        <Tabs
+            id="profile-tabs"
+            label={t('constants.config-profiles')}
+            selected={tab}
+            compact
+            items={[
+                { id: 'profiles', label: t('constants.config-profiles'), icon: 'XrayLogo' },
+                { id: 'template', label: t('profile-template.templates'), icon: 'TbCode' },
+                { id: 'variables', label: t('profile-template.variables'), icon: 'TbFile' },
+                { id: 'snippets', label: t('snippets.drawer.widget.snippets'), icon: 'TbCode' }
+            ]}
+            onselect={(next) => {
+                if (next === 'snippets') showSnippets = true
+                else tab = next
+            }}
         />
-        {#if profiles.isError}
-            <p role="alert">{profiles.error.message}</p>
-        {:else if !shown.length}
-            <EmptyState icon="XrayLogo" label={t('common.message.nothing-found')} />
-        {:else}
-            <ul class="profile-list">
-                {#each shown as profile, index (profile.uuid)}
-                    {const canReorder = $derived(
-                        !tag && ordered.length > 1 && ordered.length === shown.length
-                    )}
-                    <li
-                        class="profile-row"
-                        data-active={profile.nodes.length > 0}
-                        data-reorder-key={profile.uuid}
-                    >
-                        <span class="profile-icon"><Icon name="XrayLogo" size={22} /></span>
-                        <div class="profile-identity">
-                            <h2>
-                                <a
-                                    href={p(ROUTES.DASHBOARD.MANAGEMENT.CONFIG_PROFILE_BY_UUID, {
-                                        params: { uuid: profile.uuid }
-                                    })}
-                                    >{profile.name}</a
-                                >
-                            </h2>
-                            {#if profile.tags.length}
-                                <div class="profile-tags">{profile.tags.join(', ')}</div>
-                            {/if}
-                            <div class="profile-counts">
-                                <button
-                                    type="button"
-                                    class="count-button blue mantine-UnstyledButton-root"
-                                    aria-label={`${t('common.field.inbounds')} (${profile.inbounds.length})`}
-                                    title={t('common.field.inbounds')}
-                                    onclick={() =>
-                                        (relations = { uuid: profile.uuid, mode: 'inbounds' })}
-                                >
-                                    <Icon name="PiTag" size={12} />{profile.inbounds.length}
-                                </button>
-                                <button
-                                    type="button"
-                                    class={[
-                                        'count-button mantine-UnstyledButton-root',
-                                        { teal: profile.nodes.length > 0 }
-                                    ]}
-                                    aria-label={`${t('constants.nodes')} (${profile.nodes.length})`}
-                                    title={t('constants.nodes')}
-                                    onclick={() =>
-                                        (relations = { uuid: profile.uuid, mode: 'nodes' })}
-                                >
-                                    <Icon name="PiCpu" size={12} />{profile.nodes.length}
-                                </button>
-                            </div>
-                        </div>
-                        <div class="profile-actions">
-                            <ActionMenu label="Profile actions" size={28} width={220}>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => showPreview(profile.uuid, false)}
-                                >
-                                    <Icon name="TbEye" size={18} />
-                                    {t('config-profiles-grid.widget.quick-view')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => showPreview(profile.uuid, true)}
-                                >
-                                    <Icon name="TbCpu2" size={18} />
-                                    {t('config-profile-card.widget.view-computed')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() =>
-                                        downloadJson(
-                                            profile.name,
-                                            JSON.stringify(profile.config, null, 2)
-                                        )}
-                                >
-                                    <Icon name="TbDownload" size={18} />
-                                    {t('common.action.download')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => copyUuid(profile.uuid)}
-                                >
-                                    <Icon name="PiCopy" size={18} />{t('common.action.copy-uuid')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    disabled={reordering}
-                                    onclick={() => startRename(profile)}
-                                >
-                                    <Icon name="PiPencil" size={18} />{t('common.action.rename')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    disabled={reordering}
-                                    onclick={() => editTags(profile)}
-                                >
-                                    <Icon name="TbTags" size={18} />{t('common.field.tags')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    data-tone="red"
-                                    disabled={removeProfile.isPending || reordering}
-                                    onclick={async () => {
-                                        if (
-                                            await confirmAction(
-                                                `${t('common.action.delete')} ${profile.name}?`
-                                            )
-                                        ) {
-                                            removeProfile.mutate(profile.uuid)
-                                        }
-                                    }}
-                                >
-                                    <Icon name="PiTrashDuotone" size={18} />
-                                    {t('common.action.delete')}
-                                </button>
-                            </ActionMenu>
-                            <button
-                                type="button"
-                                class="profile-grip mantine-UnstyledButton-root"
-                                aria-label={`Reorder ${profile.name}`}
-                                title="Drag to reorder"
-                                {@attach reorderHandle(() =>
-                                    canReorder && !reordering
-                                        ? {
-                                              axis: 'grid',
-                                              drop: (target) =>
-                                                  void reorderProfile(
-                                                      index,
-                                                      ordered.findIndex(
-                                                          ({ uuid }) => uuid === target
-                                                      )
-                                                  )
-                                          }
-                                        : undefined
-                                )}
+        {#if catalog.error}
+            <p role="alert">{catalog.error.message}</p>
+        {/if}
+        {#if tab !== 'profiles'}
+            <div
+                id={`profile-tabs-panel-${tab}`}
+                role="tabpanel"
+                aria-labelledby={`profile-tabs-tab-${tab}`}
+            >
+                {#if sourceError}
+                    <p role="alert">{sourceError}</p>
+                {/if}
+                {#if catalog.isPending}
+                    <RouteLoading compact />
+                {:else if !records?.length}
+                    <EmptyState icon="TbCode" label={t('common.message.nothing-found')} />
+                {:else}
+                    {#each records as item (item.uuid)}
+                        {const linked = $derived(
+                            ordered.filter(
+                                (profile) =>
+                                    bindings.get(profile.uuid)?.[
+                                        tab === 'template' ? 'templateUuid' : 'variablesUuid'
+                                    ] === item.uuid
+                            )
+                        )}
+                        <div class="record">
+                            <strong>{item.name}</strong>
+                            <span>{t('constants.config-profiles')} · {linked.length}</span>
+                            <span
+                                >{t('profile-template.nodes')}
+                                {new Set(linked.flatMap((p) => p.nodes.map((n) => n.uuid)))
+                                    .size}</span
                             >
-                                <Icon name="TbGripVertical" size={16} />
-                            </button>
+                            <Button
+                                onclick={() => {
+                                    if (tab !== 'profiles')
+                                        selection = { kind: tab, uuid: item.uuid, name: item.name }
+                                }}
+                                >{t('common.action.edit')}</Button
+                            >
+                            <Button
+                                color="red"
+                                variant="light"
+                                disabled={linked.length > 0}
+                                onclick={() => {
+                                    if (tab !== 'profiles') void removeRecord(tab, item)
+                                }}
+                                >{t('common.action.delete')}</Button
+                            >
                         </div>
-                    </li>
-                {/each}
-            </ul>
-        {/if}
-        {#if clipboardError}
-            <p role="alert">{clipboardError}</p>
-        {/if}
-        {#if reorderError}
-            <p role="alert">{reorderError}</p>
-        {/if}
-        {#if removeProfile.isError}
-            <p role="alert">{removeProfile.error.message}</p>
-        {/if}
-        {#if relations && relationsProfile}
-            <ProfileRelations
-                profile={relationsProfile}
-                mode={relations.mode}
-                close={() => (relations = undefined)}
-            />
-        {/if}
-        {#if preview && previewProfile}
-            <ProfilePreview
-                profile={previewProfile}
-                computed={preview.computed}
-                close={() => (preview = undefined)}
-            />
+                    {/each}
+                {/if}
+            </div>
+        {:else}
+            <div
+                class="profile-content"
+                id="profile-tabs-panel-profiles"
+                role="tabpanel"
+                aria-labelledby="profile-tabs-tab-profiles"
+            >
+                <EntityTagBar
+                    ready={!profiles.isPending}
+                    items={ordered}
+                    active={tag}
+                    select={(value) => (tag = value)}
+                />
+                {#if profiles.isError}
+                    <p role="alert">{profiles.error.message}</p>
+                {:else if !shown.length}
+                    <EmptyState icon="XrayLogo" label={t('common.message.nothing-found')} />
+                {:else}
+                    <ul class="profile-list">
+                        {#each shown as profile, index (profile.uuid)}
+                            {const binding = $derived(bindings.get(profile.uuid))}
+                            {const canReorder = $derived(
+                                !tag && ordered.length > 1 && ordered.length === shown.length
+                            )}
+                            <li
+                                class="profile-row"
+                                data-active={profile.nodes.length > 0}
+                                data-reorder-key={profile.uuid}
+                            >
+                                <span class="profile-icon"><Icon name="XrayLogo" size={22} /></span>
+                                <div class="profile-identity">
+                                    <h2>
+                                        <a
+                                            href={p(
+                                                ROUTES.DASHBOARD.MANAGEMENT.CONFIG_PROFILE_BY_UUID,
+                                                {
+                                                    params: { uuid: profile.uuid }
+                                                }
+                                            )}
+                                            >{profile.name}</a
+                                        >
+                                    </h2>
+                                    {#if binding?.templateUuid}
+                                        <div class="profile-tags">
+                                            Go ·
+                                            {catalog.data?.templates.find(
+                                                (item) => item.uuid === binding.templateUuid
+                                            )?.name}
+                                            {catalog.data?.variables.find(
+                                                (item) => item.uuid === binding.variablesUuid
+                                            )?.name ?? ''}
+                                        </div>
+                                    {/if}
+                                    {#if profile.tags.length}
+                                        <div class="profile-tags">{profile.tags.join(', ')}</div>
+                                    {/if}
+                                    <div class="profile-counts">
+                                        <button
+                                            type="button"
+                                            class="count-button blue mantine-UnstyledButton-root"
+                                            aria-label={`${t('common.field.inbounds')} (${profile.inbounds.length})`}
+                                            title={t('common.field.inbounds')}
+                                            onclick={() =>
+                                                (relations = {
+                                                    uuid: profile.uuid,
+                                                    mode: 'inbounds'
+                                                })}
+                                        >
+                                            <Icon name="PiTag" size={12} />{profile.inbounds.length}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class={[
+                                                'count-button mantine-UnstyledButton-root',
+                                                { teal: profile.nodes.length > 0 }
+                                            ]}
+                                            aria-label={`${t('constants.nodes')} (${profile.nodes.length})`}
+                                            title={t('constants.nodes')}
+                                            onclick={() =>
+                                                (relations = { uuid: profile.uuid, mode: 'nodes' })}
+                                        >
+                                            <Icon name="PiCpu" size={12} />{profile.nodes.length}
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="profile-actions">
+                                    <ActionMenu label="Profile actions" size={28} width={220}>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            onclick={() => showPreview(profile.uuid, false)}
+                                        >
+                                            <Icon name="TbEye" size={18} />
+                                            {t('config-profiles-grid.widget.quick-view')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            onclick={() => showPreview(profile.uuid, true)}
+                                        >
+                                            <Icon name="TbCpu2" size={18} />
+                                            {t('config-profile-card.widget.view-computed')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            onclick={() =>
+                                                downloadJson(
+                                                    profile.name,
+                                                    JSON.stringify(profile.config, null, 2)
+                                                )}
+                                        >
+                                            <Icon name="TbDownload" size={18} />
+                                            {t('common.action.download')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            onclick={() => copyUuid(profile.uuid)}
+                                        >
+                                            <Icon name="PiCopy" size={18} />{t(
+                                                'common.action.copy-uuid'
+                                            )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            disabled={reordering}
+                                            onclick={() => startRename(profile)}
+                                        >
+                                            <Icon name="PiPencil" size={18} />{t(
+                                                'common.action.rename'
+                                            )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            disabled={reordering}
+                                            onclick={() => editTags(profile)}
+                                        >
+                                            <Icon name="TbTags" size={18} />{t('common.field.tags')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            tabindex="-1"
+                                            data-tone="red"
+                                            disabled={removeProfile.isPending || reordering}
+                                            onclick={async () => {
+                                                if (
+                                                    await confirmAction(
+                                                        `${t('common.action.delete')} ${profile.name}?`
+                                                    )
+                                                ) {
+                                                    removeProfile.mutate(profile.uuid)
+                                                }
+                                            }}
+                                        >
+                                            <Icon name="PiTrashDuotone" size={18} />
+                                            {t('common.action.delete')}
+                                        </button>
+                                    </ActionMenu>
+                                    <button
+                                        type="button"
+                                        class="profile-grip mantine-UnstyledButton-root"
+                                        aria-label={`Reorder ${profile.name}`}
+                                        title="Drag to reorder"
+                                        {@attach reorderHandle(() =>
+                                            canReorder && !reordering
+                                                ? {
+                                                      axis: 'grid',
+                                                      drop: (target) =>
+                                                          void reorderProfile(
+                                                              index,
+                                                              ordered.findIndex(
+                                                                  ({ uuid }) => uuid === target
+                                                              )
+                                                          )
+                                                  }
+                                                : undefined
+                                        )}
+                                    >
+                                        <Icon name="TbGripVertical" size={16} />
+                                    </button>
+                                </div>
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+            </div>
+            {#if clipboardError}
+                <p role="alert">{clipboardError}</p>
+            {/if}
+            {#if reorderError}
+                <p role="alert">{reorderError}</p>
+            {/if}
+            {#if removeProfile.isError}
+                <p role="alert">{removeProfile.error.message}</p>
+            {/if}
+            {#if relations && relationsProfile}
+                <ProfileRelations
+                    profile={relationsProfile}
+                    mode={relations.mode}
+                    close={() => (relations = undefined)}
+                />
+            {/if}
+            {#if preview && previewProfile}
+                <ProfilePreview
+                    profile={previewProfile}
+                    computed={preview.computed}
+                    close={() => (preview = undefined)}
+                />
+            {/if}
         {/if}
         {#if showSnippets}
             <Snippets close={() => (showSnippets = false)} />
@@ -461,6 +592,9 @@
     {/if}
 </main>
 
+{#if selection && catalog.data}
+    <TemplateEditor {selection} catalog={catalog.data} close={() => (selection = undefined)} />
+{/if}
 {#if creating}
     <Overlay
         title={t('common.field.creation')}
@@ -496,6 +630,15 @@
                     )}
                 >
             </label>
+            <Button
+                icon="TbCode"
+                disabled={!catalog.data || createProfile.isPending}
+                onclick={() => {
+                    creating = false
+                    selection = { kind: 'profile', name: name.trim() }
+                }}
+                >{t('profile-template.link')}</Button
+            >
             {#if createProfile.isError}
                 <p role="alert">
                     {createProfile.error instanceof ZodError
@@ -591,6 +734,19 @@
 {/if}
 
 <style>
+    .record {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 12px;
+        border-bottom: 1px solid var(--gw-border);
+    }
+    .record strong {
+        flex: 1;
+        overflow-wrap: anywhere;
+    }
+    .profile-content,
     .profiles-page {
         display: flex;
         flex-direction: column;

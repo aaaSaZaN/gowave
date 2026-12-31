@@ -11,13 +11,16 @@
     import { locale } from '../i18n.svelte'
     import { nodesQuery } from '../nodes/queries'
     import Icon from '../ui/Icon.svelte'
+    import { operationQuery, type Plan, targets } from './templates'
 
     let {
         profileUuid,
+        plan,
         check
     }: {
-        profileUuid: string
-        check: ConfigApplyCheck | undefined
+        profileUuid?: string
+        plan?: Plan
+        check?: ConfigApplyCheck | undefined
     } = $props()
 
     let expired = $state(false)
@@ -25,12 +28,25 @@
     const detailsId = $props.id()
     const nodes = createQuery(() => ({
         ...nodesQuery,
+        enabled: !plan,
         refetchInterval: check && !expired ? 2_000 : false
+    }))
+    const operation = createQuery(() => ({
+        ...operationQuery(plan?.operation ?? ''),
+        enabled: Boolean(plan?.operation),
+        refetchInterval: (query) =>
+            expired ||
+            (query.state.data?.length &&
+                query.state.data.every(
+                    (task) => task.state === 'completed' || task.state === 'failed'
+                ))
+                ? false
+                : 2000
     }))
     const t = $derived(locale.t)
 
     $effect(() => {
-        if (!check) return
+        if (!check && !plan) return
         // The worker has to pick up the job before Xray can validate and restart.
         const timer = setTimeout(() => (expired = true), 60_000)
         return () => clearTimeout(timer)
@@ -43,6 +59,23 @@
         let failedCount = 0
         const fresh = check && nodes.dataUpdatedAt > check.beforeRefetch
 
+        if (plan) {
+            const tasks = new Map(operation.data?.map((task) => [task.uuid, task]))
+            for (const node of targets(plan)) {
+                if (node.disabled) continue
+                const task = tasks.get(node.uuid)
+                const name = `${node.profile} / ${node.name}`
+                if (task?.state === 'completed') applied.push(name)
+                else if (task?.state === 'failed') {
+                    failedCount++
+                    const error = task.error || t('common.message.error')
+                    const names = failed.get(error) ?? []
+                    names.push(name)
+                    failed.set(error, names)
+                } else checking.push(name)
+            }
+            return { checking, applied, failed, failedCount }
+        }
         for (const node of nodes.data ?? []) {
             if (node.isDisabled || node.configProfile.activeConfigProfileUuid !== profileUuid)
                 continue

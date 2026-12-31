@@ -39,7 +39,7 @@
     "backend/internal/contracts/registry.go": {
       "reason": "Pinned dependency contract export; routes, schemas, and scope identifiers remain byte-compatible.",
       "count": 1,
-      "sha256": "f197975b04ba72c6da96e2efe6185714ca0c187f70cb70c7fbf776c5aee19bef"
+      "sha256": "0ab09df9f8d54ddcf7b7ddd929e09c1bc7d2c5e44494a9ff02ad44ce7a8608b4"
     },
     "backend/internal/contracts/scopes.json": {
       "reason": "Pinned dependency contract export; routes, schemas, and scope identifiers remain byte-compatible.",

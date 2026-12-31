@@ -1,19 +1,34 @@
 package configrender
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"gorm.io/gorm"
+	"maps"
+
 	"gowave/internal/database"
+
+	"gorm.io/gorm"
 )
 
 // Expand matches upstream root and array snippet precedence. Missing array
 // snippets are removed; root snippets cannot override protected profile keys.
 func Expand(db *gorm.DB, raw string) (map[string]interface{}, error) {
-	var config map[string]interface{}
-	if err := json.Unmarshal([]byte(raw), &config); err != nil || config == nil {
+	config, err := Object(raw)
+	if err != nil {
 		return nil, fmt.Errorf("invalid Xray configuration")
 	}
+	snippets, err := LoadSnippets(db)
+	if err != nil {
+		return nil, err
+	}
+	snippets.Expand(config)
+	return config, nil
+}
+
+type Snippets map[string]any
+
+func LoadSnippets(db *gorm.DB) (Snippets, error) {
 	var records []database.ConfigProfileSnippet
 	if err := db.Find(&records).Error; err != nil {
 		return nil, err
@@ -26,11 +41,19 @@ func Expand(db *gorm.DB, raw string) (map[string]interface{}, error) {
 		}
 		snippets[record.Name] = value
 	}
+	return snippets, nil
+}
+
+// Expand mutates only the supplied profile. Copy fragment containers before
+// expanding nested routing entries shared by several profiles.
+func (snippets Snippets) Expand(config map[string]any) map[string]bool {
+	used := map[string]bool{}
 	names, _ := config["snippets"].([]interface{})
 	delete(config, "snippets")
 	merged := map[string]interface{}{}
 	for _, name := range names {
 		key, _ := name.(string)
+		used[key] = true
 		value := snippets[key]
 		parts, ok := value.([]interface{})
 		if !ok {
@@ -67,6 +90,7 @@ func Expand(db *gorm.DB, raw string) (map[string]interface{}, error) {
 				result = append(result, item)
 				continue
 			}
+			used[name] = true
 			value, ok := snippets[name]
 			if !ok {
 				continue
@@ -81,8 +105,16 @@ func Expand(db *gorm.DB, raw string) (map[string]interface{}, error) {
 	}
 	expandArray(config, "outbounds")
 	if routing, ok := config["routing"].(map[string]interface{}); ok {
+		routing = maps.Clone(routing)
+		config["routing"] = routing
 		expandArray(routing, "rules")
 		expandArray(routing, "balancers")
 	}
-	return config, nil
+	return used
+}
+
+// Fingerprint identifies the profile before per-node filtering and client injection.
+func Fingerprint(profile string, config map[string]any) string {
+	raw, _ := json.Marshal(config)
+	return fmt.Sprintf("%s:%x", profile, sha256.Sum256(raw))
 }

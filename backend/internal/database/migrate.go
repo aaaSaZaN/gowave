@@ -42,6 +42,8 @@ func schemaModels() []interface{} {
 		&Host{},
 		&HostsToNode{},
 		&InternalSquadHostLink{},
+		&ConfigTemplate{},
+		&ConfigVariables{},
 		&ConfigProfile{},
 		&ConfigProfileInbound{},
 		&ConfigProfileInboundsToNodes{},

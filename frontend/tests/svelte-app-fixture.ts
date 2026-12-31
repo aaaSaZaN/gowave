@@ -1683,6 +1683,47 @@ async function verify({
             'Snippet dialog did not close'
         )
 
+        get('#profile-tabs-tab-template').click()
+        const editTemplate = await until(
+            () => findButton('Edit', select('main .record')),
+            'Template list did not load'
+        )
+        editTemplate.click()
+        const checkTemplate = await until(() => {
+            const button = findButton('Check and preview', select('dialog[open]'))
+            return button && !button.disabled ? button : null
+        }, 'Template check is unavailable')
+        checkTemplate.click()
+        const review = await until(
+            () => select<HTMLDialogElement>('dialog[open]:has(.monaco-diff-editor)'),
+            'Diff did not open'
+        )
+        if (!review.textContent.includes('DE Host') || !getButton('Apply changes', review).disabled)
+            throw new Error('Destructive template change was not gated')
+        for (const checkbox of review.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) {
+            if (!checkbox.closest('label')?.textContent.includes('Show sensitive values'))
+                checkbox.click()
+        }
+        const applyTemplate = await until(() => {
+            const button = getButton('Apply changes', review)
+            return button.disabled ? null : button
+        }, 'Template change was not confirmed')
+        applyTemplate.click()
+        const rejected = await until(
+            () => findButton('Applied 1', review) && findButton('Failed 1', review),
+            'Template application status did not load'
+        )
+        rejected.click()
+        await until(
+            () =>
+                review.textContent.includes('DE / second') &&
+                review.textContent.includes('previous config retained'),
+            'Template rejection missing'
+        )
+        getButton('Close', review).click()
+        await until(() => !review.isConnected, 'Template dialog did not close')
+        get('#profile-tabs-tab-profiles').click()
+        await until(() => select('.profile-list li'), 'Profile list did not return')
         getButton('Create', select('main')).click()
         const profileName = await until(
             () => select<HTMLInputElement>('dialog[open] input[name=name]'),
@@ -5460,6 +5501,60 @@ export function startSvelteFixture(output: string) {
                     return result({ total: 1, internalSquads: [savedSquad()] })
                 }
                 if (pathname === `/api/internal-squads/${squadUuid}`) return result(savedSquad())
+                if (pathname === '/api/profile-templates') {
+                    return result({
+                        templates: [{ uuid: 'base', name: 'Base', revision: 'a' }],
+                        variables: [],
+                        profiles: profiles.map(({ uuid, name }) => ({
+                            uuid,
+                            name,
+                            revision: '1',
+                            templateUuid: null,
+                            variablesUuid: null
+                        }))
+                    })
+                }
+                if (pathname === '/api/profile-templates/base')
+                    return result({ uuid: 'base', name: 'Base', revision: 'a', source: '{}' })
+                if (
+                    pathname === '/api/profile-templates/preview' ||
+                    pathname === '/api/profile-templates/apply'
+                ) {
+                    const body = await readBody<{ token: string; confirmRemoval: boolean }>(request)
+                    const apply = pathname.endsWith('/apply')
+                    if (apply && (body.token !== 'checked' || !body.confirmRemoval))
+                        return new Response(null, { status: 409 })
+                    return result({
+                        uuid: 'base',
+                        token: 'checked',
+                        operation: apply ? 'op' : '',
+                        destructive: true,
+                        profiles: [
+                            {
+                                name: 'DE',
+                                uuid: 'de',
+                                before: { inbounds: [{ tag: 'old' }] },
+                                config: {},
+                                computed: {},
+                                changed: true,
+                                nodes: ['first', 'second', 'third'].map((name) => ({
+                                    name,
+                                    uuid: name,
+                                    disabled: name === 'third',
+                                    selected: true
+                                })),
+                                removed: ['old'],
+                                hosts: ['DE Host'],
+                                squads: ['Friends']
+                            }
+                        ]
+                    })
+                }
+                if (pathname === '/api/profile-templates/operations/op')
+                    return result([
+                        { uuid: 'first', state: 'completed', error: '' },
+                        { uuid: 'second', state: 'failed', error: 'previous config retained' }
+                    ])
                 if (pathname === '/api/config-profiles/' || pathname === '/api/config-profiles') {
                     if (request.method === 'POST') {
                         const { name, config } = await readBody<{

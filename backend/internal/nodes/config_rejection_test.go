@@ -3,13 +3,16 @@ package nodes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"gowave/internal/configrender"
 	"gowave/internal/database"
+	"gowave/internal/jobs"
 	"gowave/internal/testdb"
 )
 
@@ -168,4 +171,34 @@ func deref(s *string) string {
 
 func equalPtr(a, b *string) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+func TestTrackedStartNeverReportsStaleOrRejectedConfigurationAsApplied(t *testing.T) {
+	db := testdb.Open(t)
+	p := database.ConfigProfile{UUID: "tracked", Name: "Tracked", Config: `{"outbounds":[{"protocol":"freedom"}]}`}
+	node := database.Node{UUID: "tracked-node", Name: "Tracked", Address: "example.com", ActiveConfigProfileUUID: &p.UUID}
+	for _, record := range []any{&p, &node} {
+		if err := db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewService(db, fakeXrayNode(t, rejectedXrayOutput, false, true))
+	config, err := configrender.Expand(db, p.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ expected, reason string }{
+		{"obsolete", "profile changed"},
+		{configrender.Fingerprint(p.UUID, config), rejectedXrayReason},
+	} {
+		payload, err := json.Marshal(map[string]string{"expected": test.expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = svc.ApplyNodeJob(t.Context(), &database.Job{Kind: "node-start", Target: node.UUID, Payload: string(payload)})
+		var failure *jobs.PermanentError
+		if !errors.As(err, &failure) || !strings.Contains(err.Error(), test.reason) {
+			t.Fatalf("expected permanent error containing %q, got %v", test.reason, err)
+		}
+	}
 }

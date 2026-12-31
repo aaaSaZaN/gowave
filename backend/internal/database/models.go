@@ -298,16 +298,18 @@ type InternalSquadHostLink struct {
 func (InternalSquadHostLink) TableName() string { return "internal_squad_host_links" }
 
 type ConfigProfile struct {
-	UUID         string                 `gorm:"primaryKey;type:varchar(64)" json:"uuid"`
-	ViewPosition int                    `gorm:"default:1" json:"viewPosition"`
-	Name         string                 `gorm:"uniqueIndex;type:varchar(64)" json:"name"`
-	Tags         StringArray            `gorm:"type:text[];default:'{}'"`
-	Config       string                 `gorm:"type:text" json:"config"`
-	Inbounds     []ConfigProfileInbound `gorm:"foreignKey:ProfileUUID" json:"inbounds,omitempty"`
-	Nodes        []Node                 `gorm:"foreignKey:ActiveConfigProfileUUID;references:UUID" json:"-"`
-	Hosts        []Host                 `gorm:"foreignKey:ConfigProfileUUID;references:UUID" json:"-"`
-	CreatedAt    time.Time              `json:"createdAt"`
-	UpdatedAt    time.Time              `json:"updatedAt"`
+	TemplateUUID  *string                `gorm:"type:varchar(64)" json:"-"`
+	VariablesUUID *string                `gorm:"type:varchar(64)" json:"-"`
+	UUID          string                 `gorm:"primaryKey;type:varchar(64)" json:"uuid"`
+	ViewPosition  int                    `gorm:"default:1" json:"viewPosition"`
+	Name          string                 `gorm:"uniqueIndex;type:varchar(64)" json:"name"`
+	Tags          StringArray            `gorm:"type:text[];default:'{}'"`
+	Config        string                 `gorm:"type:text" json:"config"`
+	Inbounds      []ConfigProfileInbound `gorm:"foreignKey:ProfileUUID" json:"inbounds,omitempty"`
+	Nodes         []Node                 `gorm:"foreignKey:ActiveConfigProfileUUID;references:UUID" json:"-"`
+	Hosts         []Host                 `gorm:"foreignKey:ConfigProfileUUID;references:UUID" json:"-"`
+	CreatedAt     time.Time              `json:"createdAt"`
+	UpdatedAt     time.Time              `json:"updatedAt"`
 }
 
 func (ConfigProfile) TableName() string {
@@ -710,3 +712,23 @@ type SubscriptionSetting struct {
 func (SubscriptionSetting) TableName() string {
 	return "subscription_settings"
 }
+
+type ConfigSource struct {
+	UUID      string    `gorm:"primaryKey;type:varchar(64)" json:"uuid"`
+	Name      string    `gorm:"uniqueIndex;type:varchar(64)" json:"name"`
+	Revision  string    `gorm:"type:varchar(64)" json:"revision"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+}
+
+type ConfigTemplate struct {
+	ConfigSource
+	Source string `gorm:"type:text" json:"source"`
+}
+
+type ConfigVariables struct {
+	ConfigSource
+	Variables string `gorm:"type:text" json:"source"`
+}
+
+func (ConfigVariables) TableName() string { return "config_variables" }

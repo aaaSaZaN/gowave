@@ -99,9 +99,9 @@ func TestMigrationsFreshAndExisting(t *testing.T) {
 			}
 			var count int64
 			db.Table("gowave_migrations").Count(&count)
-			expected := int64(14)
+			expected := int64(15)
 			if dialect == "postgres" {
-				expected = 17 // Cache notifications and tuning are PostgreSQL-only.
+				expected = 18 // Cache notifications and tuning are PostgreSQL-only.
 			}
 			if count != expected {
 				t.Fatalf("expected %d migrations, got %d", expected, count)

@@ -36,10 +36,14 @@
     import ProfilePreview from './ProfilePreview.svelte'
     import { computedProfileQuery, profileQuery, profilesQuery } from './queries'
 
+    import { catalogQuery } from './templates'
+
     let {
         profile,
+        link,
         snippets
     }: {
+        link: () => void
         profile: GetConfigProfileByUuidCommand.Response['response']
         snippets: GetSnippetsCommand.Response['response']['snippets']
     } = $props()
@@ -94,6 +98,7 @@
             })
             queryClient.setQueryData(profileQuery(updated.uuid).queryKey, updated)
             void queryClient.invalidateQueries({ queryKey: profilesQuery.queryKey })
+            void queryClient.invalidateQueries({ queryKey: catalogQuery.queryKey })
             void queryClient.invalidateQueries({ queryKey: hostsKey })
             void queryClient.invalidateQueries({
                 queryKey: computedProfileQuery(updated.uuid).queryKey
@@ -263,6 +268,15 @@
             saveTone={dirty ? 'teal' : 'gray'}
         >
             {#snippet extra()}
+                <button
+                    type="button"
+                    role="menuitem"
+                    tabindex="-1"
+                    disabled={dirty || save.isPending}
+                    onclick={link}
+                >
+                    <Icon name="TbCode" size={14} />{t('profile-template.link')}
+                </button>
                 <button
                     type="button"
                     role="menuitem"

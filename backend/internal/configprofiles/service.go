@@ -485,8 +485,16 @@ func (s *Service) UpdateProfile(uuidParam string, name *string, configRaw []byte
 	}
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&database.ConfigProfile{}).Where("uuid = ?", profile.UUID).Updates(updates).Error; err != nil {
-			return err
+		query := tx.Model(&database.ConfigProfile{}).Where("uuid = ?", profile.UUID)
+		if len(sortedBytes) > 0 {
+			query = query.Where("template_uuid IS NULL")
+		}
+		result := query.Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("edit or detach the linked template first")
 		}
 		if len(sortedBytes) > 0 {
 			return syncInbounds(tx, profile.UUID, sortedBytes, false)

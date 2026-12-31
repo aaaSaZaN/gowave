@@ -399,10 +399,10 @@ func (s *Service) checkNodeHealth(ctx context.Context, node *database.Node) (boo
 }
 
 func (s *Service) StartNode(node *database.Node, force bool) (bool, error) {
-	return s.startNode(context.Background(), node, force, false)
+	return s.startNode(context.Background(), node, force, false, "")
 }
 
-func (s *Service) startNode(ctx context.Context, node *database.Node, force, shareProfile bool) (bool, error) {
+func (s *Service) startNode(ctx context.Context, node *database.Node, force, shareProfile bool, expected string) (bool, error) {
 	client := s.Client()
 	if client == nil {
 		return false, errors.New("node client not configured")
@@ -440,6 +440,9 @@ func (s *Service) startNode(ctx context.Context, node *database.Node, force, sha
 	prepared, err := s.prepareStartProfile(ctx, profileUUID, activeTags, shareProfile)
 	if err != nil {
 		return false, err
+	}
+	if expected != "" && configrender.Fingerprint(profileUUID, prepared.config) != expected {
+		return false, jobs.Permanent(errors.New("profile changed after preview"))
 	}
 	configMap, hashes, err := prepared.forNode(activeTags)
 	if err != nil {
@@ -562,13 +565,7 @@ func (s *Service) RestartNodesByProfile(profileUUID string) {
 		return
 	}
 	var nodesList []database.Node
-	err := s.db.Where(
-		"(is_disabled = ? OR is_disabled IS NULL) AND (active_config_profile_uuid = ? OR uuid IN ("+
-			"SELECT cpin.node_uuid FROM config_profile_inbounds_to_nodes cpin "+
-			"JOIN config_profile_inbounds cpi ON cpi.uuid = cpin.config_profile_inbound_uuid "+
-			"WHERE cpi.profile_uuid = ?))",
-		false, profileUUID, profileUUID,
-	).Find(&nodesList).Error
+	err := database.ProfileNodes(s.db, []string{profileUUID}).Where("is_disabled = ? OR is_disabled IS NULL", false).Find(&nodesList).Error
 	if err != nil {
 		logx.Errorf("nodes", "RestartNodesByProfile query error: %v", err)
 		return
@@ -1349,7 +1346,18 @@ func (s *Service) ApplyNodeJob(ctx context.Context, job *database.Job) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var request struct {
+		Expected string `json:"expected"`
+	}
+	if job.Kind == "node-start" && job.Payload != "" {
+		if err := json.Unmarshal([]byte(job.Payload), &request); err != nil {
+			return jobs.Permanent(err)
+		}
+	}
 	node, err := s.GetByUUID(job.Target)
+	if request.Expected != "" && (errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && node.IsDisabled)) {
+		return jobs.Permanent(errors.New("node removed or disabled"))
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -1376,9 +1384,15 @@ func (s *Service) ApplyNodeJob(ctx context.Context, job *database.Job) error {
 	if node.IsDisabled {
 		return nil
 	}
-	ok, err := s.startNode(ctx, node, true, true)
+	ok, err := s.startNode(ctx, node, true, true, request.Expected)
 	var rejected *ConfigRejectedError
+	if request.Expected != "" && err != nil && strings.Contains(err.Error(), xrayConfigInvalidPrefix) {
+		return jobs.Permanent(errors.New(summarizeXrayError(err.Error())))
+	}
 	if errors.As(err, &rejected) && rejected.Invalid {
+		if request.Expected != "" {
+			return jobs.Permanent(rejected)
+		}
 		// Retrying cannot fix a config Xray rejects; saving a fixed profile
 		// enqueues a new start.
 		return nil
