@@ -1,5 +1,17 @@
 {
+  "xray-checker": {
+    "loading": "Загрузка Gowave Checker… {{progress}}%",
+    "unavailable": "Gowave Checker не запущен. Проверка недоступна.",
+    "validating": "Проверяем конфигурацию Xray…",
+    "valid": "Конфигурация Xray корректна."
+  },
   "profile-template": {
+    "profile-actions": "Действия с профилем",
+    "active-nodes": "Активные ноды",
+    "checked": "Проверено {{completed}} из {{total}}",
+    "errors": "Ошибок {{errors}}",
+    "show-error": "Показать ошибку в «{{name}}»",
+    "not-checked": "Не проверено",
     "template": "Go-шаблон",
     "templates": "Шаблоны",
     "variables": "Переменные",
@@ -16,7 +28,6 @@
     "same": "Без изменений",
     "nodes": "Ноды",
     "disabled": "Отключено",
-    "valid": "Проверку Xray прошли",
     "removed": "Удаляемые инбаунды",
     "hosts": "Хосты",
     "unlinked": "Связанных профилей нет. Проверен только синтаксис.",
@@ -159,6 +170,10 @@
   },
   "common": {
     "action": {
+      "squad-actions": "Действия со сквадом",
+      "entity-actions": "Действия с «{{name}}»",
+      "reorder": "Изменить порядок «{{name}}»",
+      "drag-to-reorder": "Перетащите для изменения порядка",
       "actions": "Действия",
       "add": "Добавить",
       "add-all-users": "Добавить всех пользователей",
@@ -1217,6 +1232,9 @@
   "snippets": {
     "drawer": {
       "widget": {
+        "title": "Сниппеты Xray",
+        "json": "JSON сниппета",
+        "sync": "Синхронизировать",
         "snippet-cannot-be-empty": "Сниппет не может быть пустым",
         "snippet-cannot-contain-empty-objects": "В сниппете не может быть пустых объектов",
         "more-items": "ещё...",

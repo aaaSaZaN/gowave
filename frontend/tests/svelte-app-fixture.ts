@@ -1037,7 +1037,7 @@ async function verify({
             throw new Error('A confirmation did not focus Cancel')
         getButton('Cancel', cancel).click()
         await until(() => !cancel.isConnected, 'Cancel did not close confirmation')
-        if (select('.squad-list li [title=Users]')?.textContent.trim() === '0')
+        if (select('.squad-list li [title=Users] data')?.textContent.trim() === '0')
             throw new Error('Cancel removed squad members')
         getButton('Squad actions').click()
         const removeAfterCancel = await until(
@@ -1047,7 +1047,7 @@ async function verify({
         removeAfterCancel.click()
         await confirmAction()
         await until(
-            () => select('.squad-list li [title=Users]')?.textContent.trim() === '0',
+            () => select('.squad-list li [title=Users] data')?.textContent.trim() === '0',
             'Removing members did not refresh the squad'
         )
         getButton('Squad actions').click()
@@ -1058,7 +1058,7 @@ async function verify({
         add.click()
         await confirmAction()
         await until(
-            () => select('.squad-list li [title=Users]')?.textContent.trim() === '2',
+            () => select('.squad-list li [title=Users] data')?.textContent.trim() === '2',
             'Adding members did not refresh the squad'
         )
 
@@ -1126,7 +1126,7 @@ async function verify({
         await until(
             () =>
                 !squadInbounds.isConnected &&
-                select('.squad-list li [title=Inbounds]')?.textContent.trim() === '2',
+                select('.squad-list li [title=Inbounds] data')?.textContent.trim() === '2',
             'Saving selected inbounds did not refresh the squad card'
         )
 
@@ -1302,12 +1302,15 @@ async function verify({
                 field?.placeholder === 'Fixture external squad' && field === document.activeElement
             )
         }, 'External squad rename action did not open its dialog')
-        getButton('Close', select<HTMLDialogElement>('dialog[open]')).click()
+        const identity = get<HTMLDialogElement>('dialog[open]')
+        identity.requestClose()
         await until(
             () =>
+                !identity.isConnected &&
+                document.activeElement === externalActions &&
                 !select<HTMLDialogElement>('dialog.external-squad-drawer') &&
                 location.pathname.endsWith('/management/external-squads'),
-            'The identity form did not return to the squads list'
+            'Closing the identity form did not restore focus to the squad actions'
         )
 
         get<HTMLAnchorElement>('nav a[href$="/management/config-profiles"]').click()
@@ -1339,7 +1342,109 @@ async function verify({
         } finally {
             browser.fetch = originalFetch
         }
-        clickVisibleCenter(get('.profile-list .profile-icon'))
+        const checker = () => select('[aria-label="Gowave Checker"]:not(progress)')
+        const sourceList = () => select('main [role=tabpanel]')
+        const openSource = async (name: string) => {
+            const title = await until(
+                () => findButton(name, sourceList()),
+                `Missing source card for ${name}`
+            )
+            title.focus({ preventScroll: true })
+            clickVisibleCenter(title)
+            return until(
+                () => select<HTMLDialogElement>('dialog[open]:has(input:not([type=hidden]))'),
+                `The ${name} card did not open its editor`
+            )
+        }
+        const checkSource = async (dialog: HTMLDialogElement) => {
+            const check = await until(() => {
+                const button = findButton('Check and preview', dialog)
+                return button && !button.disabled && button
+            }, 'Preview never became available')
+            check.click()
+            return until(
+                () => findButton('Apply changes', dialog),
+                'Preview did not expose a save action'
+            )
+        }
+        const closeSource = async (dialog: HTMLDialogElement) => {
+            getButton('Close', dialog).click()
+            await until(() => !dialog.isConnected, 'Source editor did not close')
+        }
+        const firstCard = get('main [role=tabpanel] li')
+        const cardHeight = firstCard.offsetHeight
+        const menuLeft = required(findButton('Profile actions', firstCard)).getBoundingClientRect()
+            .left
+        if (!findButton('Nodes (0)', firstCard))
+            throw new Error('The zero node count must still open profile relations')
+        get('#profile-tabs-tab-variables').click()
+        const variables = await openSource('DE variables')
+        if (hasChecker) {
+            await until(
+                () => checker()?.textContent.includes('Loading Gowave Checker'),
+                'Checker download progress did not appear'
+            )
+            if (
+                !getButton('Check and preview', variables).disabled ||
+                checker()?.querySelector('time')
+            )
+                throw new Error('The editor reported a result while the checker was loading')
+        }
+        await until(
+            () =>
+                checker()
+                    ?.querySelector('[role=alert]')
+                    ?.textContent.includes('Validation is unavailable'),
+            'The editor did not explain a checker startup failure'
+        )
+        const saveVariables = await checkSource(variables)
+        if (
+            !saveVariables.disabled ||
+            checker()?.querySelector('time') ||
+            !findButton('Restart', checker())
+        )
+            throw new Error('An unavailable checker allowed silent submission or reported success')
+        if (hasChecker) {
+            const name = required(variables.querySelector<HTMLInputElement>('input[required]'))
+            const original = name.value
+            getButton('Restart', checker()).click()
+            setValue(name, 'Edited during retry')
+            await until(
+                () => !checker() && !findButton('Apply changes', variables),
+                'A retry exposed a result for a different draft'
+            )
+            setValue(name, original)
+            const retrySave = await until(() => {
+                const save = findButton('Apply changes', variables)
+                return (
+                    save &&
+                    !save.disabled &&
+                    checker()?.textContent.includes('Xray config is valid.') &&
+                    save
+                )
+            }, 'Retry did not validate the restored preview')
+            if (
+                !checker()?.querySelector('time') ||
+                variables.textContent.includes('Passed Xray validation') ||
+                variables.querySelector('[title="Active nodes"] data')?.textContent !== '0' ||
+                variables.querySelector('[title=Disabled] data')?.textContent !== '0'
+            )
+                throw new Error('Single-profile validation lost its timestamp or zero node counts')
+            retrySave.click()
+            await until(
+                () => variables.textContent.includes('Saved in the panel'),
+                'Could not save an isolated profile'
+            )
+            if (variables.querySelector('.application-status'))
+                throw new Error('Saving with no nodes claimed to deploy a config')
+        }
+        await closeSource(variables)
+        get('#profile-tabs-tab-profiles').click()
+        await until(
+            () => findButton('Profile actions', sourceList()),
+            'Profile list did not return'
+        )
+        clickVisibleCenter(get('main [role=tabpanel] li .card-icon'))
         await until(
             () => location.pathname.includes('/management/config-profiles/'),
             'Clicking a profile card outside its title did not open it'
@@ -1371,6 +1476,33 @@ async function verify({
                 'Gowave Checker did not mark the mixed-case log level in Monaco'
             )
         }
+        const editorMenu = await until(
+            () => findButton('Actions', select('.editor-actions')),
+            'The profile editor menu did not load'
+        )
+        editorMenu.click()
+        const keypair = await until(
+            () => findButton('Generate keypair', select('.editor-actions [role=menu]')),
+            'The editor tools did not offer key generation'
+        )
+        keypair.click()
+        const firstKeyTab = await until(
+            () => findButton('X25519', select('dialog[open] [role=tablist]')),
+            'The keypair tabs did not open'
+        )
+        firstKeyTab.focus()
+        firstKeyTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        await until(
+            () =>
+                document.activeElement?.textContent?.trim() === 'ML-KEM768' &&
+                document.activeElement.getAttribute('aria-selected') === 'true',
+            'Keyboard navigation did not select and focus the last keypair tab'
+        )
+        getButton('Close', firstKeyTab.closest('dialog')).click()
+        await until(
+            () => !firstKeyTab.isConnected && document.activeElement === editorMenu,
+            'Closing the keypair dialog did not restore the editor menu trigger'
+        )
         await saveProfile()
         const configError = await until(
             () => select('.mantine-Notification-root[role=alert]'),
@@ -1635,9 +1767,9 @@ async function verify({
         getButton('Xray snippets').click()
         const snippets = await until(() => {
             const dialog = select<HTMLDialogElement>('dialog[open]')
-            return dialog && findButton('Edit', dialog) && dialog
+            return dialog && findButton('Demo snippet', dialog) && dialog
         }, 'Xray snippets did not load')
-        getButton('Edit', snippets).click()
+        getButton('Demo snippet', snippets).click()
         const snippetEditor = await until(
             () => snippets.querySelector<HTMLElement>('.monaco-editor'),
             'Snippet editor did not load Monaco'
@@ -1664,10 +1796,15 @@ async function verify({
                 snippets.querySelector<HTMLElement>('[role=status]'),
             'Snippet sync did not finish'
         )
-        getButton('Delete', snippets).click()
+        getButton('Actions for Demo snippet', snippets).click()
+        const deleteSnippet = await until(
+            () => findButton('Delete', snippets.querySelector('[role=menu]')),
+            'The snippet actions did not open'
+        )
+        deleteSnippet.click()
         await confirmAction()
         const applyDeletion = await until(
-            () => !findButton('Edit', snippets) && findButton('Apply now', snippets),
+            () => !findButton('Demo snippet', snippets) && findButton('Apply now', snippets),
             'Deleting a snippet did not refresh the list and offer to apply it to nodes'
         )
         applyDeletion.click()
@@ -1684,10 +1821,167 @@ async function verify({
         )
 
         get('#profile-tabs-tab-template').click()
-        const editTemplate = await until(
-            () => findButton('Edit', select('main .record')),
+        const baseActions = await until(
+            () => findButton('Actions for Base', sourceList()),
             'Template list did not load'
         )
+        const baseCard = required(baseActions.closest('li'))
+        const emptyCard = required(getButton('Empty', sourceList()).closest('li'))
+        if (
+            baseCard.offsetHeight !== cardHeight ||
+            baseActions.getBoundingClientRect().left !== menuLeft ||
+            baseCard.querySelector('[title="Config Profiles"] data')?.textContent !== '1' ||
+            baseCard.querySelector('[title=Nodes] data')?.textContent !== '1' ||
+            emptyCard.querySelectorAll('data[value="0"]').length !== 2 ||
+            emptyCard.querySelector('button data')
+        )
+            throw new Error(
+                'Template geometry, static counters or profile links differ from profiles'
+            )
+        getButton('Actions for Empty', emptyCard).click()
+        const deleteTemplate = await until(
+            () => findButton('Delete', emptyCard.querySelector('[role=menu]')),
+            'Missing delete action'
+        )
+        deleteTemplate.click()
+        const confirmDelete = await confirmation()
+        getButton('Cancel', confirmDelete).click()
+        await until(() => !confirmDelete.isConnected, 'Could not cancel template deletion')
+        const emptySource = await openSource('Empty')
+        await checkSource(emptySource)
+        if (checker() || !emptySource.textContent.includes('Only the source syntax was checked'))
+            throw new Error('An unlinked template claimed Xray validation')
+        getButton('Cancel', emptySource).click()
+        await until(
+            () =>
+                !emptySource.isConnected &&
+                document.activeElement === getButton('Empty', sourceList()),
+            'Cancel did not return focus to the template title'
+        )
+        if (hasChecker) {
+            const fleet = await openSource('Fleet')
+            const applyFleet = await checkSource(fleet)
+            const successTime = checker()?.querySelector('time')?.textContent
+            if (
+                !successTime ||
+                !checker()?.textContent.includes('Xray config is valid.') ||
+                !fleet.textContent.includes('Checked 3 of 3') ||
+                !fleet.textContent.includes('Errors 1') ||
+                fleet.querySelector('[title="Active nodes"] data')?.textContent !== '12' ||
+                fleet.querySelector('[title=Disabled] data')?.textContent !== '3' ||
+                !applyFleet.disabled
+            )
+                throw new Error(
+                    'The review lost a failed profile or counted a target multiple times'
+                )
+            getButton('Show error in DE-2', fleet).click()
+            const invalid = await until(
+                () => checker()?.querySelector('[role=alert]'),
+                'The error shortcut did not select the failed profile'
+            )
+            if (
+                !invalid.textContent.includes('log.loglevel:') ||
+                !invalid.querySelector('time') ||
+                !invalid.closest('section[aria-label="DE-2"]')
+            )
+                throw new Error('The selected profile lost its checker diagnostic')
+            fleet.scrollTop = fleet.scrollHeight
+            const close = getButton('Close', fleet)
+            await until(() => {
+                const rect = close.getBoundingClientRect()
+                return close.contains(
+                    document.elementFromPoint(rect.right - 5, rect.top + rect.height / 2)
+                )
+            }, 'The diff intercepted a click on the sticky close button')
+            getButton('JSON', fleet).click()
+            await until(
+                () =>
+                    !fleet.querySelector('.monaco-diff-editor') &&
+                    fleet.querySelector('.output .monaco-editor .view-line'),
+                'The JSON preview did not replace the diff'
+            )
+            if (
+                fleet.textContent.includes('fixture-secret') ||
+                !fleet.textContent.includes('••••••')
+            )
+                throw new Error('The JSON preview exposed a private key')
+            getButton('Expanded JSON', fleet).click()
+            if (!checker()?.textContent.includes('log.loglevel:'))
+                throw new Error('Changing output mode lost the diagnostic')
+            // Wait for a different wall-clock second so selection time cannot pass for check time.
+            await until(
+                () => new Date().toTimeString().slice(0, 8) !== successTime,
+                'Clock did not advance'
+            )
+            getButton('DE-1', fleet).click()
+            await until(
+                () => checker()?.textContent.includes('Xray config is valid.'),
+                'Returning to a valid profile did not restore its diagnostic'
+            )
+            if (
+                checker()?.querySelector('time')?.textContent !== successTime ||
+                !fleet.textContent.includes('log.loglevel:') ||
+                !applyFleet.disabled
+            )
+                throw new Error('Switching profiles rewrote the check time or hid another failure')
+            const field = required(fleet.querySelector<HTMLInputElement>('input[maxlength="64"]'))
+            setValue(field, 'Edited')
+            await until(
+                () => !checker() && !findButton('Apply changes', fleet),
+                'Editing the draft left a previous success or apply token visible'
+            )
+            setValue(field, 'Fleet')
+            await until(
+                () => !getButton('Close', fleet).disabled,
+                'Reverting the name did not clear dirty state'
+            )
+            await closeSource(fleet)
+
+            const batch = await openSource('Batch')
+            let pending = false
+            const observer = new MutationObserver(() => {
+                const progress = batch.querySelector('progress')
+                if (!progress || progress.value >= progress.max) return
+                const last = findButton('DE-5', batch)
+                pending = Boolean(
+                    last?.parentElement?.textContent.includes('Not checked') &&
+                        findButton('Apply changes', batch)?.disabled
+                )
+            })
+            observer.observe(batch, { childList: true, subtree: true })
+            try {
+                await checkSource(batch)
+                await until(
+                    () => batch.textContent.includes('Checked 5 of 5'),
+                    'Batch checks did not finish'
+                )
+                if (!pending)
+                    throw new Error('Unchecked profiles were not marked pending during validation')
+            } finally {
+                observer.disconnect()
+            }
+            getButton('DE-2', batch).click()
+            const longError = await until(() => {
+                const panel = checker()
+                return panel?.textContent.includes('INVALID') && panel
+            }, 'The long checker message did not load')
+            if (
+                longError.scrollHeight <= longError.clientHeight ||
+                longError.scrollWidth > longError.clientWidth ||
+                longError.clientHeight > innerHeight / 4
+            )
+                throw new Error(
+                    'A long checker diagnostic expanded the preview instead of wrapping and scrolling'
+                )
+            await closeSource(batch)
+        }
+        baseActions.click()
+        const editTemplate = await until(
+            () => findButton('Edit', baseCard.querySelector('[role=menu]')),
+            'Missing template edit action'
+        )
+        if (!getButton('Delete', baseCard).disabled)
+            throw new Error('A linked template could be deleted')
         editTemplate.click()
         const checkTemplate = await until(() => {
             const button = findButton('Check and preview', select('dialog[open]'))
@@ -1723,6 +2017,11 @@ async function verify({
         const rejected = await until(
             () => findButton('Applied 1', review) && findButton('Failed 1', review),
             'Template application status did not load'
+        )
+        getButton('Applied 1', review).click()
+        await until(
+            () => review.querySelector('.application-status li')?.textContent === 'DE / first',
+            'The grouped deployment did not list its successful node'
         )
         rejected.click()
         await until(
@@ -2174,7 +2473,18 @@ async function verify({
                 )
                 if (findButton('Install now', versions))
                     throw new Error('Local core can be updated')
-                getButton('Gowave Node Go', versions).click()
+                const coreTab = getButton('Xray Core', versions)
+                coreTab.focus()
+                coreTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+                await until(() => {
+                    const tab = getButton('Gowave Node Go', versions)
+                    return (
+                        document.activeElement === tab &&
+                        tab.getAttribute('aria-selected') === 'true' &&
+                        versions.querySelector('[role=tabpanel]')?.id ===
+                            tab.getAttribute('aria-controls')
+                    )
+                }, 'Home did not select the node releases tab')
             } else {
                 if (coreVersion.disabled)
                     throw new Error('Panel and legacy cores must offer updates')
@@ -4208,6 +4518,20 @@ async function verify({
             'The mobile user editor did not open'
         )
         assertFits(editorSave, 'Save user')
+        const userEditor = required(editorSave.closest('dialog'))
+        if (userEditor.scrollWidth > userEditor.clientWidth)
+            throw new Error('The mobile user form extends past the dialog edge')
+        userEditor.scrollTop = userEditor.scrollHeight
+        const saveBox = editorSave.getBoundingClientRect()
+        if (
+            !editorSave.contains(
+                document.elementFromPoint(
+                    saveBox.x + saveBox.width / 2,
+                    saveBox.y + saveBox.height / 2
+                )
+            )
+        )
+            throw new Error('The user form obscured the save action after scrolling')
         const saveLabel = editorSave.querySelector<HTMLElement>('.mantine-Button-label')
         if (required(saveLabel).scrollWidth > required(saveLabel).clientWidth + 1) {
             throw new Error('The mobile editor clipped the save label')
@@ -4320,6 +4644,29 @@ async function verify({
 
         await viewport(430, 932)
         assertFits(sectionPicker, 'Large phone section picker')
+
+        openPanelRoute('dashboard/crm/infra-billing')
+        const billingTab = await until(
+            () =>
+                select<HTMLElement>(
+                    'main [role=tab][aria-selected=true][aria-controls=billing-panel-nodes]'
+                ),
+            'The mobile billing tabs did not load'
+        )
+        billingTab.focus()
+        billingTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        await until(() => {
+            const tab = select<HTMLElement>('main [role=tab][aria-selected=true]')
+            const panel = tab && panelFor(tab)
+            return (
+                tab === document.activeElement &&
+                panel &&
+                !panel.hidden &&
+                panel.getAttribute('aria-labelledby') === tab.id &&
+                panel.textContent.includes('Fixture Hosting') &&
+                document.querySelectorAll('main [role=tabpanel]:not([hidden])').length === 1
+            )
+        }, 'Mobile billing did not switch to the providers panel')
 
         openPanelRoute('dashboard/tools/srh-inspector')
         await until(() => {
@@ -4527,6 +4874,7 @@ export function startSvelteFixture(output: string) {
         activeSquads: string[]
     }
     const hasChecker = existsSync(join(output, 'assets/checker_bg.wasm'))
+    let failChecker = hasChecker
     const fixtureProfile = (name: string, viewPosition: number) => ({
         uuid: `44444444-4444-4444-8444-44444444444${viewPosition}`,
         name,
@@ -5514,21 +5862,35 @@ export function startSvelteFixture(output: string) {
                 if (pathname === `/api/internal-squads/${squadUuid}`) return result(savedSquad())
                 if (pathname === '/api/profile-templates') {
                     return result({
-                        templates: [{ uuid: 'base', name: 'Base', revision: 'a' }],
-                        variables: [],
+                        templates: ['Base', 'Empty', 'Fleet', 'Batch'].map((name) => ({
+                            uuid: name.toLowerCase(),
+                            name,
+                            revision: 'a'
+                        })),
+                        variables: [{ uuid: 'vars', name: 'DE variables', revision: 'a' }],
                         profiles: profiles.map(({ uuid, name }) => ({
                             uuid,
                             name,
                             revision: '1',
-                            templateUuid: null,
-                            variablesUuid: null
+                            templateUuid: uuid === inbound.profileUuid ? 'base' : null,
+                            variablesUuid: uuid === inbound.profileUuid ? 'vars' : null
                         }))
                     })
                 }
-                if (pathname === '/api/profile-templates/base')
+                if (pathname === '/api/profile-variables/vars')
                     return result({
-                        uuid: 'base',
-                        name: 'Base',
+                        uuid: 'vars',
+                        name: 'DE variables',
+                        revision: 'a',
+                        source: '{"port":443}'
+                    })
+                const source = ['Base', 'Empty', 'Fleet', 'Batch'].find(
+                    (name) => pathname === `/api/profile-templates/${name.toLowerCase()}`
+                )
+                if (source)
+                    return result({
+                        uuid: source.toLowerCase(),
+                        name: source,
                         revision: 'a',
                         source: '{"port": {{ .Vars.port }}, "tag": "demo"}'
                     })
@@ -5536,8 +5898,61 @@ export function startSvelteFixture(output: string) {
                     pathname === '/api/profile-templates/preview' ||
                     pathname === '/api/profile-templates/apply'
                 ) {
-                    const body = await readBody<{ token: string; confirmRemoval: boolean }>(request)
+                    const body = await readBody<{
+                        uuid: string
+                        token: string
+                        confirmRemoval: boolean
+                    }>(request)
                     const apply = pathname.endsWith('/apply')
+                    if (body.uuid !== 'base') {
+                        const length =
+                            body.uuid === 'fleet'
+                                ? 3
+                                : body.uuid === 'batch'
+                                  ? 5
+                                  : body.uuid === 'vars'
+                                    ? 1
+                                    : 0
+                        return result({
+                            uuid: body.uuid,
+                            token: 'checked',
+                            operation: '',
+                            destructive: false,
+                            profiles: Array.from({ length }, (_, index) => ({
+                                uuid: `de-${index + 1}`,
+                                name: `DE-${index + 1}`,
+                                before: {},
+                                config: { privateKey: 'fixture-secret' },
+                                computed:
+                                    index === 1
+                                        ? {
+                                              log: {
+                                                  loglevel:
+                                                      body.uuid === 'batch'
+                                                          ? 'INVALID'.repeat(100)
+                                                          : 42
+                                              }
+                                          }
+                                        : {},
+                                changed: true,
+                                removed: [],
+                                hosts: [],
+                                squads: [],
+                                nodes:
+                                    length === 3
+                                        ? Array.from({ length: 6 }, (_, n) => {
+                                              const id = (index * 5 + n) % 15
+                                              return {
+                                                  uuid: `target-${id}`,
+                                                  name: `node-${id}`,
+                                                  disabled: id % 5 === 0,
+                                                  selected: true
+                                              }
+                                          })
+                                        : []
+                            }))
+                        })
+                    }
                     if (apply && (body.token !== 'checked' || !body.confirmRemoval))
                         return new Response(null, { status: 409 })
                     return result({
@@ -6051,6 +6466,11 @@ export function startSvelteFixture(output: string) {
                 )
             }
             const relative = pathname.slice(panel.length)
+            if (relative === 'assets/checker_bg.wasm' && failChecker) {
+                failChecker = false
+                await Bun.sleep(350)
+                return new Response(null, { status: 503 })
+            }
             const asset = Bun.file(join(output, relative))
             if (relative.includes('.')) {
                 if (/^assets\/Users-[^/]+\.js$|^lotties\/[^/]+\.lottie$/.test(relative)) {

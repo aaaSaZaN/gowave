@@ -8,13 +8,14 @@
     import { createQuery } from '@tanstack/svelte-query'
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
-    import BrandIcon from '../ui/BrandIcon.svelte'
+    import RouteLoading from '../RouteLoading.svelte'
     import Button from '../ui/Button.svelte'
     import { dismissDialog } from '../ui/dialog-motion'
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import SelectField from '../ui/SelectField.svelte'
+    import Tabs from '../ui/Tabs.svelte'
     import {
         installNodeUpdate,
         LocalCoreUpdateError,
@@ -38,7 +39,11 @@
     let selected = $state<UpdateComponent>()
     let component = $derived(selected ?? initialComponent)
     const components = { node: 'Gowave Node Go', core: 'Xray Core' }
-    const tabs = ['node', 'core'] as const
+    const id = $props.id()
+    const tabs = [
+        { id: 'node', label: components.node, icon: 'Logo' },
+        { id: 'core', label: components.core, icon: 'TbCpu' }
+    ] as const
     let choices = $state<Record<UpdateComponent, { channel: ReleaseChannel; version: string }>>({
         node: { channel: 'stable', version: '' },
         core: { channel: 'stable', version: '' }
@@ -158,209 +163,202 @@
             </div>
         {/if}
 
-        <div class="tabs" role="tablist" aria-label={t('node-versions.title')}>
-            {#each tabs as tab (tab)}
-                <button
-                    type="button"
-                    role="tab"
-                    class={['tab', { active: component === tab }]}
-                    aria-selected={component === tab}
-                    disabled={installing}
-                    onclick={() => {
-                        selected = tab
-                        changed()
-                    }}
-                >
-                    {#if tab === 'node'}
-                        <BrandIcon size={15} />
-                    {:else}
-                        <Icon name="TbCpu" size={16} />
-                    {/if}
-                    <span>{components[tab]}</span>
-                </button>
-            {/each}
-        </div>
-
-        {#if coreLocked}
-            <div class="alert alert-blue" role="status">
-                <span class="alert-icon"><Icon name="TbCpu" size={20} /></span>
-                <div class="alert-stack">
-                    <strong>{t('node-details-card.widget.local-core')}</strong>
-                    <p>{t('node-details-card.widget.local-core-override')}</p>
-                    <code>gowave-node core update</code>
-                </div>
-            </div>
-        {:else if releases.isPending}
-            <div class="loading-box" role="status">
-                <span class="spinner" aria-hidden="true"></span>
-                <span>{t('node-versions.loading')}</span>
-            </div>
-        {:else}
-            {#if queryError}
-                <div class="alert alert-red" role="alert">
-                    <span class="alert-icon"><Icon name="TbAlertTriangle" size={18} /></span>
+        <Tabs
+            {id}
+            label={t('node-versions.title')}
+            items={tabs}
+            selected={component}
+            disabled={installing}
+            variant="underline"
+            onselect={(tab) => {
+                selected = tab
+                changed()
+            }}
+        />
+        <div
+            role="tabpanel"
+            id={`${id}-panel-${component}`}
+            aria-labelledby={`${id}-tab-${component}`}
+        >
+            {#if coreLocked}
+                <div class="alert alert-blue" role="status">
+                    <span class="alert-icon"><Icon name="TbCpu" size={20} /></span>
                     <div class="alert-stack">
-                        <p>{queryError}</p>
-                        <div>
-                            <Button
-                                size="xs"
-                                variant="default"
-                                disabled={releases.isFetching || installing}
-                                onclick={() => void releases.refetch()}
-                            >
-                                {t('common.action.try-again')}
-                            </Button>
-                        </div>
+                        <strong>{t('node-details-card.widget.local-core')}</strong>
+                        <p>{t('node-details-card.widget.local-core-override')}</p>
+                        <code>gowave-node core update</code>
                     </div>
                 </div>
-            {/if}
+            {:else if releases.isPending}
+                <RouteLoading compact text={t('node-versions.loading')} />
+            {:else}
+                {#if queryError}
+                    <div class="alert alert-red" role="alert">
+                        <span class="alert-icon"><Icon name="TbAlertTriangle" size={18} /></span>
+                        <div class="alert-stack">
+                            <p>{queryError}</p>
+                            <div>
+                                <Button
+                                    size="xs"
+                                    variant="default"
+                                    disabled={releases.isFetching || installing}
+                                    onclick={() => void releases.refetch()}
+                                >
+                                    {t('common.action.try-again')}
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                {/if}
 
-            <form class="versions-form" onsubmit={(event) => void submit(event)} novalidate>
-                <fieldset disabled={installing}>
-                    <div class="installed-row">
-                        <div class="installed-group">
-                            <span class="muted-label">{installedParts[0] ?? ''}</span>
-                            <span class="badge badge-gray mono">{current || '—'}</span>
-                            {#if installedParts[1]}
-                                <span class="muted-label">{installedParts[1]}</span>
+                <form class="versions-form" onsubmit={(event) => void submit(event)} novalidate>
+                    <fieldset disabled={installing}>
+                        <div class="installed-row">
+                            <div class="installed-group">
+                                <span class="muted-label">{installedParts[0] ?? ''}</span>
+                                <span class="badge badge-gray mono">{current || '—'}</span>
+                                {#if installedParts[1]}
+                                    <span class="muted-label">{installedParts[1]}</span>
+                                {/if}
+                            </div>
+                            {#if releases.data?.architecture}
+                                <span class="badge badge-outline mono">
+                                    {releases.data.os || 'linux'}/{releases.data.architecture}
+                                </span>
                             {/if}
                         </div>
-                        {#if releases.data?.architecture}
-                            <span class="badge badge-outline mono">
-                                {releases.data.os || 'linux'}/{releases.data.architecture}
-                            </span>
-                        {/if}
-                    </div>
 
-                    <hr class="divider">
+                        <hr class="divider">
 
-                    <SelectField
-                        name="releaseChannel"
-                        label={t('node-versions.channel')}
-                        placeholder={t('node-versions.channel')}
-                        searchable={false}
-                        clearable={false}
-                        options={channelOptions}
-                        value={form.channel}
-                        onchoose={(value) => {
-                            form.channel = value as ReleaseChannel
-                            changed()
-                        }}
-                    />
-
-                    {#if form.channel === 'version'}
                         <SelectField
-                            name="releaseVersion"
-                            label={t('node-versions.version')}
-                            placeholder={t('node-versions.select')}
+                            name="releaseChannel"
+                            label={t('node-versions.channel')}
+                            placeholder={t('node-versions.channel')}
+                            searchable={false}
                             clearable={false}
-                            options={versionOptions}
-                            value={form.version}
+                            options={channelOptions}
+                            value={form.channel}
                             onchoose={(value) => {
-                                form.version = value
+                                form.channel = value as ReleaseChannel
                                 changed()
                             }}
                         />
-                    {/if}
 
-                    {#if component === 'core'}
-                        <div class="mantine-InputWrapper-root url-field">
-                            <label for="node-core-url" class="mantine-InputWrapper-label">
-                                {t('node-versions.url')}
-                            </label>
+                        {#if form.channel === 'version'}
+                            <SelectField
+                                name="releaseVersion"
+                                label={t('node-versions.version')}
+                                placeholder={t('node-versions.select')}
+                                clearable={false}
+                                options={versionOptions}
+                                value={form.version}
+                                onchoose={(value) => {
+                                    form.version = value
+                                    changed()
+                                }}
+                            />
+                        {/if}
+
+                        {#if component === 'core'}
+                            <div class="mantine-InputWrapper-root url-field">
+                                <label for="node-core-url" class="mantine-InputWrapper-label">
+                                    {t('node-versions.url')}
+                                </label>
+                                <input
+                                    id="node-core-url"
+                                    type="url"
+                                    name="downloadUrl"
+                                    class="mantine-Input-input"
+                                    placeholder="https://example.org/Xray-linux-64.zip"
+                                    bind:value={download}
+                                    oninput={changed}
+                                >
+                                {#if source && !validHttpsDownload(source)}
+                                    <p class="field-error" role="alert">
+                                        {t('node-versions.invalid-url')}
+                                    </p>
+                                {/if}
+                            </div>
+                        {/if}
+
+                        {#if !source && !queryError && compatible.length === 0}
+                            <p class="empty-note">{t('node-versions.empty')}</p>
+                        {/if}
+
+                        <div class="target-row">
+                            <span class="muted-xs">{targetParts[0]?.trim() || 'Target:'}</span>
+                            <span class="badge badge-outline mono">{current || '—'}</span>
+                            <span class="arrow-icon" aria-hidden="true">
+                                <Icon name="TbArrowRight" size={14} />
+                            </span>
+                            <span
+                                class={[
+                                    'badge mono',
+                                    { 'badge-blue-filled': hasTarget, 'badge-gray': !hasTarget }
+                                ]}
+                            >
+                                {targetLabel}
+                            </span>
+                        </div>
+
+                        <hr class="divider">
+
+                        <label class="confirm">
                             <input
-                                id="node-core-url"
-                                type="url"
-                                name="downloadUrl"
-                                class="mantine-Input-input"
-                                placeholder="https://example.org/Xray-linux-64.zip"
-                                bind:value={download}
-                                oninput={changed}
+                                type="checkbox"
+                                name="confirm"
+                                bind:checked={confirmed}
+                                disabled={!request || accepted}
                             >
-                            {#if source && !validHttpsDownload(source)}
-                                <p class="field-error" role="alert">
-                                    {t('node-versions.invalid-url')}
-                                </p>
-                            {/if}
-                        </div>
-                    {/if}
-
-                    {#if !source && !queryError && compatible.length === 0}
-                        <p class="empty-note">{t('node-versions.empty')}</p>
-                    {/if}
-
-                    <div class="target-row">
-                        <span class="muted-xs">{targetParts[0]?.trim() || 'Target:'}</span>
-                        <span class="badge badge-outline mono">{current || '—'}</span>
-                        <span class="arrow-icon" aria-hidden="true">
-                            <Icon name="TbArrowRight" size={14} />
-                        </span>
-                        <span
-                            class={[
-                                'badge mono',
-                                { 'badge-blue-filled': hasTarget, 'badge-gray': !hasTarget }
-                            ]}
-                        >
-                            {targetLabel}
-                        </span>
-                    </div>
-
-                    <hr class="divider">
-
-                    <label class="confirm">
-                        <input
-                            type="checkbox"
-                            name="confirm"
-                            bind:checked={confirmed}
-                            disabled={!request || accepted}
-                        >
-                        <span
-                            >{t('node-versions.confirm', {
-                                component: components[component]
-                            })}</span
-                        >
-                    </label>
-
-                    {#if installError}
-                        <div class="alert alert-red" role="alert">
-                            <span class="alert-icon"
-                                ><Icon name="TbAlertTriangle" size={18} /></span
+                            <span
+                                >{t('node-versions.confirm', {
+                                    component: components[component]
+                                })}</span
                             >
-                            <p>{installError}</p>
-                        </div>
-                    {/if}
+                        </label>
 
-                    {#if accepted}
-                        <div class="alert alert-teal" role="status">
-                            <span class="alert-icon"><Icon name="TbCheck" size={18} /></span>
-                            <p>{t('node-versions.accepted')}</p>
-                        </div>
-                    {/if}
+                        {#if installError}
+                            <div class="alert alert-red" role="alert">
+                                <span class="alert-icon"
+                                    ><Icon name="TbAlertTriangle" size={18} /></span
+                                >
+                                <p>{installError}</p>
+                            </div>
+                        {/if}
 
-                    <div class="modal-actions">
-                        <Button variant="default" disabled={installing} onclick={requestClose}>
-                            {t('common.action.close')}
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="filled"
-                            color="blue"
-                            disabled={!confirmed || !request || accepted || installing}
-                            aria-busy={installing || undefined}
-                        >
-                            {installing
-                                ? t('node-versions.installing')
-                                : t('node-versions.install')}
-                        </Button>
-                    </div>
-                </fieldset>
-            </form>
-        {/if}
+                        {#if accepted}
+                            <div class="alert alert-teal" role="status">
+                                <span class="alert-icon"><Icon name="TbCheck" size={18} /></span>
+                                <p>{t('node-versions.accepted')}</p>
+                            </div>
+                        {/if}
+
+                        <div class="modal-actions">
+                            <Button variant="default" disabled={installing} onclick={requestClose}>
+                                {t('common.action.close')}
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="filled"
+                                color="blue"
+                                disabled={!confirmed || !request || accepted || installing}
+                                aria-busy={installing || undefined}
+                            >
+                                {installing
+                                    ? t('node-versions.installing')
+                                    : t('node-versions.install')}
+                            </Button>
+                        </div>
+                    </fieldset>
+                </form>
+            {/if}
+        </div>
     </div>
 </Overlay>
 
 <style>
-    .node-versions-body {
+    .node-versions-body,
+    [role="tabpanel"] {
         display: flex;
         flex-direction: column;
         gap: var(--mantine-spacing-md);
@@ -424,68 +422,6 @@
         background: rgba(var(--gw-fg-rgb), 0.08);
         font-family: var(--mantine-font-family-monospace);
         font-size: var(--mantine-font-size-xs);
-    }
-
-    .tabs {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        border-bottom: 1px solid rgba(var(--gw-fg-rgb), 0.12);
-    }
-
-    .tab {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--mantine-spacing-xs);
-        padding: 10px var(--mantine-spacing-md);
-        border: 0;
-        border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
-        background: transparent;
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 500;
-        cursor: pointer;
-        transition:
-            color 120ms ease,
-            background-color 120ms ease,
-            border-color 120ms ease;
-    }
-
-    .tab:hover:not(:disabled) {
-        background: rgba(var(--gw-fg-rgb), 0.04);
-        color: var(--mantine-color-text);
-    }
-
-    .tab.active {
-        border-bottom-color: var(--mantine-primary-color-filled);
-        color: var(--mantine-color-bright);
-        font-weight: 600;
-    }
-
-    .loading-box {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--mantine-spacing-sm);
-        padding: var(--mantine-spacing-xl);
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-xs);
-    }
-
-    .spinner {
-        width: 18px;
-        height: 18px;
-        border-radius: 999px;
-        border: 2px solid color-mix(in srgb, var(--mantine-color-blue-6) 25%, transparent);
-        border-top-color: var(--mantine-color-blue-filled);
-        animation: spin 750ms linear infinite;
-    }
-
-    @keyframes spin {
-        to {
-            transform: rotate(360deg);
-        }
     }
 
     .versions-form fieldset {

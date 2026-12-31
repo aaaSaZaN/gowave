@@ -11,6 +11,7 @@
     import CopyEntityAction from '../ui/CopyEntityAction.svelte'
     import HelpDrawer from '../ui/HelpDrawer.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import ConfigApplyStatus from './ConfigApplyStatus.svelte'
     import { computedProfileQuery, profileQuery, snippetsQuery } from './queries'
     import Snippets from './Snippets.svelte'
@@ -118,7 +119,11 @@
                         {#if computed && expanded.isPending}
                             <RouteLoading compact />
                         {:else if computed && expanded.error}
-                            <p role="alert">{expanded.error.message}</p>
+                            <QueryError
+                                message={expanded.error.message}
+                                pending={expanded.isFetching}
+                                retry={() => void expanded.refetch()}
+                            />
                         {:else}
                             <CodeEditor
                                 language="json"
@@ -157,8 +162,14 @@
             {/if}
         {/key}
     {:else if profile.error || snippets.error || catalog.error}
-        <p role="alert">{(profile.error ?? snippets.error ?? catalog.error)?.message}</p>
-        <Button onclick={retry}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={profile.error?.message ??
+                snippets.error?.message ??
+                catalog.error?.message ??
+                t('common.message.error')}
+            pending={profile.isFetching || snippets.isFetching || catalog.isFetching}
+            {retry}
+        />
     {:else}
         <RouteLoading label={t('common.message.loading')} />
     {/if}

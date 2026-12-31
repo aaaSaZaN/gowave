@@ -3,9 +3,11 @@
     import { MediaQuery } from 'svelte/reactivity'
     import { locale } from '../i18n.svelte'
     import RouteLoading from '../RouteLoading.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import Icon from '../ui/Icon.svelte'
     import MetricCard from '../ui/MetricCard.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { metricsSummary } from './analytics'
     import NodeMetricCard from './NodeMetricCard.svelte'
     import { nodeMetricsQuery } from './queries'
@@ -44,14 +46,15 @@
         <RouteLoading height="80vh" label={t('common.message.loading')} />
     {/if}
     {#if metrics.error}
-        <p role="alert">{metrics.error.message}</p>
+        <QueryError
+            message={metrics.error.message}
+            pending={metrics.isFetching}
+            retry={() => void metrics.refetch()}
+        />
     {/if}
     {#if metrics.data}
         {#if !nodes.length}
-            <div class="empty">
-                <span><Icon name="PiProhibitDuotone" size={32} /></span>
-                <p>{t('node-metrics.empty')}</p>
-            </div>
+            <EmptyState icon="PiProhibitDuotone" label={t('node-metrics.empty')} />
         {:else}
             <div class="summary">
                 <MetricCard
@@ -260,28 +263,6 @@
     }
     .info li + li {
         margin-block-start: var(--mantine-spacing-xs);
-    }
-    .empty {
-        display: grid;
-        justify-items: center;
-        gap: var(--mantine-spacing-md);
-        padding: var(--mantine-spacing-xl);
-        border: 1px solid var(--gw-panel-border);
-        border-radius: var(--mantine-radius-md);
-        background: var(--gw-raised-bg);
-        color: var(--mantine-color-gray-5);
-        font-size: var(--mantine-font-size-lg);
-    }
-    .empty span {
-        display: grid;
-        width: 44px;
-        height: 44px;
-        place-items: center;
-        border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-gray-light);
-    }
-    .empty p {
-        margin: 0;
     }
     @media (width < 36em) {
         .metrics-live i {

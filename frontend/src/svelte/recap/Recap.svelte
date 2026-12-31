@@ -20,6 +20,7 @@
     import Button from '../ui/Button.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import Switch from '../ui/Switch.svelte'
     import AccentPicker from './AccentPicker.svelte'
 
@@ -107,8 +108,11 @@
             <span></span>
         </div>
     {:else if recap.isError}
-        <p role="alert">{recap.error.message}</p>
-        <Button onclick={() => void recap.refetch()}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={recap.error.message}
+            pending={recap.isFetching}
+            retry={() => void recap.refetch()}
+        />
     {:else}
         {const data = $derived(recap.data)}
         <div class="layout">

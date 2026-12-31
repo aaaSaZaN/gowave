@@ -137,11 +137,3 @@ export function operationQuery(id: string) {
             ).catch(handleRequestError)
     })
 }
-
-export function targets(plan: Plan) {
-    return plan.profiles.flatMap((profile) =>
-        profile.nodes
-            .filter((node) => node.selected)
-            .map((node) => ({ ...node, profile: profile.name }))
-    )
-}

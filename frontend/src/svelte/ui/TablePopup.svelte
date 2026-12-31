@@ -121,10 +121,14 @@
             !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)
         )
             return
-        const items = [...popup.querySelectorAll('button:not(:disabled)')]
+        const items = [
+            ...popup.querySelectorAll<HTMLElement>(
+                'button:not(:disabled), a[role="menuitem"][href]'
+            )
+        ]
         if (!items.length) return
         const focused = document.activeElement
-        const index = focused ? items.indexOf(focused) : -1
+        const index = focused instanceof HTMLElement ? items.indexOf(focused) : -1
         const previous = index < 0 ? items.length - 1 : (index + items.length - 1) % items.length
         const next = (index + 1) % items.length
         const target = { ArrowUp: previous, ArrowDown: next, Home: 0, End: items.length - 1 }[
@@ -132,8 +136,7 @@
         ]
         if (target === undefined) return
         event.preventDefault()
-        const item = items[target]
-        if (item instanceof HTMLButtonElement) item.focus()
+        items[target]?.focus()
     }
 </script>
 
@@ -182,6 +185,11 @@
         box-shadow:
             0 8px 32px rgba(0, 0, 0, 0.16),
             0 2px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .table-popup :global(.gw-menu-item) {
+        gap: var(--mantine-spacing-xs);
+        white-space: nowrap;
     }
 
     .with-arrow {

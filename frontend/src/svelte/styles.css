@@ -100,25 +100,6 @@ button {
     cursor: pointer;
 }
 
-.table-sort-button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    gap: var(--mantine-spacing-xs);
-    font-weight: inherit;
-}
-
-.table-sort-indicator {
-    display: inline-flex;
-    color: var(--mantine-color-dimmed);
-}
-
-.table-sort-button:is(:hover, :focus-visible) .table-sort-indicator,
-th[aria-sort]:not([aria-sort="none"]) .table-sort-indicator {
-    color: var(--gw-accent);
-}
-
 [data-reorder-handle] {
     --reorder-cursor: grab;
     cursor: var(--reorder-cursor);
@@ -155,6 +136,15 @@ th[aria-sort]:not([aria-sort="none"]) .table-sort-indicator {
 
 [role="alert"] {
     color: var(--gw-error);
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 .loading-spinner {

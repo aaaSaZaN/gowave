@@ -3,10 +3,13 @@
     import { locale } from '../i18n.svelte'
     import { squadsQuery } from '../internal-squads/queries'
     import { flag } from '../nodes/analytics'
+    import RouteLoading from '../RouteLoading.svelte'
     import { p } from '../router'
     import Accordion from '../ui/Accordion.svelte'
     import Button from '../ui/Button.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { type Profile, profileInboundsQuery } from './queries'
 
     let {
@@ -72,23 +75,29 @@
                 {/each}
             </ul>
         {:else}
-            <p>{t('active-nodes-list.modal.shared.this-profile-is-not-active-on-any-nodes')}</p>
+            <EmptyState
+                variant="compact"
+                icon="TbServer"
+                label={t('active-nodes-list.modal.shared.this-profile-is-not-active-on-any-nodes')}
+            />
         {/if}
     {:else if inbounds.isPending}
-        <p role="status">{t('config-profile-inbounds.drawer.widget.fetching-inbounds')}</p>
+        <RouteLoading compact text={t('config-profile-inbounds.drawer.widget.fetching-inbounds')} />
     {:else if inbounds.error}
-        <p role="alert">{inbounds.error.message}</p>
-        <Button onclick={() => void inbounds.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={inbounds.error.message}
+            pending={inbounds.isFetching}
+            retry={() => void inbounds.refetch()}
+        />
     {:else if !inbounds.data.inbounds.length}
-        <p>{t('common.message.no-data-available')}</p>
+        <EmptyState variant="compact" icon="PiTag" label={t('common.message.no-data-available')} />
     {:else}
         {#if squads.error}
-            <p role="alert">{squads.error.message}</p>
-            <Button onclick={() => void squads.refetch()}>
-                {t('common.action.try-again')}
-            </Button>
+            <QueryError
+                message={squads.error.message}
+                pending={squads.isFetching}
+                retry={() => void squads.refetch()}
+            />
         {/if}
         <ul>
             {#each inbounds.data.inbounds as inbound (inbound.uuid)}

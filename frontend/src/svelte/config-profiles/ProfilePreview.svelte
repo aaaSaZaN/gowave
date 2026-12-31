@@ -2,8 +2,10 @@
     import { createQuery } from '@tanstack/svelte-query'
     import { downloadJson } from '../download-json'
     import { locale } from '../i18n.svelte'
+    import RouteLoading from '../RouteLoading.svelte'
     import Button from '../ui/Button.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { computedProfileQuery, type Profile } from './queries'
 
     let { profile, computed, close }: { profile: Profile; computed: boolean; close: () => void } =
@@ -41,12 +43,16 @@
     fullscreenOnMobile={false}
 >
     {#if computed && query.isPending}
-        <p role="status">{t('config-profile-card.widget.loading-computed-config-profile')}</p>
+        <RouteLoading
+            compact
+            text={t('config-profile-card.widget.loading-computed-config-profile')}
+        />
     {:else if computed && query.error}
-        <p role="alert">{query.error.message}</p>
-        <Button onclick={() => void query.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={query.error.message}
+            pending={query.isFetching}
+            retry={() => void query.refetch()}
+        />
     {:else if json !== undefined}
         <pre dir="ltr">{json}</pre>
         <div class="button-row">

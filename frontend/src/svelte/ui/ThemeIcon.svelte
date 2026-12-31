@@ -15,7 +15,7 @@
     }: {
         icon: IconName | 'Logo'
         tone?: string
-        size?: 28 | 34 | 42 | 44
+        size?: 28 | 34 | 42 | 44 | 64
         iconSize?: number
         radius?: 'md' | 'lg'
         rounded?: boolean
@@ -25,7 +25,7 @@
 </script>
 
 <span
-    class={['theme-icon', className, { rounded, glow }]}
+    class={['theme-icon', className, { rounded, glow, large: size === 64 }]}
     aria-hidden="true"
     style:--theme-icon-size={`${size}px`}
     style:--theme-icon-radius={`var(--mantine-radius-${radius})`}
@@ -70,6 +70,11 @@
             max-inline-size: var(--gw-compact-badge);
             max-block-size: var(--gw-compact-badge);
             box-shadow: none;
+        }
+
+        .theme-icon.large {
+            max-inline-size: 32px;
+            max-block-size: 32px;
         }
 
         .theme-icon:not(.rounded) {

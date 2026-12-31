@@ -14,6 +14,11 @@ const rules = [
         replacement: 'Use Overlay for dialogs and drawers.'
     },
     {
+        pattern: /<button(?=\s)(?=[^<>]*\srole\s*=\s*["']menuitem["'])/g,
+        allowed: ['ui/ActionMenuItem.svelte'],
+        replacement: 'Use ActionMenuItem for menu buttons.'
+    },
+    {
         pattern: /<select\b/g,
         replacement: 'Use SelectField for selection controls.'
     },

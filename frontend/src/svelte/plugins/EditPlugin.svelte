@@ -16,10 +16,10 @@
     import { queryClient } from '../query-client'
     import { navigate } from '../router'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import ApplyToNodes from '../ui/ApplyToNodes.svelte'
     import CopyEntityAction from '../ui/CopyEntityAction.svelte'
-    import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
-    import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
     import { readPluginConfig } from './config'
     import { nodePluginsQuery, type Plugin, pluginQuery, sharedListsQuery } from './queries'
@@ -94,8 +94,9 @@
         }
     }
 
-    function apply(): void {
+    function apply(immediate: boolean): void {
         showApply = false
+        if (!immediate) return
         error = ''
         sync.mutate()
     }
@@ -168,18 +169,15 @@
                 onload={() => (showCatalog = true)}
             >
                 {#snippet extra()}
-                    <button
-                        type="button"
-                        role="menuitem"
-                        tabindex="-1"
+                    <ActionMenuItem
+                        icon="TbRocket"
+                        iconSize={14}
                         disabled={dirty || save.isPending || sync.isPending}
                         onclick={() => {
                             showApply = true
                         }}
-                    >
-                        <Icon name="TbRocket" size={14} />
-                        {t('apply-to-nodes.apply')}
-                    </button>
+                        >{t('apply-to-nodes.apply')}
+                    </ActionMenuItem>
                 {/snippet}
             </EditorActions>
         {/snippet}
@@ -187,35 +185,13 @@
 </div>
 
 {#if showApply}
-    <Overlay
-        title={t('apply-to-nodes.title')}
+    <ApplyToNodes
         icon="TbPackage"
         tone="grape"
-        width={440}
         fullscreenOnMobile={false}
         close={() => (showApply = false)}
-    >
-        <div class="apply-options">
-            <button type="button" class="mantine-UnstyledButton-root apply-option" onclick={apply}>
-                <Icon name="TbRocket" size={22} />
-                <span
-                    ><strong>{t('apply-to-nodes.apply')}</strong
-                    ><small>{t('apply-to-nodes.apply-description')}</small></span
-                >
-            </button>
-            <button
-                type="button"
-                class="mantine-UnstyledButton-root apply-option later"
-                onclick={() => (showApply = false)}
-            >
-                <Icon name="TbDeviceFloppy" size={22} />
-                <span
-                    ><strong>{t('apply-to-nodes.later')}</strong
-                    ><small>{t('apply-to-nodes.later-description')}</small></span
-                >
-            </button>
-        </div>
-    </Overlay>
+        choose={apply}
+    />
 {/if}
 {#if showLists}
     <SharedLists close={() => (showLists = false)} />
@@ -234,14 +210,10 @@
 {/if}
 
 <style>
-    .plugin-editor,
-    .apply-options {
+    .plugin-editor {
         display: grid;
         gap: var(--mantine-spacing-md);
         min-width: 0;
-    }
-    .apply-options {
-        gap: var(--mantine-spacing-sm);
     }
     .editor-status {
         margin: 0;
@@ -253,32 +225,5 @@
         font-family: var(--mantine-font-family-monospace);
         font-size: var(--mantine-font-size-xs);
         color: var(--mantine-color-red-4);
-    }
-    .apply-option {
-        --option-edge: var(--mantine-color-teal-6);
-        --option-color: var(--mantine-color-teal-4);
-        display: flex;
-        align-items: center;
-        gap: var(--mantine-spacing-sm);
-        padding: var(--mantine-spacing-md);
-        border: 1px solid color-mix(in srgb, var(--option-edge) 30%, transparent);
-        border-radius: var(--mantine-radius-md);
-        background: color-mix(in srgb, var(--option-edge) 12%, transparent);
-        color: var(--option-color);
-        cursor: pointer;
-    }
-    .apply-option:hover {
-        background: color-mix(in srgb, var(--option-edge) 20%, transparent);
-    }
-    .apply-option.later {
-        --option-edge: var(--mantine-color-gray-6);
-        --option-color: var(--mantine-color-gray-light-color);
-    }
-    .apply-option strong,
-    .apply-option small {
-        display: block;
-    }
-    .apply-option small {
-        color: var(--mantine-color-dimmed);
     }
 </style>

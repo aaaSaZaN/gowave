@@ -3,12 +3,18 @@
     import Icon from './Icon.svelte'
     import type { IconName } from './icons'
 
-    let { icon, children, ...attrs }: HTMLButtonAttributes & { icon?: IconName } = $props()
+    let {
+        icon,
+        iconSize = 18,
+        tabindex = -1,
+        children,
+        ...attrs
+    }: HTMLButtonAttributes & { icon?: IconName; iconSize?: number } = $props()
 </script>
 
-<button {...attrs} type="button" role="menuitem" tabindex="-1">
+<button {...attrs} type="button" role="menuitem" {tabindex}>
     {#if icon}
-        <Icon name={icon} size={18} />
+        <Icon name={icon} size={iconSize} />
     {/if}
     {@render children?.()}
 </button>

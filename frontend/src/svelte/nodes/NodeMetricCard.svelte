@@ -36,7 +36,7 @@
         />
         <span class="online" title="Users online">
             <Icon name="PiUsersDuotone" size={15} />
-            <span class="visually-hidden">Users online</span>
+            <span class="sr-only">Users online</span>
             {node.usersOnline.toLocaleString(locale.language)}
         </span>
     </header>
@@ -186,15 +186,6 @@
         border-radius: var(--mantine-radius-md);
         background: var(--mantine-color-teal-light);
         color: var(--mantine-color-teal-light-color);
-    }
-
-    .visually-hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
 
     .traffic-panels {

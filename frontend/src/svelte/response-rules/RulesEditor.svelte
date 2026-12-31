@@ -30,6 +30,7 @@
     import UnsavedChanges from '../editor/UnsavedChanges.svelte'
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
@@ -212,18 +213,15 @@
             onerror={report}
         >
             {#snippet extra()}
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                <ActionMenuItem
+                    icon="TbBug"
+                    iconSize={16}
                     disabled={!current}
                     onclick={() => {
                         openDebugger()
                     }}
-                >
-                    <Icon name="TbBug" size={16} />
-                    {t('response-rules-editor-actions.feature.debugger')}
-                </button>
+                    >{t('response-rules-editor-actions.feature.debugger')}
+                </ActionMenuItem>
             {/snippet}
         </EditorActions>
     {/snippet}

@@ -19,6 +19,7 @@
     import EmptyState from '../ui/EmptyState.svelte'
     import FormCard from '../ui/FormCard.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import TextInput from '../ui/TextInput.svelte'
     import { passkeys } from './queries'
 
@@ -72,8 +73,14 @@
     {#if keys.isPending}
         <RouteLoading compact />
     {/if}
-    {#if keys.error || action.error}
-        <p role="alert">{keys.error?.message || action.error?.message}</p>
+    {#if keys.error}
+        <QueryError
+            message={keys.error.message}
+            pending={keys.isFetching}
+            retry={() => void keys.refetch()}
+        />
+    {:else if action.error}
+        <p role="alert">{action.error.message}</p>
     {/if}
     {#if keys.isSuccess && keys.data.passkeys.length === 0}
         <EmptyState

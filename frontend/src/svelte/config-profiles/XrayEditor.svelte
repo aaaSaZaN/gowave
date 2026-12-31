@@ -27,11 +27,13 @@
     import { locale } from '../i18n.svelte'
     import { nodesQuery } from '../nodes/queries'
     import { queryClient } from '../query-client'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
+    import CopyUuidMenuItem from '../ui/CopyUuidMenuItem.svelte'
     import { dismissContainingDialog } from '../ui/dialog-motion'
-    import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import CheckerStatus, { type XrayCheck } from './CheckerStatus.svelte'
     import ConfigApplyStatus, { type ConfigApplyCheck } from './ConfigApplyStatus.svelte'
     import ProfilePreview from './ProfilePreview.svelte'
     import { computedProfileQuery, profileQuery, profilesQuery } from './queries'
@@ -57,13 +59,12 @@
     let snippetsByName = $derived(
         new Map(snippets.map((snippet) => [snippet.name, snippet.snippet]))
     )
-    let validation = $state<string | null | undefined>(undefined)
+    let validation = $state.raw<XrayCheck>()
     let issues = $state.raw<ReturnType<typeof diagnoseXray>['issues']>([])
-    let validationTime = $state('')
     let applyCheck = $state.raw<ConfigApplyCheck>()
     let saving = $state(false)
     let confirmSave = $state(false)
-    const configValid = $derived(validator.status === 'ready' && validation === null)
+    const configValid = $derived(validator.status === 'ready' && validation?.error === null)
     let importOpen = $state(false)
     let keypairOpen = $state(false)
     let computedOpen = $state(false)
@@ -124,25 +125,22 @@
         if (validator.status !== 'ready') return
         const text = draft
         const map = snippetsByName
+        validation = undefined
+        issues = []
         const timeout = setTimeout(() => {
+            let error: string | null
             try {
                 const result = diagnoseXray(text, map, getXrayChecker().validate)
                 issues = result.issues
-                validation = result.error
+                error = result.error
             } catch (reason) {
                 issues = []
-                validation = reason instanceof Error ? reason.message : t('common.message.error')
+                error = reason instanceof Error ? reason.message : t('common.message.error')
             }
-            validationTime = new Date().toTimeString().slice(0, 8)
+            validation = { error, time: new Date().toTimeString().slice(0, 8) }
         }, 175)
         return () => clearTimeout(timeout)
     })
-
-    function updateDraft(text: string): void {
-        draft = text
-        issues = []
-        validation = undefined
-    }
 
     async function saveConfig(): Promise<void> {
         if (saving) return
@@ -180,7 +178,7 @@
     }
 
     async function loadTemplate(text: string): Promise<void> {
-        updateDraft(text)
+        draft = text
         await tick()
         await formatDocument()
         notifications.show({
@@ -188,16 +186,6 @@
             message: '',
             color: 'teal'
         })
-    }
-
-    function copy(text: string): void {
-        void navigator.clipboard.writeText(text).then(() => {
-            notifications.show({
-                title: t('common.message.copied'),
-                message: '',
-                color: 'teal'
-            })
-        }, report)
     }
 </script>
 
@@ -212,7 +200,7 @@
             label={t('config-profiles-grid.widget.xray-config')}
             value={draft}
             readOnly={saving}
-            onchange={updateDraft}
+            onchange={(text) => (draft = text)}
             onready={(value) => {
                 current = value
                 void value?.getAction('editor.foldLevel7')?.run().catch(report)
@@ -223,30 +211,7 @@
         {#key applyCheck}
             <ConfigApplyStatus profileUuid={profile.uuid} check={applyCheck} />
         {/key}
-        <div class={['status', { invalid: !configValid, wasm: validator.status !== 'ready' }]}>
-            {#if validator.status === 'idle' || validator.status === 'loading'}
-                <p class="loading" role="status">
-                    <span class="loading-spinner" aria-hidden="true"></span>
-                    <code
-                        >Gowave Checker is loading...
-                        {validator.status === 'loading' ? validator.progress : 0}%</code
-                    >
-                </p>
-            {:else if validator.status === 'failed'}
-                <p role="alert">
-                    <code>Gowave Checker is not running. Validation is unavailable.</code>
-                </p>
-                <Button size="compact-xs" color="red" variant="light" onclick={startXrayValidator}
-                    >{t('restart-node-button.feature.restart')}</Button
-                >
-            {:else if validation === undefined}
-                <p role="status">Validating Xray config…</p>
-            {:else if validation}
-                <p role="alert">{validationTime} | {validation}</p>
-            {:else}
-                <p role="status">{validationTime} | Xray config is valid.</p>
-            {/if}
-        </div>
+        <CheckerStatus {validator} result={validation} retry={startXrayValidator} />
     {/snippet}
     {#snippet actions()}
         <EditorActions
@@ -268,35 +233,22 @@
             saveTone={dirty ? 'teal' : 'gray'}
         >
             {#snippet extra()}
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                <ActionMenuItem
+                    icon="TbCode"
+                    iconSize={14}
                     disabled={dirty || save.isPending}
                     onclick={link}
-                >
-                    <Icon name="TbCode" size={14} />{t('profile-template.link')}
-                </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
-                    onclick={() => {
-                        copy(profile.uuid)
-                    }}
-                >
-                    <Icon name="PiCopy" size={14} />{t('common.action.copy-uuid')}
-                </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                    >{t('profile-template.link')}
+                </ActionMenuItem>
+                <CopyUuidMenuItem uuid={profile.uuid} iconSize={14} />
+                <ActionMenuItem
+                    icon="TbEye"
+                    iconSize={14}
                     onclick={() => {
                         computedOpen = true
                     }}
-                >
-                    <Icon name="TbEye" size={14} />{t('config-profile-card.widget.view-computed')}
-                </button>
+                    >{t('config-profile-card.widget.view-computed')}
+                </ActionMenuItem>
             {/snippet}
         </EditorActions>
     {/snippet}
@@ -345,52 +297,3 @@
         }}
     />
 {/if}
-
-<style>
-    .status {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        flex: none;
-        gap: var(--mantine-spacing-xs);
-        min-height: 46px;
-        max-height: 30%;
-        overflow-y: auto;
-        padding: 10px 16px;
-        border-top: 1px solid rgb(var(--gw-teal-rgb, 51, 171, 132));
-        background: rgba(var(--gw-teal-rgb, 51, 171, 132), 0.1);
-        color: var(--mantine-color-text);
-    }
-    .status.invalid {
-        border-color: rgb(var(--gw-red-rgb, 241, 65, 65));
-        background: rgba(var(--gw-red-rgb, 241, 65, 65), 0.1);
-    }
-    .status p {
-        margin: 0;
-        color: inherit;
-        font-size: 0.9rem;
-        line-height: 1.55;
-    }
-    .status.wasm {
-        min-height: 0;
-        gap: var(--mantine-spacing-sm);
-    }
-    .wasm code {
-        font-family: var(--mantine-font-family-monospace);
-        font-size: 0.9rem;
-    }
-    .loading {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--mantine-spacing-xs);
-    }
-    .loading > span {
-        --spinner-size: 18px;
-        flex: none;
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .loading > span::after {
-            animation: none;
-        }
-    }
-</style>

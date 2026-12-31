@@ -36,8 +36,10 @@
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectionToolbar from '../ui/SelectionToolbar.svelte'
     import TableFilter from '../ui/TableFilter.svelte'
+    import TableSortButton from '../ui/TableSortButton.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { type EntityViewMode, readHostView, writeHostView } from '../view-preferences'
     import HostConfirmation from './HostConfirmation.svelte'
@@ -632,7 +634,11 @@
     {#if hosts.isPending}
         <RouteLoading label={t('common.message.loading')} />
     {:else if hosts.isError}
-        <p role="alert">{hosts.error.message}</p>
+        <QueryError
+            message={hosts.error.message}
+            pending={hosts.isFetching}
+            retry={() => void hosts.refetch()}
+        />
     {:else}
         <EntityTagBar items={ordered} active={tag} select={tagsChanged} />
         {#if selected.length && compact}
@@ -863,23 +869,11 @@
                                             : 'none'
                                     )}
                                     <th scope="col" aria-sort={direction}>
-                                        <button
-                                            class="mantine-UnstyledButton-root table-sort-button"
-                                            type="button"
+                                        <TableSortButton
+                                            {label}
+                                            {direction}
                                             onclick={() => sortBy(column)}
-                                        >
-                                            <span>{label}</span>
-                                            <span class="table-sort-indicator" aria-hidden="true">
-                                                <Icon
-                                                    name={direction === 'ascending'
-                                                        ? 'TbArrowUp'
-                                                        : direction === 'descending'
-                                                          ? 'TbArrowDown'
-                                                          : 'TbArrowsSort'}
-                                                    size={14}
-                                                />
-                                            </span>
-                                        </button>
+                                        />
                                         {#if searchOpen}
                                             <TableFilter
                                                 {label}

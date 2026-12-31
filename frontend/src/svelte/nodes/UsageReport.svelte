@@ -7,12 +7,12 @@
     import RouteLoading from '../RouteLoading.svelte'
     import { p } from '../router'
     import ActionIcon from '../ui/ActionIcon.svelte'
-    import Button from '../ui/Button.svelte'
     import Chart from '../ui/Chart.svelte'
     import DataTable from '../ui/DataTable.svelte'
     import Icon from '../ui/Icon.svelte'
     import Leaderboard from '../ui/Leaderboard.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import { flag, usageDays, usageForDay, usageSummary } from './analytics'
     import { usageQuery } from './queries'
@@ -99,10 +99,11 @@
     {#if stats.isPending}
         <RouteLoading compact />
     {:else if stats.isError}
-        <p role="alert">{stats.error.message}</p>
-        <Button onclick={() => void stats.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={stats.error.message}
+            pending={stats.isFetching}
+            retry={() => void stats.refetch()}
+        />
     {:else}
         <div class="summary">
             <UsageSummary

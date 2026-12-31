@@ -7,8 +7,9 @@
     import RouteLoading from '../RouteLoading.svelte'
     import Button from '../ui/Button.svelte'
     import { dismissContainingDialog } from '../ui/dialog-motion'
-    import Icon from '../ui/Icon.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
+    import TextInput from '../ui/TextInput.svelte'
 
     let {
         catalog,
@@ -119,21 +120,19 @@
         {#if templates.isPending}
             <RouteLoading compact />
         {:else if templates.isError}
-            <p role="alert">
-                {t('use-download-template.failed-to-load-template-please-try-again')}
-            </p>
-            <Button onclick={() => void templates.refetch()}>{t('common.action.try-again')}</Button>
+            <QueryError
+                message={t('use-download-template.failed-to-load-template-please-try-again')}
+                pending={templates.isFetching}
+                retry={() => void templates.refetch()}
+            />
         {:else}
-            <label class="search">
-                <Icon name="TbSearch" size={16} />
-                <input
-                    class="gw-input"
-                    type="search"
-                    aria-label={t('template-selector.search-templates')}
-                    placeholder={t('template-selector.search-templates')}
-                    bind:value={search}
-                >
-            </label>
+            <TextInput
+                type="search"
+                leftIcon="TbSearch"
+                aria-label={t('template-selector.search-templates')}
+                placeholder={t('template-selector.search-templates')}
+                bind:value={search}
+            />
             <div class="catalog">
                 {#each groups as [author, entries] (author)}
                     <section>
@@ -202,7 +201,7 @@
     }
     .add-template {
         display: grid;
-        min-height: 36px;
+        min-height: var(--gw-input-height);
         place-items: center;
         padding-inline: var(--mantine-spacing-sm);
         border-radius: var(--mantine-radius-md);
@@ -214,25 +213,6 @@
     }
     .add-template:hover {
         background: var(--mantine-color-cyan-light-hover);
-    }
-    .search {
-        position: relative;
-        display: grid;
-    }
-    .search > :global(svg) {
-        position: absolute;
-        inset-inline-start: 10px;
-        inset-block-start: 10px;
-        color: var(--mantine-color-dimmed);
-        pointer-events: none;
-    }
-    .search input {
-        height: 36px;
-        padding-inline-start: 35px;
-        font-size: var(--mantine-font-size-sm);
-    }
-    .search input::placeholder {
-        color: var(--mantine-color-placeholder);
     }
     section {
         display: grid;

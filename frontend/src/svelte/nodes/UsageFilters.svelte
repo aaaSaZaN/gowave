@@ -107,7 +107,7 @@
 {/snippet}
 
 {#if page}
-    <PageHeader title={t('constants.nodes-statistics')} icon="HiChartPie">
+    <PageHeader title={t('constants.nodes-statistics')} icon="HiChartPie" wrapActions>
         {@render filters()}
     </PageHeader>
 {:else}
@@ -199,11 +199,13 @@
     .range > :global(button svg) {
         color: var(--mantine-color-dimmed);
     }
-    @media (max-width: 25em) {
+    @media (max-width: 48em) {
         .page-actions {
-            flex-direction: column;
-            align-items: flex-end;
+            width: 100%;
+            justify-content: space-between;
         }
+    }
+    @media (max-width: 25em) {
         .page-actions .range-actions {
             display: flex;
             width: 100%;

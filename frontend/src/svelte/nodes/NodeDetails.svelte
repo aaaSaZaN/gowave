@@ -23,6 +23,7 @@
     import ActiveSessions from '../sessions/ActiveSessions.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import BrandIcon from '../ui/BrandIcon.svelte'
     import Button from '../ui/Button.svelte'
     import { useConfirmation } from '../ui/confirmation'
@@ -32,6 +33,7 @@
     import type { IconName } from '../ui/icons'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { type NodeAction, nodeActionLabels, runNodeAction } from './actions'
     import { flag, isActiveNode, liveNodeSystem } from './analytics'
@@ -191,8 +193,11 @@
     {#if record.isPending}
         <RouteLoading compact />
     {:else if record.isError && !record.data}
-        <p role="alert">{record.error.message}</p>
-        <Button onclick={() => void record.refetch()}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={record.error.message}
+            pending={record.isFetching}
+            retry={() => void record.refetch()}
+        />
     {:else if record.data}
         {const node = $derived(record.data)}
         {const isActive = $derived(isActiveNode(node))}
@@ -656,41 +661,39 @@
                         preferAbove
                         width={0}
                     >
-                        <button
-                            type="button"
-                            role="menuitem"
-                            class="node-menu-item"
-                            tabindex="-1"
+                        <ActionMenuItem
+                            icon="PiTrashDuotone"
+                            iconSize={16}
                             data-tone="red"
                             onclick={() => {
                                 apply('delete')
                             }}
-                        >
-                            <Icon name="PiTrashDuotone" size={16} />
-                            {t('common.action.delete')}
-                        </button>
-                        <div class="action-label">{t('base-node-form.management')}</div>
-                        <button
-                            type="button"
-                            role="menuitem"
-                            class="node-menu-item"
-                            tabindex="-1"
+                            >{t('common.action.delete')}
+                        </ActionMenuItem>
+                        <hr class="menu-divider">
+                        <div class="menu-label">{t('base-node-form.management')}</div>
+                        <ActionMenuItem
+                            icon="TbCopy"
+                            iconSize={16}
                             onclick={() => {
                                 copy(node.uuid)
                             }}
-                        >
-                            <Icon name="TbCopy" size={16} />{t('common.action.copy-uuid')}
-                        </button>
+                            >{t('common.action.copy-uuid')}
+                        </ActionMenuItem>
                         {#each [
                             'reset',
                             'restart',
                             node.isDisabled ? 'enable' : 'disable'
                         ] as action (action)}
-                            <button
-                                type="button"
-                                role="menuitem"
-                                class="node-menu-item"
-                                tabindex="-1"
+                            <ActionMenuItem
+                                icon={action === 'reset'
+                                    ? 'TbRefresh'
+                                    : action === 'restart'
+                                      ? 'TbRotate2'
+                                      : action === 'disable'
+                                        ? 'PiWifiSlash'
+                                        : 'TbPower'}
+                                iconSize={16}
                                 disabled={update.isPending}
                                 data-tone={action === 'reset'
                                     ? undefined
@@ -700,19 +703,8 @@
                                 onclick={() => {
                                     apply(action as NodeAction)
                                 }}
-                            >
-                                <Icon
-                                    name={action === 'reset'
-                                        ? 'TbRefresh'
-                                        : action === 'restart'
-                                          ? 'TbRotate2'
-                                          : action === 'disable'
-                                            ? 'PiWifiSlash'
-                                            : 'TbPower'}
-                                    size={16}
-                                />
-                                {t(nodeActionLabels[action as NodeAction])}
-                            </button>
+                                >{t(nodeActionLabels[action as NodeAction])}
+                            </ActionMenuItem>
                         {/each}
                     </ActionMenu>
                 {/snippet}
@@ -925,19 +917,6 @@
         overflow-y: auto;
         margin: 0;
         overflow-wrap: anywhere;
-    }
-    .node-menu-item[role="menuitem"] {
-        min-height: 35px;
-        padding-inline: 12px;
-        white-space: nowrap;
-    }
-    .action-label {
-        min-height: 38px;
-        font-weight: 600;
-        padding: 7px 10px 3px;
-        border-block-start: 1px solid var(--gw-divider);
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-xs);
     }
     @media (max-width: 48em) {
         .details-metrics {

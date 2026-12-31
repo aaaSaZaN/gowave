@@ -308,14 +308,9 @@
                     transition:fade={{ duration: 150 }}
                 >
                     {#each languages as language (language.value)}
-                        <button
-                            type="button"
-                            role="menuitem"
-                            tabindex="-1"
-                            onclick={() => changeLanguage(language.value)}
-                        >
+                        <ActionMenuItem onclick={() => changeLanguage(language.value)}>
                             <span aria-hidden="true">{language.emoji}</span>{language.label}
-                        </button>
+                        </ActionMenuItem>
                     {/each}
                 </div>
             {/if}
@@ -504,7 +499,7 @@
         box-shadow: var(--mantine-shadow-md);
     }
 
-    .language-menu button {
+    .language-menu :global(button) {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -519,7 +514,7 @@
         text-align: start;
     }
 
-    .language-menu button:hover {
+    .language-menu :global(button:hover) {
         background: var(
             --gw-control-hover,
             light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6))

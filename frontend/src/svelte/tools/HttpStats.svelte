@@ -6,6 +6,7 @@
     import EmptyState from '../ui/EmptyState.svelte'
     import MetricCard from '../ui/MetricCard.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { httpStats } from './queries'
 
     let t = $derived(locale.t)
@@ -48,7 +49,11 @@
         </PageHeader>
 
         {#if query.error}
-            <p role="alert">{query.error.message}</p>
+            <QueryError
+                message={query.error.message}
+                pending={query.isFetching}
+                retry={() => void query.refetch()}
+            />
         {/if}
         {#if query.data}
             <div class="metrics">

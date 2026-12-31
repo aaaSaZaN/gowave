@@ -136,7 +136,7 @@
         {#if isFinished(view)}
             <Icon name={view.kind === 'done' ? 'TbCheck' : 'TbAlertTriangle'} size={16} />
         {:else}
-            <span class="spinner"></span>
+            <span class="loading-spinner" aria-hidden="true"></span>
         {/if}
         <h3>{title}</h3>
         {#if !isFinished(view)}
@@ -194,18 +194,9 @@
     .failed {
         color: var(--mantine-color-error);
     }
-    .spinner {
-        width: 16px;
-        height: 16px;
-        border: 2px solid var(--mantine-color-cyan-light);
-        border-top-color: var(--mantine-color-cyan-5);
-        border-radius: 50%;
-        animation: spin 800ms linear infinite;
-    }
-    @keyframes spin {
-        to {
-            transform: rotate(360deg);
-        }
+    .loading-spinner {
+        --spinner-size: 16px;
+        color: var(--mantine-color-cyan-5);
     }
     section p {
         margin: 0;

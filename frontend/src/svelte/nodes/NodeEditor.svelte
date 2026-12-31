@@ -604,7 +604,7 @@
     {#if problem || save.error}
         <p role="alert">{problem || save.error?.message}</p>
     {/if}
-    <div class="footer">
+    <div class={ids ? 'footer' : 'overlay-footer'}>
         {@render actions?.()}
         <Button
             type="submit"
@@ -870,15 +870,6 @@
         gap: var(--mantine-spacing-md);
         justify-content: end;
     }
-    .single .footer {
-        position: sticky;
-        bottom: -1px;
-        z-index: 1;
-        margin: 0 calc(-1 * var(--mantine-spacing-sm)) calc(-1 * var(--mantine-spacing-sm));
-        padding: var(--mantine-spacing-sm);
-        border-block-start: 1px solid var(--gw-divider);
-        background: rgba(var(--gw-surface-rgb), 0.95);
-    }
     @media (max-width: 64rem) {
         .single .form {
             display: flex;
@@ -910,12 +901,7 @@
         .form :global(.consumption) {
             order: 5;
         }
-        .single .footer {
-            gap: var(--mantine-spacing-xs);
-            flex-wrap: wrap;
-            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
-        }
-        .single .footer > :global(*) {
+        .overlay-footer > :global(*) {
             flex: 1 1 auto;
             min-width: 0;
         }

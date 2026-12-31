@@ -19,18 +19,19 @@
     import { navigate, p } from '../router'
     import { subpageConfigsQuery, subpageQuery } from '../subscriptions/queries'
     import ActionIcon from '../ui/ActionIcon.svelte'
-    import Button from '../ui/Button.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import CopyUuidMenuItem from '../ui/CopyUuidMenuItem.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import EmptyState from '../ui/EmptyState.svelte'
     import EntityCard from '../ui/EntityCard.svelte'
+    import EntityFormDialog from '../ui/EntityFormDialog.svelte'
     import EntitySpotlight from '../ui/EntitySpotlight.svelte'
     import EntityTagBar from '../ui/EntityTagBar.svelte'
     import { applyEntityOrder, entityOrder } from '../ui/entity-order'
-    import Icon from '../ui/Icon.svelte'
-    import { notifications } from '../ui/notification-state.svelte'
-    import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import RenameDialog from '../ui/RenameDialog.svelte'
+    import TextInput from '../ui/TextInput.svelte'
     import { readSectionTag, writeSectionTag } from '../view-preferences'
 
     const confirmAction = useConfirmation()
@@ -124,29 +125,12 @@
         tag = value
         writeSectionTag('subpageConfigs', tag)
     }
-
-    function copy(uuid: string): void {
-        void navigator.clipboard.writeText(uuid).then(
-            () =>
-                notifications.show({
-                    title: t('common.message.copied'),
-                    message: uuid,
-                    color: 'teal'
-                }),
-            (error: unknown) =>
-                notifications.show({
-                    title: t('common.message.error'),
-                    message: error instanceof Error ? error.message : String(error),
-                    color: 'red'
-                })
-        )
-    }
 </script>
 
 <svelte:head><title>{t('constants.subscription-page')} | Gowave</title></svelte:head>
 <main class="entity-page">
     {#if list.isPending}
-        <RouteLoading text="Loading subpage configs..." />
+        <RouteLoading label={t('common.message.loading')} />
     {:else}
         <PageHeader title={t('constants.subscription-page')} icon="TbFile">
             <EntitySpotlight
@@ -174,7 +158,11 @@
             />
         </PageHeader>
         {#if list.error}
-            <p role="alert">{list.error.message}</p>
+            <QueryError
+                message={list.error.message}
+                pending={list.isFetching}
+                retry={() => void list.refetch()}
+            />
         {:else}
             <EntityTagBar {items} active={tag} select={changeTag} />
             {#if !visible.length}
@@ -197,48 +185,28 @@
                             reorder={reorderable ? drag(config.uuid) : undefined}
                         >
                             {#snippet actions()}
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => copy(config.uuid)}
-                                >
-                                    <Icon name="PiCopy" size={18} />{t('common.action.copy-uuid')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => (renaming = config)}
-                                >
-                                    <Icon name="PiPencil" size={18} />{t('common.action.rename')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                <CopyUuidMenuItem uuid={config.uuid} />
+                                <ActionMenuItem icon="PiPencil" onclick={() => (renaming = config)}
+                                    >{t('common.action.rename')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbTags"
                                     onclick={() =>
                                         open(
                                             { action: 'tags', uuid: config.uuid },
                                             config.tags.join(', ')
                                         )}
-                                >
-                                    <Icon name="TbTags" size={18} />{t('common.field.tags')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.field.tags')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbCopy"
                                     disabled={action.isPending}
                                     onclick={() =>
                                         action.mutate({ kind: 'clone', uuid: config.uuid })}
-                                >
-                                    <Icon name="TbCopy" size={18} />{t('common.action.clone')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.action.clone')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="PiTrashDuotone"
                                     data-tone="red"
                                     disabled={reserved || action.isPending}
                                     onclick={async () => {
@@ -249,10 +217,8 @@
                                         )
                                             action.mutate({ kind: 'delete', uuid: config.uuid })
                                     }}
-                                >
-                                    <Icon name="PiTrashDuotone" size={18} />
-                                    {t('common.action.delete')}
-                                </button>
+                                    >{t('common.action.delete')}
+                                </ActionMenuItem>
                             {/snippet}
                         </EntityCard>
                     {/each}
@@ -265,59 +231,23 @@
     {/if}
     {#if editing}
         {const intent = $derived(editing)}
-        <Overlay
-            title={intent.action === 'tags' ? t('common.field.tags') : t('common.field.creation')}
-            icon={intent.action === 'tags' ? 'PiTag' : 'TbNewSection'}
-            tone="teal"
-            width={440}
-            fullscreenOnMobile={false}
-            preventClose={edit.isPending}
+        <EntityFormDialog
+            mode={intent.action}
+            pending={edit.isPending}
+            submit={() => edit.mutate({ intent, value: value.trim() })}
             close={() => (editing = undefined)}
         >
-            <form
-                onsubmit={(event) => {
-                    event.preventDefault()
-                    if (!edit.isPending) edit.mutate({ intent, value: value.trim() })
-                }}
-            >
-                <label class="edit-label"
-                    ><span>
-                        {intent.action === 'tags' ? t('common.field.tags') : t('common.field.name')}
-                        {#if intent.action !== 'tags'}
-                            <span class="required"> *</span>
-                        {/if}
-                    </span>
-                    <input
-                        class="gw-input"
-                        name={intent.action === 'tags' ? 'tags' : 'name'}
-                        required={intent.action !== 'tags'}
-                        data-autofocus
-                        placeholder={intent.action === 'create'
-                            ? 'My Subscription Page Config'
-                            : undefined}
-                        bind:value
-                    >
-                </label>
-                {#if edit.error}
-                    <p role="alert">{edit.error.message}</p>
-                {/if}
-                <div class="button-row">
-                    <Button
-                        color="gray"
-                        variant="light"
-                        onclick={() => (editing = undefined)}
-                        disabled={edit.isPending}
-                    >
-                        {t('common.action.cancel')}
-                    </Button>
-                    <Button type="submit" color="teal" variant="light" pending={edit.isPending}>
-                        {intent.action === 'create'
-                            ? t('common.action.create')
-                            : t('common.action.save')}
-                    </Button>
-                </div>
-            </form>
-        </Overlay>
+            <TextInput
+                label={intent.action === 'tags' ? t('common.field.tags') : t('common.field.name')}
+                name={intent.action === 'tags' ? 'tags' : 'name'}
+                required={intent.action !== 'tags'}
+                data-autofocus
+                disabled={edit.isPending}
+                placeholder={intent.action === 'create' ? 'My Subscription Page Config' : undefined}
+                bind:value
+                error={edit.error?.message}
+            />
+        </EntityFormDialog>
     {/if}
     {#if renaming}
         {const config = $derived(renaming)}
@@ -334,35 +264,3 @@
         />
     {/if}
 </main>
-<style>
-    .button-row {
-        justify-content: flex-end;
-        gap: var(--mantine-spacing-md);
-    }
-    .entity-page,
-    form {
-        display: grid;
-        gap: var(--mantine-spacing-md);
-    }
-    .edit-label {
-        display: grid;
-        gap: 0;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 500;
-        line-height: var(--mantine-line-height-md);
-    }
-    .edit-label input {
-        width: 100%;
-        height: 36px;
-        min-height: 36px;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 400;
-    }
-    .edit-label input:focus-visible {
-        outline: none;
-        border-color: var(--mantine-primary-color-filled);
-    }
-    .required {
-        color: var(--mantine-color-error);
-    }
-</style>

@@ -230,6 +230,35 @@ html:has(.notice-dialog[open]) {
     scrollbar-gutter: stable;
 }
 
+/* Full-width actions inside the padded body of an Overlay. */
+.overlay-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--mantine-spacing-md);
+    margin-inline: calc(-1 * var(--overlay-padding));
+    margin-block-end: calc(-1 * var(--overlay-padding));
+    padding: var(--mantine-spacing-sm) var(--overlay-padding);
+    padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
+    border-block-start: 1px solid var(--gw-divider);
+    background: var(--gw-dialog-bg, rgb(var(--gw-surface-rgb)));
+}
+
+@media (max-width: 64rem) {
+    .overlay-footer {
+        flex-wrap: wrap;
+        gap: var(--mantine-spacing-xs);
+    }
+}
+
+.entity-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mantine-spacing-md);
+}
+
 .entity-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

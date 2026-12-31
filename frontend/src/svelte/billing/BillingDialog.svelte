@@ -598,13 +598,6 @@
         outline: 2px solid var(--mantine-primary-color-filled);
         outline-offset: -2px;
     }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
     :global(dialog.billing-dialog .overlay-header) {
         padding-block-start: calc(var(--mantine-spacing-sm) + 1px);
     }

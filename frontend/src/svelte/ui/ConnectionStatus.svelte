@@ -68,7 +68,7 @@
             <div class="text">
                 <strong>{locale.t('connection-status-overlay.connection-lost')}</strong>
                 <span class="retry">
-                    <span class="spinner" aria-hidden="true"></span>
+                    <span class="loading-spinner" aria-hidden="true"></span>
                     {locale.t('connection-status-overlay.reconnecting')}
                 </span>
             </div>
@@ -123,22 +123,8 @@
         font-size: var(--mantine-font-size-xs);
         line-height: var(--mantine-line-height-xs);
     }
-    .spinner {
-        width: 12px;
-        height: 12px;
-        border: 2px solid var(--mantine-color-red-filled);
-        border-inline-start-color: transparent;
-        border-radius: 50%;
-        animation: spin 1s linear infinite;
-    }
-    @keyframes spin {
-        to {
-            transform: rotate(1turn);
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .spinner {
-            animation: none;
-        }
+    .loading-spinner {
+        --spinner-size: 12px;
+        color: var(--mantine-color-red-filled);
     }
 </style>

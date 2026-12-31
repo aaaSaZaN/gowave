@@ -13,9 +13,9 @@
     import RouteLoading from './RouteLoading.svelte'
     import Disclaimer from './shell/Disclaimer.svelte'
     import { type SummaryMetric, systemStatsQuery, userMetrics } from './system-stats'
-    import Button from './ui/Button.svelte'
     import type { IconName } from './ui/icons'
     import MetricCard from './ui/MetricCard.svelte'
+    import QueryError from './ui/QueryError.svelte'
 
     const timezone = getUserTimezoneUtil()
     const frequent = { staleTime: 5_000, refetchInterval: 5_100 }
@@ -244,8 +244,11 @@
 
 <main class="home">
     {#if error && !sections.length}
-        <p role="alert">{error.message}</p>
-        <Button onclick={refresh}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={error.message}
+            pending={stats.isFetching || bandwidth.isFetching || health.isFetching}
+            retry={refresh}
+        />
     {:else if !sections.length}
         <RouteLoading label={t('common.message.loading')} />
     {:else}

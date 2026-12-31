@@ -22,6 +22,7 @@
     import RouteLoading from '../RouteLoading.svelte'
     import { p } from '../router'
     import type { SummaryMetric } from '../system-stats'
+    import ActionChoice from '../ui/ActionChoice.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
     import ActionMenuItem from '../ui/ActionMenuItem.svelte'
@@ -33,13 +34,13 @@
     import EntitySpotlight from '../ui/EntitySpotlight.svelte'
     import EntityTagBar from '../ui/EntityTagBar.svelte'
     import { applyEntityOrder } from '../ui/entity-order'
-    import Icon from '../ui/Icon.svelte'
     import MetricCard from '../ui/MetricCard.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectionToolbar from '../ui/SelectionToolbar.svelte'
-    import ThemeIcon from '../ui/ThemeIcon.svelte'
+    import TableSortButton from '../ui/TableSortButton.svelte'
     import { type EntityViewMode, readNodeView, writeNodeView } from '../view-preferences'
     import { type NodeAction, nodeActionLabels, runNodeAction } from './actions'
     import { activeNodeUsers, flag, realtimeSummary } from './analytics'
@@ -491,7 +492,11 @@
     {#if nodes.isPending}
         <RouteLoading height="60vh" label={t('common.message.loading')} />
     {:else if nodes.isError}
-        <p role="alert">{nodes.error.message}</p>
+        <QueryError
+            message={nodes.error.message}
+            pending={nodes.isFetching}
+            retry={() => void nodes.refetch()}
+        />
     {:else}
         {#if selected.length}
             {#if mobile.current}
@@ -576,23 +581,11 @@
                                             : 'none'
                                     )}
                                     <th scope="col" aria-sort={direction}>
-                                        <button
-                                            class="mantine-UnstyledButton-root table-sort-button"
-                                            type="button"
+                                        <TableSortButton
+                                            label={label(column)}
+                                            {direction}
                                             onclick={() => sortBy(column)}
-                                        >
-                                            <span>{label(column)}</span>
-                                            <span class="table-sort-indicator" aria-hidden="true">
-                                                <Icon
-                                                    name={direction === 'ascending'
-                                                        ? 'TbArrowUp'
-                                                        : direction === 'descending'
-                                                          ? 'TbArrowDown'
-                                                          : 'TbArrowsSort'}
-                                                    size={14}
-                                                />
-                                            </span>
-                                        </button>
+                                        />
                                     </th>
                                 {/each}
                                 <th scope="col">{t('common.action.actions')}</th>
@@ -680,36 +673,25 @@
     >
         <div class="restart-options">
             {#each [true, false] as forceRestart (forceRestart)}
-                <button
-                    type="button"
-                    class="restart-option"
+                <ActionChoice
+                    icon={forceRestart ? 'TbAlertCircle' : 'TbRocket'}
+                    tone={forceRestart ? 'red' : 'teal'}
+                    label={t(
+                        forceRestart
+                            ? 'nodes-header-action-buttons.feature.force'
+                            : 'nodes-header-action-buttons.feature.graceful'
+                    )}
+                    description={t(
+                        forceRestart
+                            ? 'nodes-header-action-buttons.feature.force-restart-description'
+                            : 'nodes-header-action-buttons.feature.graceful-restart-description-1'
+                    )}
                     disabled={!ordered.length || update.isPending}
                     onclick={(event) => {
                         update.mutate({ kind: 'restartAll', forceRestart })
                         dismissContainingDialog(event)
                     }}
-                >
-                    <ThemeIcon
-                        icon={forceRestart ? 'TbAlertCircle' : 'TbRocket'}
-                        tone={forceRestart ? 'red' : 'teal'}
-                    />
-                    <span>
-                        <strong>
-                            {t(
-                                forceRestart
-                                    ? 'nodes-header-action-buttons.feature.force'
-                                    : 'nodes-header-action-buttons.feature.graceful'
-                            )}
-                        </strong>
-                        <small>
-                            {t(
-                                forceRestart
-                                    ? 'nodes-header-action-buttons.feature.force-restart-description'
-                                    : 'nodes-header-action-buttons.feature.graceful-restart-description-1'
-                            )}
-                        </small>
-                    </span>
-                </button>
+                />
             {/each}
         </div>
     </Overlay>
@@ -809,29 +791,6 @@
     .restart-options {
         display: grid;
         gap: var(--mantine-spacing-sm);
-    }
-    .restart-option {
-        display: flex;
-        align-items: center;
-        gap: var(--mantine-spacing-sm);
-        padding: var(--mantine-spacing-sm);
-        text-align: start;
-        border: 1px solid var(--gw-border);
-        border-radius: var(--mantine-radius-md);
-        background: var(--gw-raised-bg);
-        color: var(--mantine-color-text);
-    }
-    .restart-option:disabled {
-        opacity: 0.5;
-    }
-    .restart-option:hover:not(:disabled) {
-        background: var(--mantine-color-default-hover);
-    }
-    .restart-option :is(strong, small) {
-        display: block;
-    }
-    .restart-option small {
-        color: var(--mantine-color-dimmed);
     }
     .scroll {
         max-height: min(65vh, 44rem);

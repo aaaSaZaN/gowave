@@ -11,7 +11,6 @@
     import { ROUTES } from '@shared/constants/routes'
     import { NO_TAG } from '@shared/constants/tag-filter'
     import { createMutation, createQuery } from '@tanstack/svelte-query'
-    import { ZodError } from 'zod'
     import { executeCommand, submitCommand } from '../commands'
     import { locale } from '../i18n.svelte'
     import { nodesQuery } from '../nodes/queries'
@@ -19,17 +18,22 @@
     import RouteLoading from '../RouteLoading.svelte'
     import { navigate, p } from '../router'
     import ActionIcon from '../ui/ActionIcon.svelte'
-    import Button from '../ui/Button.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import CopyUuidMenuItem from '../ui/CopyUuidMenuItem.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import EmptyState from '../ui/EmptyState.svelte'
     import EntityCard from '../ui/EntityCard.svelte'
+    import EntityFormDialog from '../ui/EntityFormDialog.svelte'
     import EntitySpotlight from '../ui/EntitySpotlight.svelte'
     import EntityTagBar from '../ui/EntityTagBar.svelte'
     import { applyEntityOrder, entityOrder } from '../ui/entity-order'
+    import FormCard from '../ui/FormCard.svelte'
+    import { fieldError } from '../ui/field-error'
     import Icon from '../ui/Icon.svelte'
-    import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
+    import TextInput from '../ui/TextInput.svelte'
     import { readSectionTag, writeSectionTag } from '../view-preferences'
     import PluginExecutor from './PluginExecutor.svelte'
     import { nodePluginsQuery, pluginQuery } from './queries'
@@ -141,29 +145,12 @@
         tag = value
         writeSectionTag('nodePlugins', tag)
     }
-
-    function copy(uuid: string): void {
-        void navigator.clipboard.writeText(uuid).then(
-            () =>
-                notifications.show({
-                    title: t('common.message.copied'),
-                    message: uuid,
-                    color: 'teal'
-                }),
-            (error: unknown) =>
-                notifications.show({
-                    title: t('common.message.error'),
-                    message: error instanceof Error ? error.message : String(error),
-                    color: 'red'
-                })
-        )
-    }
 </script>
 
 <svelte:head><title>{t('constants.node-plugins')} | Gowave</title></svelte:head>
-<main class="plugins-page">
+<main class="entity-page">
     {#if list.isPending}
-        <RouteLoading text="Loading node plugins..." />
+        <RouteLoading label={t('common.message.loading')} />
     {:else}
         <PageHeader title={`${t('constants.node-plugins')} β`} icon="TbPackage" wrapActions>
             <div class="plugin-tools">
@@ -228,41 +215,41 @@
             </div>
         </PageHeader>
         {#if list.error}
-            <p role="alert">{list.error.message}</p>
+            <QueryError
+                message={list.error.message}
+                pending={list.isFetching}
+                retry={() => void list.refetch()}
+            />
         {:else if !items.length}
-            <section class="empty-plugins">
-                <header class="warning">
-                    <span class="warning-icon"><Icon name="TbAlertTriangle" size={20} /></span>
-                    <div>
-                        <h2>{t('common.message.warning')}</h2>
-                        <p>
-                            {t(
-                                'node-plugins-grid.widget.node-plugins-are-an-advanced-feature-please-review-the-documentation-before-use'
-                            )}
-                        </p>
-                    </div>
-                </header>
-                <div class="empty-body">
-                    <span class="empty-icon"><Icon name="TbPackage" size={32} /></span>
-                    <div>
-                        <h3>{t('node-plugins-grid.widget.no-node-plugins-yet')}</h3>
-                        <p>
-                            {t(
-                                'node-plugins-grid.widget.create-a-plugin-to-extend-node-capabilities-with'
-                            )}
-                        </p>
-                    </div>
-                    <div class="kinds">
-                        {#each pluginKinds as kind (kind.label)}
-                            <span
-                                style:color={`var(--mantine-color-${kind.color}-light-color)`}
-                                style:background={`var(--mantine-color-${kind.color}-light)`}
-                                ><Icon name={kind.icon} size={16} />{kind.label}</span
-                            >
-                        {/each}
-                    </div>
-                </div>
-            </section>
+            <FormCard
+                icon="TbAlertTriangle"
+                tone="orange"
+                title={t('common.message.warning')}
+                description={t(
+                    'node-plugins-grid.widget.node-plugins-are-an-advanced-feature-please-review-the-documentation-before-use'
+                )}
+            >
+                <EmptyState
+                    variant="embedded"
+                    icon="TbPackage"
+                    label={t('node-plugins-grid.widget.no-node-plugins-yet')}
+                    description={t(
+                        'node-plugins-grid.widget.create-a-plugin-to-extend-node-capabilities-with'
+                    )}
+                >
+                    {#snippet actions()}
+                        <div class="kinds">
+                            {#each pluginKinds as kind (kind.label)}
+                                <span
+                                    style:color={`var(--mantine-color-${kind.color}-light-color)`}
+                                    style:background={`var(--mantine-color-${kind.color}-light)`}
+                                    ><Icon name={kind.icon} size={16} />{kind.label}</span
+                                >
+                            {/each}
+                        </div>
+                    {/snippet}
+                </EmptyState>
+            </FormCard>
         {:else}
             <EntityTagBar {items} active={tag} select={changeTag} />
             {#if !visible.length}
@@ -285,58 +272,36 @@
                             reorder={reorderable ? drag(config.uuid) : undefined}
                         >
                             {#snippet actions()}
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                <ActionMenuItem
+                                    icon="PiCpu"
                                     onclick={() => (activePlugin = config.uuid)}
-                                >
-                                    <Icon name="PiCpu" size={18} />
-                                    {t('node-plugin-card.widget.active-on-nodes')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => copy(config.uuid)}
-                                >
-                                    <Icon name="PiCopy" size={18} />{t('common.action.copy-uuid')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('node-plugin-card.widget.active-on-nodes')}
+                                </ActionMenuItem>
+                                <CopyUuidMenuItem uuid={config.uuid} />
+                                <ActionMenuItem
+                                    icon="PiPencil"
                                     onclick={() =>
                                         open({ action: 'name', uuid: config.uuid }, config.name)}
-                                >
-                                    <Icon name="PiPencil" size={18} />{t('common.action.rename')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.action.rename')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbTags"
                                     onclick={() =>
                                         open(
                                             { action: 'tags', uuid: config.uuid },
                                             config.tags.join(', ')
                                         )}
-                                >
-                                    <Icon name="TbTags" size={18} />{t('common.field.tags')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.field.tags')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbCopy"
                                     disabled={action.isPending}
                                     onclick={() =>
                                         action.mutate({ kind: 'clone', uuid: config.uuid })}
-                                >
-                                    <Icon name="TbCopy" size={18} />{t('common.action.clone')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.action.clone')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="PiTrashDuotone"
                                     data-tone="red"
                                     disabled={action.isPending}
                                     onclick={async () => {
@@ -347,10 +312,8 @@
                                         )
                                             action.mutate({ kind: 'delete', uuid: config.uuid })
                                     }}
-                                >
-                                    <Icon name="PiTrashDuotone" size={18} />
-                                    {t('common.action.delete')}
-                                </button>
+                                    >{t('common.action.delete')}
+                                </ActionMenuItem>
                             {/snippet}
                         </EntityCard>
                     {/each}
@@ -365,17 +328,34 @@
                 title={t('node-plugin-card.widget.active-on-nodes')}
                 close={() => (activePlugin = undefined)}
             >
-                <ul>
-                    {#each linkedNodes as node (node.uuid)}
-                        <li>
-                            <a href={p('/dashboard/open/node/:id', { params: { id: node.uuid } })}
-                                >{node.name}</a
-                            >
-                        </li>
-                    {:else}
-                        <li>{t('common.message.nothing-found')}</li>
-                    {/each}
-                </ul>
+                {#if nodes.isPending}
+                    <RouteLoading compact />
+                {:else if nodes.isError}
+                    <QueryError
+                        message={nodes.error.message}
+                        pending={nodes.isFetching}
+                        retry={() => void nodes.refetch()}
+                    />
+                {:else if !linkedNodes.length}
+                    <EmptyState
+                        variant="embedded"
+                        icon="TbServerCog"
+                        label={t('common.message.nothing-found')}
+                    />
+                {:else}
+                    <ul>
+                        {#each linkedNodes as node (node.uuid)}
+                            <li>
+                                <a
+                                    href={p('/dashboard/open/node/:id', {
+                                        params: { id: node.uuid }
+                                    })}
+                                    >{node.name}</a
+                                >
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
             </Overlay>
         {/if}
         {#if action.error}
@@ -390,99 +370,26 @@
         {/if}
     {/if}
     {#if editorOpen}
-        <Overlay
-            title={editing.action === 'tags'
-                ? t('common.field.tags')
-                : editing.action === 'name'
-                  ? t('common.action.rename')
-                  : t('common.field.creation')}
-            icon={editing.action === 'create' ? 'TbNewSection' : 'TbEdit'}
-            tone="teal"
-            width={440}
-            fullscreenOnMobile={false}
-            preventClose={edit.isPending}
+        <EntityFormDialog
+            mode={editing.action}
+            pending={edit.isPending}
+            submit={() => edit.mutate({ intent: editing, value: value.trim() })}
             close={() => (editorOpen = false)}
         >
-            <form
-                onsubmit={(event) => {
-                    event.preventDefault()
-                    if (!edit.isPending) edit.mutate({ intent: editing, value: value.trim() })
-                }}
-            >
-                <label class="edit-label"
-                    ><span>
-                        {editing.action === 'tags'
-                            ? t('common.field.tags')
-                            : t('common.field.name')}
-                        {#if editing.action !== 'tags'}
-                            <span class="required"> *</span>
-                        {/if}
-                    </span>
-                    <input
-                        class="gw-input"
-                        name={editing.action === 'tags' ? 'tags' : 'name'}
-                        data-autofocus
-                        placeholder={editing.action === 'create' ? 'My Node Plugin' : undefined}
-                        required={editing.action !== 'tags'}
-                        bind:value
-                    >
-                </label>
-                {#if edit.error}
-                    <p role="alert">
-                        {edit.error instanceof ZodError
-                            ? (edit.error.issues[0]?.message ?? edit.error.message)
-                            : edit.error.message}
-                    </p>
-                {/if}
-                <div class="button-row">
-                    <Button
-                        color="gray"
-                        variant="light"
-                        onclick={() => (editorOpen = false)}
-                        disabled={edit.isPending}
-                        >{t('common.action.cancel')}</Button
-                    >
-                    <Button color="teal" variant="light" type="submit" pending={edit.isPending}
-                        >{editing.action === 'create'
-                            ? t('common.action.create')
-                            : t('common.action.save')}</Button
-                    >
-                </div>
-            </form>
-        </Overlay>
+            <TextInput
+                label={editing.action === 'tags' ? t('common.field.tags') : t('common.field.name')}
+                name={editing.action === 'tags' ? 'tags' : 'name'}
+                required={editing.action !== 'tags'}
+                data-autofocus
+                disabled={edit.isPending}
+                placeholder={editing.action === 'create' ? 'My Node Plugin' : undefined}
+                bind:value
+                error={fieldError(edit.error)}
+            />
+        </EntityFormDialog>
     {/if}
 </main>
 <style>
-    .button-row {
-        justify-content: flex-end;
-        gap: var(--mantine-spacing-md);
-    }
-    .plugins-page,
-    form {
-        display: grid;
-        gap: var(--mantine-spacing-md);
-    }
-    .edit-label {
-        display: grid;
-        gap: 0;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 500;
-        line-height: var(--mantine-line-height-md);
-    }
-    .edit-label input {
-        width: 100%;
-        height: 36px;
-        min-height: 36px;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 400;
-    }
-    .edit-label input:focus-visible {
-        outline: none;
-        border-color: var(--mantine-primary-color-filled);
-    }
-    .required {
-        color: var(--mantine-color-error);
-    }
     .plugin-tools {
         display: flex;
         flex-wrap: wrap;
@@ -490,72 +397,6 @@
     }
     .plugin-tools > div {
         flex: 0 0 auto;
-    }
-    .empty-plugins {
-        min-width: 0;
-        padding: var(--mantine-spacing-xl);
-        border: 1px solid var(--gw-panel-border);
-        border-radius: var(--mantine-radius-md);
-        background: var(--gw-raised-bg);
-    }
-    .warning {
-        display: flex;
-        align-items: center;
-        gap: var(--mantine-spacing-sm);
-        padding-block-end: var(--mantine-spacing-md);
-        border-block-end: 1px solid var(--gw-divider);
-    }
-    .warning-icon {
-        display: grid;
-        width: 34px;
-        height: 34px;
-        flex: none;
-        place-items: center;
-        border: 1px solid rgba(var(--gw-orange-rgb, 250, 138, 20), 0.3);
-        border-radius: var(--mantine-radius-md);
-        background: var(--mantine-color-orange-light);
-        color: var(--mantine-color-orange-4);
-    }
-    .warning h2 {
-        margin: 0;
-        color: var(--mantine-color-bright);
-        font-size: var(--mantine-h4-font-size);
-        font-weight: var(--mantine-h4-font-weight);
-        line-height: var(--mantine-h4-line-height);
-    }
-    .warning p,
-    .empty-body p {
-        margin: 0;
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-xs);
-        line-height: var(--mantine-line-height-xs);
-    }
-    .empty-body {
-        display: grid;
-        place-items: center;
-        text-align: center;
-        gap: var(--mantine-spacing-lg);
-        padding: calc(var(--mantine-spacing-xl) + var(--mantine-spacing-md)) 0
-            var(--mantine-spacing-xl);
-    }
-    .empty-icon {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border: 1px solid var(--gw-gray-border);
-        border-radius: 50%;
-        background: var(--mantine-color-gray-light);
-    }
-    .empty-body h3 {
-        margin: 0 0 var(--mantine-spacing-xs);
-        font-size: var(--mantine-font-size-lg);
-        font-weight: 600;
-        line-height: var(--mantine-line-height-lg);
-    }
-    .empty-body p {
-        font-size: var(--mantine-font-size-sm);
-        line-height: var(--mantine-line-height-sm);
     }
     .kinds {
         display: flex;

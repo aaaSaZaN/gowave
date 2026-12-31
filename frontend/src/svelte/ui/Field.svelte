@@ -60,7 +60,7 @@
         {/if}
     </div>
     {#if error}
-        <div class="mantine-InputWrapper-error" id={`${id}-error`}>{error}</div>
+        <div class="mantine-InputWrapper-error" role="alert" id={`${id}-error`}>{error}</div>
     {/if}
 </div>
 
@@ -72,7 +72,7 @@
     .control {
         --input-fz: var(--mantine-font-size-sm);
         --input-radius: var(--mantine-radius-md);
-        --input-right-section-width: var(--field-right-width, 36px);
+        --input-right-section-width: var(--field-right-width, var(--gw-input-height));
         --input-right-section-pointer-events: auto;
         --input-left-section-pointer-events: none;
     }

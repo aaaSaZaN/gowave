@@ -17,15 +17,13 @@
 <script lang="ts">
     import { GetUserMetadataCommand } from '@remnawave/backend-contract'
     import { createQuery } from '@tanstack/svelte-query'
-    import { locale } from './i18n.svelte'
     import RouteLoading from './RouteLoading.svelte'
-    import Button from './ui/Button.svelte'
     import JsonTree from './ui/JsonTree.svelte'
     import Overlay from './ui/Overlay.svelte'
+    import QueryError from './ui/QueryError.svelte'
 
     type Target = { kind: 'node'; uuid: string } | { kind: 'user'; userId: number }
     let { target, close }: { target: Target; close: () => void } = $props()
-    let t = $derived(locale.t)
     const metadata = createQuery(() => {
         const current = target
         return {
@@ -52,10 +50,11 @@
     {#if metadata.isPending}
         <RouteLoading compact />
     {:else if metadata.error}
-        <p role="alert">{metadata.error.message}</p>
-        <Button disabled={metadata.isFetching} onclick={() => void metadata.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={metadata.error.message}
+            pending={metadata.isFetching}
+            retry={() => void metadata.refetch()}
+        />
     {:else}
         <div class="metadata-content">
             <JsonTree value={metadata.data.metadata} indent={4} expandEmptyRoot />

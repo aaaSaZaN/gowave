@@ -13,6 +13,7 @@
     import EmptyState from '../ui/EmptyState.svelte'
     import Icon from '../ui/Icon.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import { nodeUsersUsageQuery } from './queries'
     import UsageFilters from './UsageFilters.svelte'
@@ -115,10 +116,11 @@
     {#if stats.isPending}
         <RouteLoading compact />
     {:else if stats.isError}
-        <p role="alert">{stats.error.message}</p>
-        <Button onclick={() => void stats.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={stats.error.message}
+            pending={stats.isFetching}
+            retry={() => void stats.refetch()}
+        />
     {:else}
         <UsageSummary values={stats.data.sparklineData} />
         <section aria-labelledby={`${title}-users`}>

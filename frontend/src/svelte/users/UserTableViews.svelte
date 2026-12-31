@@ -1,10 +1,12 @@
 <script lang="ts">
     import { locale } from '../i18n.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import Icon from '../ui/Icon.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import TablePopup from '../ui/TablePopup.svelte'
+    import TextInput from '../ui/TextInput.svelte'
     import type { UserTableTemplate } from './table-state'
 
     let {
@@ -81,10 +83,9 @@
     >
         {#each templates as template (template.id)}
             <div class="template-row" role="presentation">
-                <button
-                    type="button"
-                    role="menuitem"
-                    class="template-option gw-menu-item mantine-UnstyledButton-root"
+                <ActionMenuItem
+                    class="gw-menu-item mantine-UnstyledButton-root"
+                    tabindex={0}
                     onclick={() => {
                         closeMenu()
                         onapply(template.snapshot)
@@ -97,7 +98,7 @@
                         aria-hidden="true"
                     ></span>
                     <span class="template-name">{template.name}</span>
-                </button>
+                </ActionMenuItem>
                 <ActionIcon
                     icon="TbTrash"
                     label={`${t('common.action.delete')} ${template.name}`}
@@ -119,21 +120,20 @@
         {#if templates.length}
             <hr class="template-divider gw-divider">
         {/if}
-        <button
+        <ActionMenuItem
+            icon="TbPlus"
+            iconSize={14}
             id={`${menuId}-save`}
-            type="button"
-            role="menuitem"
-            class="template-option gw-menu-item mantine-UnstyledButton-root"
+            class="gw-menu-item mantine-UnstyledButton-root"
+            tabindex={0}
             onclick={() => {
                 closeMenu()
                 name = ''
                 color = 'violet'
                 saving = true
             }}
-        >
-            <Icon name="TbPlus" size={14} />
-            {t('common.action.save')}
-        </button>
+            >{t('common.action.save')}
+        </ActionMenuItem>
     </TablePopup>
 {/if}
 
@@ -147,19 +147,14 @@
         close={() => (saving = false)}
     >
         <form class="template-form" onsubmit={save}>
-            <label class="template-field">
-                <span class="mantine-InputWrapper-label"
-                    >{t('header-action-buttons.feature.template-name')}</span
-                >
-                <input
-                    class="mantine-Input-input"
-                    bind:value={name}
-                    placeholder="ACTIVE users with sort"
-                    maxlength="40"
-                    data-autofocus
-                    required
-                >
-            </label>
+            <TextInput
+                label={t('header-action-buttons.feature.template-name')}
+                bind:value={name}
+                placeholder="ACTIVE users with sort"
+                maxlength={40}
+                data-autofocus
+                required
+            />
             <fieldset>
                 <legend>{t('common.field.color')}</legend>
                 <div class="swatches">
@@ -203,11 +198,7 @@
         background: var(--mantine-color-default-hover);
     }
 
-    .template-option {
-        gap: var(--mantine-spacing-xs);
-    }
-
-    .template-row .template-option {
+    .template-row :global(.gw-menu-item) {
         padding-inline-end: 38px;
     }
 
@@ -232,27 +223,6 @@
     .template-form {
         display: grid;
         gap: var(--mantine-spacing-md);
-    }
-
-    .template-field {
-        display: grid;
-        gap: 3px;
-    }
-
-    .template-field input {
-        width: 100%;
-        height: 36px;
-        padding-inline: var(--mantine-spacing-xs);
-        border: 1px solid var(--mantine-color-default-border);
-        border-radius: var(--mantine-radius-md);
-        outline: none;
-        background: var(--mantine-color-default);
-        color: var(--mantine-color-text);
-        font-size: var(--mantine-font-size-sm);
-    }
-
-    .template-field input:focus {
-        border-color: var(--mantine-primary-color-filled);
     }
 
     fieldset {

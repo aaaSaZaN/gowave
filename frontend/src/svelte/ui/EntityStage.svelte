@@ -1,13 +1,13 @@
 <script lang="ts">
-    import Icon from './Icon.svelte'
     import type { IconName } from './icons'
+    import ThemeIcon from './ThemeIcon.svelte'
 
     let { id, title, icon }: { id?: string; title: string; icon: IconName } = $props()
 </script>
 
 <main class="stage">
     <div class="stage-card">
-        <span class="stage-icon"><Icon name={icon} size={32} /></span>
+        <ThemeIcon {icon} tone="gray" rounded size={64} iconSize={32} />
         <div>
             <p>{title}</p>
             {#if id}
@@ -34,16 +34,6 @@
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
         text-align: center;
-    }
-    .stage-icon {
-        display: grid;
-        place-items: center;
-        width: 64px;
-        height: 64px;
-        border: 1px solid var(--gw-gray-border);
-        border-radius: 50%;
-        background: var(--gw-gray-gradient);
-        color: var(--mantine-color-gray-4);
     }
     p {
         margin: 0 0 var(--mantine-spacing-xs);

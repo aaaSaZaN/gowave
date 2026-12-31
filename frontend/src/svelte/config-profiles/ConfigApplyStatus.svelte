@@ -11,7 +11,8 @@
     import { locale } from '../i18n.svelte'
     import { nodesQuery } from '../nodes/queries'
     import Icon from '../ui/Icon.svelte'
-    import { operationQuery, type Plan, targets } from './templates'
+    import { targets } from './profile-usage'
+    import { operationQuery, type Plan } from './templates'
 
     let {
         profileUuid,
@@ -61,7 +62,7 @@
 
         if (plan) {
             const tasks = new Map(operation.data?.map((task) => [task.uuid, task]))
-            for (const node of targets(plan)) {
+            for (const node of targets(plan.profiles)) {
                 if (node.disabled) continue
                 const task = tasks.get(node.uuid)
                 const name = `${node.profile} / ${node.name}`
@@ -139,7 +140,7 @@
 {/snippet}
 
 {#if status.checking.length || status.applied.length || status.failed.size}
-    <div class="application-status">
+    <div class={['application-status', { grouped: plan }]}>
         <div class="status-summary" role="status">
             {#each groups as group (group.id)}
                 {#if group.count}
@@ -182,11 +183,16 @@
     .application-status {
         flex: none;
         display: grid;
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
         max-height: min(40%, 16rem);
         border-top: 1px solid var(--gw-border);
         background: var(--gw-raised-bg);
         font-size: 0.9rem;
+    }
+    .application-status.grouped {
+        max-height: 16rem;
     }
     .status-summary {
         display: flex;

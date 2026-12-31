@@ -17,12 +17,15 @@
     import Button from '../ui/Button.svelte'
     import Checkbox from '../ui/Checkbox.svelte'
     import { useConfirmation } from '../ui/confirmation'
+    import EntityCount from '../ui/EntityCount.svelte'
     import Overlay from '../ui/Overlay.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import TextInput from '../ui/TextInput.svelte'
+    import CheckerStatus, { type XrayCheck } from './CheckerStatus.svelte'
     import ConfigApplyStatus from './ConfigApplyStatus.svelte'
     import ConfigDiff from './ConfigDiff.svelte'
     import { formatConfig } from './mask-config'
+    import { targets } from './profile-usage'
     import TemplateEditor from './TemplateEditor.svelte'
     import {
         type Catalog,
@@ -31,8 +34,7 @@
         type Plan,
         render,
         type Selection,
-        type SourceKind,
-        targets
+        type SourceKind
     } from './templates'
 
     let {
@@ -53,23 +55,41 @@
     let initial = $state('')
     let child = $state<SourceKind>()
     let error = $state('')
-    let busy = $state(false)
+    let requesting = $state(false)
     let saved = $state(false)
     let checked = $state.raw<{ plan: Plan; snapshot: string }>()
     let current = $derived(
         saved || checked?.snapshot === JSON.stringify(draft) ? checked?.plan : undefined
     )
     let dirty = $derived(Boolean(draft && !saved && initial !== JSON.stringify(draft)))
-    let nodes = $derived(current ? targets(current) : [])
+    let nodes = $derived(current ? targets(current.profiles) : [])
+    const disabledNodes = $derived(nodes.filter((node) => node.disabled).length)
+    const activeNodes = $derived(nodes.length - disabledNodes)
     let active = $state(0)
     let profile = $derived(current?.profiles[active])
     let mode = $state<'config' | 'computed' | 'diff'>('diff')
     let reveal = $state(false)
     let removal = $state(false)
     let anyway = $state(false)
-    let progress = $state(0)
-    let warnings = $state<string[]>([])
+    let checks = $state<XrayCheck[]>([])
     let validator = $state(getXrayValidatorState())
+    const loading = $derived(validator.status === 'idle' || validator.status === 'loading')
+    const checking = $derived(
+        validator.status === 'ready' && checks.length < (current?.profiles.length ?? 0)
+    )
+    const busy = $derived(requesting || checking)
+    const errors = $derived(checks.filter((result) => result.error !== null).length)
+    const firstError = $derived(checks.findIndex((result) => result.error !== null))
+    const override = $derived(errors > 0 || (validator.status === 'failed' && Boolean(profile)))
+    const canApply = $derived(
+        current &&
+            !busy &&
+            !saved &&
+            (!profile || !loading) &&
+            (!current.destructive || removal) &&
+            (!override || anyway)
+    )
+    let output = $state<HTMLElement>()
     const title = $derived(
         selection.kind === 'template'
             ? t('profile-template.template')
@@ -99,6 +119,14 @@
         })
     })
 
+    $effect(() => {
+        // A retry may finish while edits temporarily hide the matching preview.
+        if (validator.status === 'ready' && current?.profiles.length && !checks.length) {
+            anyway = false
+            void checkProfiles(current)
+        }
+    })
+
     function report(reason: unknown): void {
         error = reason instanceof Error ? reason.message : String(reason)
     }
@@ -117,11 +145,10 @@
 
     async function preview(): Promise<void> {
         if (!draft || busy) return
-        busy = true
+        requesting = true
         error = ''
         checked = undefined
-        warnings = []
-        progress = 0
+        checks = []
         removal = false
         anyway = false
         reveal = false
@@ -135,31 +162,39 @@
                 plan.profiles.findIndex((p) => p.changed)
             )
             mode = selection.uuid && plan.profiles[active]?.changed ? 'diff' : 'config'
-            for (const entry of plan.profiles) {
-                let warning: string | null
-                try {
-                    warning = diagnoseXray(
-                        JSON.stringify(entry.computed),
-                        new Map(),
-                        getXrayChecker().validate
-                    ).error
-                } catch (reason) {
-                    warning = reason instanceof Error ? reason.message : String(reason)
-                }
-                warnings.push(warning ?? '')
-                progress++
-                if (progress % 4 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            }
         } catch (reason) {
             report(reason)
         } finally {
-            busy = false
+            requesting = false
         }
     }
 
+    async function checkProfiles(plan: Plan): Promise<void> {
+        for (const entry of plan.profiles) {
+            let error: string | null
+            try {
+                error = diagnoseXray(
+                    JSON.stringify(entry.computed),
+                    new Map(),
+                    getXrayChecker().validate
+                ).error
+            } catch (reason) {
+                error = reason instanceof Error ? reason.message : String(reason)
+            }
+            checks.push({ error, time: new Date().toTimeString().slice(0, 8) })
+            if (checks.length % 4 === 0 && checks.length < plan.profiles.length)
+                await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        }
+    }
+
+    function selectProfile(index: number): void {
+        active = index
+        output?.scrollIntoView({ block: 'nearest' })
+    }
+
     async function apply(): Promise<void> {
-        if (!draft || !current || busy || saved) return
-        busy = true
+        if (!draft || !current || !canApply) return
+        requesting = true
         error = ''
         try {
             const result = await render(draft, current.token, removal)
@@ -174,7 +209,7 @@
         } catch (reason) {
             report(reason)
         } finally {
-            busy = false
+            requesting = false
         }
     }
 
@@ -281,31 +316,39 @@
                     </div>
                 {/if}
                 {#if current && profile}
-                    <div class="output">
+                    <section class="output" aria-label={profile.name} bind:this={output}>
                         <div class="button-row">
                             <Button
                                 size="compact-xs"
+                                aria-pressed={mode === 'config'}
                                 variant={mode === 'config' ? 'filled' : 'default'}
                                 onclick={() => (mode = 'config')}
                                 >JSON</Button
                             >
                             <Button
                                 size="compact-xs"
+                                aria-pressed={mode === 'computed'}
                                 variant={mode === 'computed' ? 'filled' : 'default'}
                                 onclick={() => (mode = 'computed')}
                                 >{t('profile-template.computed')}</Button
                             >
                             <Button
                                 size="compact-xs"
+                                aria-pressed={mode === 'diff'}
                                 variant={mode === 'diff' ? 'filled' : 'default'}
                                 onclick={() => (mode = 'diff')}
                                 >{t('profile-template.diff')}</Button
                             >
                             <Checkbox bind:checked={reveal} label={t('profile-template.reveal')} />
+                            {#if current.profiles.length > 1}
+                                <strong class="preview-profile" title={profile.name}
+                                    >{profile.name}</strong
+                                >
+                            {/if}
                         </div>
                         <div class="editor">
                             {#if mode === 'diff'}
-                                {#key profile.name + reveal}
+                                {#key profile.uuid + reveal}
                                     <ConfigDiff
                                         before={formatConfig(profile.before, reveal)}
                                         after={formatConfig(profile.config, reveal)}
@@ -321,56 +364,104 @@
                                     onchange={() => {}}
                                 />
                             {/if}
+                            <CheckerStatus
+                                {validator}
+                                result={checks[active]}
+                                retry={startXrayValidator}
+                            />
                         </div>
-                    </div>
+                    </section>
                 {/if}
             </div>
+            {#if !current && validator.status !== 'ready'}
+                <CheckerStatus {validator} retry={startXrayValidator} />
+            {/if}
             {#if current}
                 {#if current.profiles.length}
-                    <div class="summary" role="status">
-                        <strong
-                            >{t('profile-template.changed')}
-                            {current.profiles.filter((p) => p.changed).length}/{current.profiles
-                                .length}</strong
-                        >
-                        <span
-                            >{t('profile-template.nodes')}
-                            {nodes.filter((n) => !n.disabled).length}</span
-                        >
-                        <span
-                            >{t('profile-template.disabled')}
-                            {nodes.filter((n) => n.disabled).length}</span
-                        >
-                        <span
-                            >{t('profile-template.valid')}
-                            {warnings.filter((message) => !message).length}/{current.profiles
-                                .length}</span
-                        >
-                    </div>
-                    {#if busy && progress < current.profiles.length}
-                        <progress value={progress} max={current.profiles.length}></progress>
-                    {/if}
-                    <div class="profiles">
-                        {#each current.profiles as item, i (item.name)}
-                            <div class={['entry', { chosen: active === i }]}>
+                    <div class="summary">
+                        {#if !saved}
+                            <EntityCount
+                                icon="XrayLogo"
+                                tone="blue"
+                                label={t('profile-template.changed')}
+                                value={`${current.profiles.filter((item) => item.changed).length}/${current.profiles.length}`}
+                                showLabel
+                            />
+                            <EntityCount
+                                icon="PiCpu"
+                                tone={activeNodes ? 'teal' : 'gray'}
+                                label={t('profile-template.active-nodes')}
+                                value={activeNodes}
+                                showLabel
+                            />
+                            <EntityCount
+                                icon="TbPower"
+                                tone="gray"
+                                label={t('profile-template.disabled')}
+                                value={disabledNodes}
+                                showLabel
+                            />
+                        {/if}
+                        {#if current.profiles.length > 1}
+                            <span role="status">
+                                {t('profile-template.checked', {
+                                    completed: checks.length,
+                                    total: current.profiles.length
+                                })}
+                                · {t('profile-template.errors', { errors })}
+                            </span>
+                            {#if checking}
+                                <progress
+                                    value={checks.length}
+                                    max={current.profiles.length}
+                                    aria-label="Gowave Checker"
+                                ></progress>
+                            {/if}
+                            {#if current.profiles[firstError] && active !== firstError}
                                 <Button
-                                    color={warnings[i] ? 'red' : 'teal'}
+                                    size="compact-xs"
+                                    color="red"
                                     variant="light"
-                                    onclick={() => (active = i)}
-                                    >{item.name}</Button
+                                    onclick={() => selectProfile(firstError)}
                                 >
+                                    {t('profile-template.show-error', {
+                                        name: current.profiles[firstError].name
+                                    })}
+                                </Button>
+                            {/if}
+                        {/if}
+                    </div>
+                    <div class="profiles">
+                        {#each current.profiles as item, i (item.uuid)}
+                            {const result = $derived(checks[i])}
+                            {const selected = $derived(item.nodes.filter((node) => node.selected))}
+                            <div class={['entry', { chosen: active === i }]}>
+                                {#if current.profiles.length > 1}
+                                    <Button
+                                        color={!result ? 'gray' : result.error ? 'red' : 'teal'}
+                                        variant="light"
+                                        aria-pressed={active === i}
+                                        onclick={() => selectProfile(i)}
+                                        >{item.name}</Button
+                                    >
+                                {:else}
+                                    <strong>{item.name}</strong>
+                                {/if}
                                 <span
                                     >{item.changed
                                         ? t('profile-template.changed')
                                         : t('profile-template.same')}</span
                                 >
-                                {#if item.nodes.some((node) => node.selected)}
+                                {#if !result && current.profiles.length > 1}
+                                    <span>{t('profile-template.not-checked')}</span>
+                                {/if}
+                                {#if selected.length}
                                     <details>
                                         <summary>
                                             {t('profile-template.nodes')}
-                                            {item.nodes.filter((node) => node.selected).length}
+                                            {selected.length}
                                         </summary>
-                                        {#each item.nodes.filter((node) => node.selected) as node}
+                                        {#each selected as node}
                                             <div>
                                                 {node.name}
                                                 {node.disabled
@@ -380,8 +471,8 @@
                                         {/each}
                                     </details>
                                 {/if}
-                                {#if warnings[i]}
-                                    <code role="alert">{warnings[i]}</code>
+                                {#if result?.error && active !== i}
+                                    <code role="alert">{result.error}</code>
                                 {/if}
                                 {#if item.removed.length}
                                     <div role="alert">
@@ -396,7 +487,10 @@
                                             </div>
                                         {/if}
                                         {#if item.squads.length}
-                                            <div>Internal Squads · {item.squads.join(', ')}</div>
+                                            <div>
+                                                {t('constants.internal-squads')} ·
+                                                {item.squads.join(', ')}
+                                            </div>
                                         {/if}
                                     </div>
                                 {/if}
@@ -404,13 +498,13 @@
                         {/each}
                     </div>
                 {:else}
-                    <p>{t('profile-template.unlinked')}</p>
+                    <p role="status">{t('profile-template.unlinked')}</p>
                 {/if}
                 {#if !saved}
                     {#if current.destructive}
                         <Checkbox bind:checked={removal} label={t('profile-template.confirm')} />
                     {/if}
-                    {#if warnings.some(Boolean)}
+                    {#if override}
                         <Checkbox
                             bind:checked={anyway}
                             label={t('config-editor-actions.feature.save-anyway-description')}
@@ -418,17 +512,10 @@
                     {/if}
                 {:else}
                     <strong role="status">{t('profile-template.saved')}</strong>
-                    {#if current.operation}
+                    {#if current.operation && activeNodes}
                         <ConfigApplyStatus plan={current} />
                     {/if}
                 {/if}
-            {/if}
-            {#if validator.status === 'loading'}
-                <p role="status">Gowave Checker · {validator.progress}%</p>
-            {:else if validator.status === 'failed'}
-                <Button onclick={startXrayValidator}
-                    >{t('common.action.try-again')} · Gowave Checker</Button
-                >
             {/if}
         {:else if !error}
             <RouteLoading compact />
@@ -445,7 +532,8 @@
                     disabled={busy ||
                         !draft.name.trim() ||
                         (draft.kind === 'profile' && !draft.templateUuid && !detach) ||
-                        validator.status === 'loading'}
+                        loading}
+                    pending={requesting && !current}
                     onclick={() => void preview()}
                     >{t('profile-template.preview')}</Button
                 >
@@ -453,9 +541,8 @@
                     <Button
                         variant="filled"
                         color="teal"
-                        pending={busy}
-                        disabled={(current.destructive && !removal) ||
-                            (warnings.some(Boolean) && !anyway)}
+                        pending={requesting}
+                        disabled={!canApply}
                         onclick={() => void apply()}
                         >{t('profile-template.apply')}</Button
                     >
@@ -484,14 +571,14 @@
     .output {
         display: grid;
         min-width: 0;
-        gap: 12px;
+        gap: var(--mantine-spacing-sm);
     }
     .fields,
     .panes {
         display: grid;
         grid-auto-flow: column;
         grid-auto-columns: minmax(0, 1fr);
-        gap: 12px;
+        gap: var(--mantine-spacing-sm);
     }
     .picker {
         display: grid;
@@ -506,14 +593,26 @@
         height: clamp(240px, 38dvh, 520px);
         overflow: hidden;
         border: 1px solid var(--gw-border);
-        border-radius: 8px;
+        border-radius: var(--mantine-radius-md);
     }
     .output {
-        grid-template-rows: auto 1fr;
+        grid-template-rows: auto minmax(240px, 1fr);
+        scroll-margin-block-start: 5rem;
+    }
+    .preview-profile {
+        flex: 1 1 6rem;
+        min-width: 0;
+        align-self: center;
+        overflow: hidden;
+        font-size: var(--mantine-font-size-sm);
+        text-align: end;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .output .editor {
+        /* Let the pane size the editor even when diagnostics contain long messages. */
+        contain: size;
         height: auto;
-        min-height: 240px;
     }
     .panes:has(.output:only-child) .editor {
         height: 36dvh;
@@ -523,15 +622,24 @@
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 12px;
+        gap: var(--mantine-spacing-sm);
+    }
+    .summary:empty {
+        display: none;
     }
     .profiles {
         max-height: 24dvh;
+        overscroll-behavior: contain;
         overflow: auto;
     }
     .entry {
         padding: 6px;
+        overflow-wrap: anywhere;
         border-bottom: 1px solid var(--gw-border);
+    }
+    .entry :global(button),
+    .summary :global(button) {
+        max-width: 100%;
     }
     .chosen {
         background: var(--gw-raised-bg);
@@ -550,7 +658,7 @@
     p {
         margin: 0;
     }
-    @media (max-width: 760px) {
+    @media (max-width: 48em) {
         .fields,
         .panes {
             grid-auto-flow: row;

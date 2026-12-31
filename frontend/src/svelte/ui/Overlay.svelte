@@ -65,11 +65,22 @@
     }
 
     $effect(() => {
+        const opener = document.activeElement
         dialog.showModal()
         const initialFocus = dialog.querySelector<HTMLElement>('[data-autofocus]')
         if (initialFocus) initialFocus.focus({ preventScroll: true })
         else dialog.focus({ preventScroll: true })
-        return hostNotifications(dialog)
+        const release = hostNotifications(dialog)
+        return () => {
+            release?.()
+            // Direct unmounts after submit bypass the native dialog.close() focus restoration.
+            if (
+                document.activeElement === document.body &&
+                opener instanceof HTMLElement &&
+                opener.isConnected
+            )
+                opener.focus({ preventScroll: true })
+        }
     })
 </script>
 
@@ -193,7 +204,7 @@
         gap: var(--mantine-spacing-sm);
         padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
         border-block-end: 1px solid var(--gw-divider);
-        background: var(--gw-dialog-bg, rgba(var(--gw-surface-rgb), 0.95));
+        background: var(--gw-dialog-bg, rgb(var(--gw-surface-rgb)));
     }
     .overlay-heading {
         display: flex;
@@ -204,6 +215,7 @@
     }
     .overlay-title {
         min-width: 0;
+        overflow-wrap: anywhere;
     }
     .inline-actions {
         flex: 0 0 auto;
@@ -228,10 +240,12 @@
         line-height: var(--mantine-line-height-xs);
     }
     .drawer-body {
+        /* Monaco's own layers must scroll under the sticky heading. */
+        isolation: isolate;
         padding: var(--overlay-padding);
     }
     .large-padding.drawer .drawer-body {
-        padding: var(--mantine-spacing-sm);
+        --overlay-padding: var(--mantine-spacing-sm);
     }
     @media (max-width: 48em) {
         .overlay-header {

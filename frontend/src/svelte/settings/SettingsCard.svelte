@@ -1,8 +1,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte'
-    import BrandIcon from '../ui/BrandIcon.svelte'
-    import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
+    import ThemeIcon from '../ui/ThemeIcon.svelte'
 
     let {
         title,
@@ -24,18 +23,7 @@
 
 <section class="settings-card" aria-labelledby={headingId}>
     <header>
-        <span
-            class="theme-icon"
-            style:--icon-ink={`var(--mantine-color-${tone}-4)`}
-            style:--icon-tint={`var(--mantine-color-${tone}-6)`}
-            style:--icon-shade={`var(--mantine-color-${tone}-7)`}
-        >
-            {#if icon === 'Logo'}
-                <BrandIcon />
-            {:else}
-                <Icon name={icon} size={24} />
-            {/if}
-        </span>
+        <ThemeIcon {icon} {tone} size={44} iconSize={24} />
         <div>
             <h2 id={headingId}>{title}</h2>
             <p>{description}</p>
@@ -81,21 +69,6 @@
         font-size: var(--mantine-font-size-sm);
         line-height: var(--mantine-line-height-sm);
         white-space: pre-line;
-    }
-    .theme-icon {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        border: 1px solid color-mix(in srgb, var(--icon-tint) 30%, transparent);
-        border-radius: var(--mantine-radius-md);
-        background: linear-gradient(
-            135deg,
-            color-mix(in srgb, var(--icon-tint) 15%, transparent),
-            color-mix(in srgb, var(--icon-shade) 10%, transparent)
-        );
-        color: var(--icon-ink);
     }
     .bottom {
         padding-block-start: var(--mantine-spacing-xs);

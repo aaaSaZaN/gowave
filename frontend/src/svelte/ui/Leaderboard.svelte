@@ -1,6 +1,6 @@
 <script lang="ts">
     import { formatInt } from '@shared/utils/misc/number'
-    import Icon from './Icon.svelte'
+    import EmptyState from './EmptyState.svelte'
 
     let {
         items,
@@ -36,9 +36,8 @@
         {/each}
     </ol>
 {:else}
-    <div class="empty">
-        <span class="empty-symbol"><Icon name="PiEmpty" size={32} /></span>
-        <span>{emptyText}</span>
+    <div class="placeholder">
+        <EmptyState variant="compact" icon="PiEmpty" label={emptyText} />
     </div>
 {/if}
 
@@ -112,20 +111,9 @@
         font-size: 1em;
         line-height: 1;
     }
-    .empty {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        min-height: 224px;
-        gap: 8px;
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
-    }
-    .empty-symbol {
+    .placeholder {
         display: grid;
-        color: var(--mantine-color-text);
-        opacity: 0.5;
+        min-height: 224px;
     }
 
     @media (max-width: 48em) {
@@ -133,13 +121,8 @@
             min-height: 0;
         }
 
-        .empty {
+        .placeholder {
             min-height: 100px;
-        }
-
-        .empty-symbol :global(svg) {
-            width: 20px;
-            height: 20px;
         }
     }
 </style>

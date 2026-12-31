@@ -12,6 +12,9 @@
     import Icon from '../ui/Icon.svelte'
     import MetricCard from '../ui/MetricCard.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
+    import TextInput from '../ui/TextInput.svelte'
+    import ThemeIcon from '../ui/ThemeIcon.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import UserDialog from '../users/UserDialog.svelte'
     import { loadNodeSessions } from './queries'
@@ -126,7 +129,11 @@
         </PageHeader>
 
         {#if nodes.error}
-            <p role="alert">{nodes.error.message}</p>
+            <QueryError
+                message={nodes.error.message}
+                pending={nodes.isFetching}
+                retry={() => void nodes.refetch()}
+            />
         {/if}
         {#if phase === 'idle'}
             <FormCard
@@ -136,7 +143,7 @@
                 tone="yellow"
             >
                 <div class="requirement">
-                    <span><Icon name="TbClock" size={16} /></span>
+                    <ThemeIcon icon="TbClock" size={28} iconSize={16} />
                     <p>
                         {#each t('active-sessions-drawer.widget.warning-activity').split(
                             /<\/?highlight>/g
@@ -146,7 +153,7 @@
                     </p>
                 </div>
                 <div class="requirement split-requirement">
-                    <span class="yellow"><Icon name="TbRadar" size={16} /></span>
+                    <ThemeIcon icon="TbRadar" tone="yellow" size={28} iconSize={16} />
                     <p>{t('sessions-explorer-idle.description-1')}</p>
                 </div>
             </FormCard>
@@ -220,28 +227,30 @@
             {#if result.users.length}
                 <div class="search-row">
                     <div class="search">
-                        <span class="search-icon" aria-hidden="true"><Icon name="TbSearch" /></span>
-                        <input
-                            class="gw-input"
+                        <TextInput
                             type="search"
+                            leftIcon="TbSearch"
                             aria-label={t('sessions-explorer.widget.search-by-ip')}
                             placeholder={t('sessions-explorer.widget.search-by-ip')}
                             bind:value={search}
                             oninput={() => (page = 0)}
                         >
-                        {#if search}
-                            <ActionIcon
-                                icon="TbX"
-                                label={t('action-group.feature.clear-filters')}
-                                size={28}
-                                iconSize={16}
-                                subtle
-                                onclick={() => {
-                                    search = ''
-                                    page = 0
-                                }}
-                            />
-                        {/if}
+                            {#snippet rightSection()}
+                                {#if search}
+                                    <ActionIcon
+                                        icon="TbX"
+                                        label={t('action-group.feature.clear-filters')}
+                                        size={28}
+                                        iconSize={16}
+                                        subtle
+                                        onclick={() => {
+                                            search = ''
+                                            page = 0
+                                        }}
+                                    />
+                                {/if}
+                            {/snippet}
+                        </TextInput>
                     </div>
                     {#if term}
                         <span class="count teal" role="status"
@@ -374,22 +383,6 @@
         font-size: var(--mantine-font-size-sm);
         line-height: var(--mantine-line-height-sm);
     }
-    .requirement > span {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        flex: none;
-        border-radius: var(--mantine-radius-md);
-        color: var(--mantine-color-cyan-4);
-        background: var(--mantine-color-cyan-light);
-        border: 1px solid var(--gw-cyan-border);
-    }
-    .requirement > .yellow {
-        color: var(--mantine-color-yellow-4);
-        background: var(--mantine-color-yellow-light);
-        border-color: color-mix(in srgb, var(--mantine-color-yellow-6) 30%, transparent);
-    }
     .requirement .highlight {
         color: var(--mantine-color-bright);
         font-weight: 600;
@@ -483,41 +476,13 @@
         --count-ink: var(--mantine-color-red-light-color);
     }
     .search {
-        position: relative;
-        display: grid;
         flex: 1;
         min-width: 0;
     }
-    .search input {
-        width: 100%;
-        padding-inline: 2.15rem;
-    }
-    .search input::-webkit-search-cancel-button {
+    .search :global(input::-webkit-search-cancel-button) {
         appearance: none;
-    }
-    .search-icon,
-    .search :global(.action-icon) {
-        position: absolute;
-        align-self: center;
-    }
-    .search-icon {
-        display: flex;
-        inset-inline-start: 0.65rem;
-        color: var(--mantine-color-dimmed);
-        pointer-events: none;
-    }
-    .search :global(.action-icon) {
-        inset-inline-end: 0.25rem;
     }
     .pagination {
         align-items: center;
-    }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
 </style>

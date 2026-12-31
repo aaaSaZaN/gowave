@@ -15,10 +15,12 @@
     import ActionMenu from '../ui/ActionMenu.svelte'
     import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
     import MetricCard from '../ui/MetricCard.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectionToolbar from '../ui/SelectionToolbar.svelte'
     import Switch from '../ui/Switch.svelte'
     import TablePagination from '../ui/TablePagination.svelte'
@@ -343,10 +345,9 @@
     disabled = false,
     rotation = 0
 )}
-    <button
-        type="button"
-        role="menuitem"
-        class="column-action gw-menu-item mantine-UnstyledButton-root"
+    <ActionMenuItem
+        class="gw-menu-item mantine-UnstyledButton-root"
+        tabindex={0}
         {disabled}
         onclick={() => {
             const anchor = columnMenu?.anchor
@@ -359,7 +360,7 @@
             ><Icon name={icon} size={24} /></span
         >
         {label}
-    </button>
+    </ActionMenuItem>
 {/snippet}
 
 {#each columnMenu ? [columnMenu] : [] as entry (entry.column.id)}
@@ -457,7 +458,7 @@
                 type="button"
                 role="menuitemradio"
                 aria-checked={selected}
-                class="column-action gw-menu-item mantine-UnstyledButton-root"
+                class="gw-menu-item mantine-UnstyledButton-root"
                 onclick={() => {
                     modes = { ...modes, username: value }
                     modeAnchor?.focus({ preventScroll: true })
@@ -848,10 +849,11 @@
                 <RouteLoading compact />
             </div>
         {:else if users.isError}
-            <p class="table-message" role="alert">{users.error.message}</p>
-            <Button onclick={() => void users.refetch()}>
-                {t('common.action.try-again')}
-            </Button>
+            <QueryError
+                message={users.error.message}
+                pending={users.isFetching}
+                retry={() => void users.refetch()}
+            />
         {:else}
             {#if compact}
                 <ul class="mobile-user-list" aria-busy={users.isPlaceholderData}>
@@ -916,7 +918,11 @@
                 />
             {/if}
             {#if !rows.length}
-                <p class="table-message">{t('common.message.nothing-found')}</p>
+                <EmptyState
+                    variant="compact"
+                    icon="PiEmpty"
+                    label={t('common.message.nothing-found')}
+                />
             {/if}
             <TablePagination
                 page={pageIndex}
@@ -1247,11 +1253,6 @@
         border-end-end-radius: 0;
     }
 
-    .column-action {
-        gap: var(--mantine-spacing-xs);
-        white-space: nowrap;
-    }
-
     .column-divider {
         border-inline: 0;
         border-block-end: 0;
@@ -1356,10 +1357,5 @@
 
     .filter-text input::placeholder {
         color: var(--mantine-color-placeholder);
-    }
-
-    .table-message {
-        margin: 0;
-        padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
     }
 </style>

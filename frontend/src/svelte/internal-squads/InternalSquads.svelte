@@ -13,6 +13,8 @@
     import { queryClient } from '../query-client'
     import RouteLoading from '../RouteLoading.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import CopyUuidMenuItem from '../ui/CopyUuidMenuItem.svelte'
     import CreateSquad from '../ui/CreateSquad.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import EmptyState from '../ui/EmptyState.svelte'
@@ -21,8 +23,8 @@
     import EntityTagBar from '../ui/EntityTagBar.svelte'
     import { applyEntityOrder, entityOrder } from '../ui/entity-order'
     import HelpDrawer from '../ui/HelpDrawer.svelte'
-    import Icon from '../ui/Icon.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import RenameDialog from '../ui/RenameDialog.svelte'
     import { usersQueryKey } from '../users/queries'
     import { type Squad, squadsQuery } from './queries'
@@ -78,7 +80,6 @@
     let inboundSquad = $state<string>()
     let report = $state<{ kind: 'usage' | 'nodes'; squad: Squad }>()
     let helpOpen = $state(false)
-    let clipboardError = $state('')
     let tag = $state('')
     let t = $derived(locale.t)
     let ordered = $derived(squads.data?.internalSquads ?? [])
@@ -107,18 +108,11 @@
         if (pending || tag || visible.length !== ordered.length) return
         await apply({ items: ids.map((uuid, viewPosition) => ({ uuid, viewPosition })) })
     }
-
-    function copy(uuid: string): void {
-        clipboardError = ''
-        void navigator.clipboard.writeText(uuid).catch((error: unknown) => {
-            clipboardError = error instanceof Error ? error.message : String(error)
-        })
-    }
 </script>
 
 <svelte:head><title>{t('constants.internal-squads')} | Gowave</title></svelte:head>
 
-<main class="squads-page">
+<main class="entity-page">
     {#if squads.isPending}
         <RouteLoading label={t('common.message.loading')} />
     {:else}
@@ -159,7 +153,11 @@
         {/if}
 
         {#if squads.isError}
-            <p role="alert">{squads.error.message}</p>
+            <QueryError
+                message={squads.error.message}
+                pending={squads.isFetching}
+                retry={() => void squads.refetch()}
+            />
         {:else}
             <EntityTagBar items={ordered} active={tag} select={(value) => (tag = value)} />
             {#if !visible.length}
@@ -197,94 +195,54 @@
                                     tone: active ? 'teal' : 'gray'
                                 }
                             ]}
-                            label="Squad actions"
+                            label={t('common.action.squad-actions')}
                             open={() => (inboundSquad = squad.uuid)}
                             reorder={reorderable ? drag(squad.uuid) : undefined}
                         >
                             {#snippet actions()}
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                <ActionMenuItem
+                                    icon="TbUsersPlus"
                                     data-tone="teal"
                                     disabled={pending}
                                     onclick={() => perform('add', squad)}
-                                >
-                                    <Icon name="TbUsersPlus" size={18} />
-                                    {t('common.action.add-all-users')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.action.add-all-users')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbUsersMinus"
                                     data-tone="red"
                                     disabled={pending || !active}
                                     onclick={() => perform('remove', squad)}
-                                >
-                                    <Icon name="TbUsersMinus" size={18} />
-                                    {t('common.action.remove-users')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.action.remove-users')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbServerCog"
                                     onclick={() => (report = { kind: 'nodes', squad })}
-                                >
-                                    <Icon name="TbServerCog" size={18} />
-                                    {t('internal-squad-card.widget.available-nodes')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('internal-squad-card.widget.available-nodes')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="TbChartArcs"
                                     onclick={() => (report = { kind: 'usage', squad })}
-                                >
-                                    <Icon name="TbChartArcs" size={18} />
-                                    {t('common.field.usage-stats')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => copy(squad.uuid)}
-                                >
-                                    <Icon name="PiCopy" size={18} />{t('common.action.copy-uuid')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => (renaming = squad)}
-                                >
-                                    <Icon name="PiPencil" size={18} />{t('common.action.rename')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
-                                    onclick={() => (editing = squad)}
-                                >
-                                    <Icon name="TbTags" size={18} />{t('common.field.tags')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabindex="-1"
+                                    >{t('common.field.usage-stats')}
+                                </ActionMenuItem>
+                                <CopyUuidMenuItem uuid={squad.uuid} />
+                                <ActionMenuItem icon="PiPencil" onclick={() => (renaming = squad)}
+                                    >{t('common.action.rename')}
+                                </ActionMenuItem>
+                                <ActionMenuItem icon="TbTags" onclick={() => (editing = squad)}
+                                    >{t('common.field.tags')}
+                                </ActionMenuItem>
+                                <ActionMenuItem
+                                    icon="PiTrashDuotone"
                                     data-tone="red"
                                     disabled={pending}
                                     onclick={() => perform('delete', squad)}
-                                >
-                                    <Icon name="PiTrashDuotone" size={18} />
-                                    {t('internal-squads-grid.widget.delete-squad')}
-                                </button>
+                                    >{t('internal-squads-grid.widget.delete-squad')}
+                                </ActionMenuItem>
                             {/snippet}
                         </EntityCard>
                     {/each}
                 </ul>
             {/if}
-        {/if}
-        {#if clipboardError}
-            <p role="alert">{clipboardError}</p>
         {/if}
 
         {#if failure}
@@ -333,10 +291,3 @@
         />
     {/if}
 </main>
-
-<style>
-    .squads-page {
-        display: grid;
-        gap: var(--mantine-spacing-md);
-    }
-</style>

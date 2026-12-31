@@ -122,6 +122,15 @@ Use `internal/httpx` for upstream-compatible JSON: success is commonly `{"respon
 - Components use scoped Svelte styles, shared panel controls in `src/svelte/ui`, and CSS modules for shell and dashboard layouts. Keep exact CSS module declarations current with `just css-types`.
 - Translations live in `public/locales`. `just i18n-types` regenerates `@types/resources.ts` from English resources. Translations are maintained locally.
 
+### UI consistency
+
+- Before changing a screen, inspect `frontend/src/svelte/ui/` and find an existing screen with the same interaction pattern. Use it as the visual reference.
+- Reuse the existing layout, components, theme tokens, spacing, typography, action placement, responsive behavior and accessible states.
+- For entity lists, inspect `ConfigProfiles.svelte`, `EntityCard.svelte` and `EntityCount.svelte`. Use `ActionMenu` and `ActionMenuItem` for actions. For editor validation and application results, inspect `XrayEditor.svelte`, `CheckerStatus.svelte` and `ConfigApplyStatus.svelte`. Treat validation and deployment as separate states.
+- Prefer composing existing components such as `EntityFormDialog`, `TextInput`, `Tabs`, `RouteLoading`, `QueryError` and `EmptyState`. Extract shared presentation when multiple screens implement the same pattern. Keep domain logic with its current owner.
+- Preserve all supported themes, keyboard navigation, localization and focus behavior. Do not introduce a new visual language without explicit user approval.
+- Compare changed screens with their reference in a browser at desktop and mobile widths. Verify loading, empty, success and error states where applicable. Report any states that could not be verified.
+
 ## Tests and fixtures
 
 Backend tests live beside their packages. `internal/server` includes route parity, response probes, mutation probes, and review/security behavior tests. Use `testdb.Open(t)` for migrated isolated databases and `server.NewApp`/HTTP test helpers for router behavior.

@@ -7,9 +7,11 @@
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
     import DataTable from '../ui/DataTable.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
     import { notifications } from '../ui/notification-state.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import TableFilter from '../ui/TableFilter.svelte'
     import TablePagination from '../ui/TablePagination.svelte'
@@ -370,8 +372,10 @@
         {#if query.isPending}
             <RouteLoading compact />
         {/if}
-        {#if query.error || error}
-            <p role="alert">{query.error?.message || error}</p>
+        {#if query.error}
+            <QueryError message={query.error.message} pending={query.isFetching} retry={refresh} />
+        {:else if error}
+            <p role="alert">{error}</p>
         {/if}
         {#if query.data}
             <div class="scroll">
@@ -554,7 +558,11 @@
                 </DataTable>
             </div>
             {#if !query.data.rows.length}
-                <p class="empty">{t('common.message.no-records-to-display')}</p>
+                <EmptyState
+                    variant="compact"
+                    icon="TbDatabaseOff"
+                    label={t('common.message.no-records-to-display')}
+                />
             {/if}
             <TablePagination
                 page={prefs.paginationState.pageIndex}
@@ -614,15 +622,6 @@
         background: var(--gw-surface);
         border: 1px solid var(--gw-border);
         border-radius: var(--mantine-radius-sm);
-    }
-    .empty {
-        color: var(--mantine-color-dimmed);
-        text-align: center;
-        margin: 0;
-        padding: 32px;
-        min-height: 102px;
-        font-style: italic;
-        background: var(--mantine-color-body);
     }
     .column-filter {
         display: flex;

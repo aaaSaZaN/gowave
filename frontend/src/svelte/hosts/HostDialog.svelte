@@ -9,6 +9,7 @@
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import HostConfirmation from './HostConfirmation.svelte'
     import HostEditor from './HostEditor.svelte'
     import { hostQuery, hostsKey } from './queries'
@@ -81,8 +82,11 @@
     {#if uuid && record.isPending}
         <RouteLoading compact />
     {:else if uuid && record.error}
-        <p role="alert">{record.error.message}</p>
-        <Button onclick={() => void record.refetch()}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={record.error.message}
+            pending={record.isFetching}
+            retry={() => void record.refetch()}
+        />
     {:else}
         <HostEditor bind:this={editor} {host} onsaved={close}>
             {#snippet footer()}

@@ -8,6 +8,7 @@
     import FormCard from '../ui/FormCard.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { ipDetailsUrl, reportsForUser } from './queries'
 
     let { userId, close }: { userId: number; close: () => void } = $props()
@@ -47,7 +48,11 @@
         <RouteLoading compact />
     {/if}
     {#if reports.error}
-        <p role="alert">{reports.error.message}</p>
+        <QueryError
+            message={reports.error.message}
+            pending={reports.isFetching}
+            retry={() => void reports.refetch()}
+        />
     {/if}
     {#if reports.data}
         <div class="report-content">

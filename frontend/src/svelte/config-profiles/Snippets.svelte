@@ -13,9 +13,13 @@
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
     import RouteLoading from '../RouteLoading.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
     import { useConfirmation } from '../ui/confirmation'
+    import EmptyState from '../ui/EmptyState.svelte'
+    import EntityCard from '../ui/EntityCard.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import TextInput from '../ui/TextInput.svelte'
     import { snippetsQuery } from './queries'
 
@@ -104,7 +108,7 @@
 </script>
 
 <Overlay
-    title="Xray snippets"
+    title={t('snippets.drawer.widget.title')}
     icon="TbCode"
     width={928}
     {close}
@@ -124,7 +128,7 @@
                 <CodeEditor
                     language="json"
                     modelUri="snippet://editor/fragment.json"
-                    label="Snippet JSON"
+                    label={t('snippets.drawer.widget.json')}
                     value={draft}
                     readOnly={busy}
                     onchange={(value) => (draft = value)}
@@ -146,35 +150,54 @@
             </div>
         </form>
     {:else}
-        <Button disabled={busy || !snippets.isSuccess} onclick={() => edit(null)}>
+        <Button icon="TbPlus" disabled={busy || !snippets.isSuccess} onclick={() => edit(null)}>
             {t('snippets.drawer.widget.create-snippet')}
         </Button>
         {#if snippets.isPending}
             <RouteLoading compact />
         {:else if snippets.error}
-            <p role="alert">{snippets.error.message}</p>
-            <Button onclick={() => void snippets.refetch()}>
-                {t('common.action.try-again')}
-            </Button>
+            <QueryError
+                message={snippets.error.message}
+                pending={snippets.isFetching}
+                retry={() => void snippets.refetch()}
+            />
         {:else if !snippets.data.snippets.length}
-            <p>{t('common.message.no-data-available')}</p>
+            <EmptyState icon="TbCode" label={t('common.message.no-data-available')} />
         {:else}
-            <ul>
+            <ul class="entity-grid">
                 {#each snippets.data.snippets as snippet (snippet.name)}
-                    <li>
-                        <strong>{snippet.name}</strong>
-                        <div class="button-row">
-                            <Button disabled={busy} onclick={() => edit(snippet)}>
+                    <EntityCard
+                        name={snippet.name}
+                        icon="TbCode"
+                        active={false}
+                        open={busy ? undefined : () => edit(snippet)}
+                        label={t('common.action.entity-actions', { name: snippet.name })}
+                    >
+                        {#snippet actions()}
+                            <ActionMenuItem
+                                icon="PiPencil"
+                                disabled={busy}
+                                onclick={() => edit(snippet)}
+                            >
                                 {t('common.action.edit')}
-                            </Button>
-                            <Button disabled={busy} onclick={() => void sync(snippet.name)}>
-                                Sync
-                            </Button>
-                            <Button disabled={busy} onclick={() => void remove(snippet.name)}>
+                            </ActionMenuItem>
+                            <ActionMenuItem
+                                icon="TbRefresh"
+                                disabled={busy}
+                                onclick={() => void sync(snippet.name)}
+                            >
+                                {t('snippets.drawer.widget.sync')}
+                            </ActionMenuItem>
+                            <ActionMenuItem
+                                icon="PiTrashDuotone"
+                                data-tone="red"
+                                disabled={busy}
+                                onclick={() => void remove(snippet.name)}
+                            >
                                 {t('common.action.delete')}
-                            </Button>
-                        </div>
-                    </li>
+                            </ActionMenuItem>
+                        {/snippet}
+                    </EntityCard>
                 {/each}
             </ul>
         {/if}
@@ -214,7 +237,10 @@
         border: 1px solid var(--mantine-color-default-border);
         border-radius: var(--mantine-radius-md);
     }
-    li {
-        margin-block: 0.75rem;
+    .entity-grid {
+        padding: var(--mantine-spacing-sm) 0 0;
+    }
+    p {
+        overflow-wrap: anywhere;
     }
 </style>

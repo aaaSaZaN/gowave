@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, tick } from 'svelte'
+    import { onDestroy } from 'svelte'
     import {
         generateMlDsa65,
         generateMlKem768,
@@ -8,9 +8,9 @@
     import { locale } from '../i18n.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import Button from '../ui/Button.svelte'
-    import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
     import Overlay from '../ui/Overlay.svelte'
+    import Tabs from '../ui/Tabs.svelte'
 
     let { close }: { close: () => void } = $props()
     const tabs = [
@@ -65,37 +65,20 @@
     width={440}
     {close}
 >
+    <Tabs
+        {id}
+        label={t('config-editor-actions.feature.generate-keypair')}
+        items={tabs.map(([name, icon]) => ({ id: name, label: name, icon }))}
+        selected={algorithm}
+        variant="underline"
+        onselect={select}
+    />
     <div
-        class="tabs"
-        role="tablist"
-        aria-label={t('config-editor-actions.feature.generate-keypair')}
+        class="keys"
+        role="tabpanel"
+        id={`${id}-panel-${algorithm}`}
+        aria-labelledby={`${id}-tab-${algorithm}`}
     >
-        {#each tabs as [name, icon], index (name)}
-            <button
-                type="button"
-                class="mantine-UnstyledButton-root"
-                role="tab"
-                id={`${id}-${name}`}
-                aria-controls={`${id}-panel`}
-                aria-selected={name === algorithm}
-                tabindex={name === algorithm ? 0 : -1}
-                onclick={() => select(name)}
-                onkeydown={(event) => {
-                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                    event.preventDefault()
-                    const offset = event.key === 'ArrowLeft' ? -1 : 1
-                    const next = tabs[(index + offset + tabs.length) % tabs.length]?.[0]
-                    if (next) {
-                        select(next)
-                        void tick().then(() => document.getElementById(`${id}-${next}`)?.focus())
-                    }
-                }}
-            >
-                <Icon name={icon} size={16} />{name}
-            </button>
-        {/each}
-    </div>
-    <div class="keys" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${algorithm}`}>
         {#if algorithm === 'X25519'}
             {@render field('Password', x25519.password)}
             {@render field('Private Key', x25519.privateKey)}
@@ -156,23 +139,6 @@
 {/snippet}
 
 <style>
-    .tabs {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .tabs button {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        padding: 9px 3px;
-        border-block-end: 2px solid var(--mantine-color-default-border);
-        font-size: var(--mantine-font-size-xs);
-        white-space: nowrap;
-    }
-    .tabs button[aria-selected="true"] {
-        border-color: var(--mantine-primary-color-filled);
-    }
     .keys {
         display: grid;
         gap: var(--mantine-spacing-xs);

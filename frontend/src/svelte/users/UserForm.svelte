@@ -522,7 +522,7 @@
                 </FormCard>
             </div>
         </div>
-        <div class="user-footer">
+        <div class="overlay-footer user-footer">
             {@render actions?.()}
             <Button
                 type="submit"
@@ -729,17 +729,7 @@
         }
     }
     .user-footer {
-        position: sticky;
-        bottom: -1px;
-        z-index: 1;
-        display: flex;
-        justify-content: end;
-        gap: var(--mantine-spacing-md);
-        padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
-        margin: var(--mantine-spacing-md) calc(-1 * var(--mantine-spacing-md))
-            calc(-1 * var(--mantine-spacing-md));
-        border-block-start: 1px solid var(--gw-divider);
-        background: color-mix(in srgb, var(--mantine-color-body) 91%, transparent);
+        margin-block-start: var(--mantine-spacing-md);
     }
     @media (max-width: 64rem) {
         .form-columns {
@@ -763,11 +753,6 @@
         .form-columns :global(.device) {
             order: 4;
         }
-        .user-footer {
-            gap: var(--mantine-spacing-xs);
-            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
-        }
-
         .user-footer :global(.mantine-Button-root:last-child) {
             flex: 1 1 auto;
         }

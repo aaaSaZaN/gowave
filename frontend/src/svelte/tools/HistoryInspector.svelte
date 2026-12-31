@@ -11,6 +11,7 @@
     import ChartPlaceholder from '../ui/ChartPlaceholder.svelte'
     import Icon from '../ui/Icon.svelte'
     import Leaderboard from '../ui/Leaderboard.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import MobileTableNotice from '../users/MobileTableNotice.svelte'
     import type { Column } from './columns'
     import InspectorTable from './InspectorTable.svelte'
@@ -120,7 +121,11 @@
         <RouteLoading compact />
     {/if}
     {#if stats.error}
-        <p role="alert">{stats.error.message}</p>
+        <QueryError
+            message={stats.error.message}
+            pending={stats.isFetching}
+            retry={() => void stats.refetch()}
+        />
     {/if}
     {#if stats.data}
         <div class="panels">

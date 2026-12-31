@@ -518,7 +518,7 @@
                 </div>
             </fieldset>
             {@render feedback()}
-            <footer class="edit-footer">
+            <footer class="overlay-footer">
                 <Button
                     type="submit"
                     size="md"
@@ -983,20 +983,11 @@
         background: var(--mantine-color-blue-light);
     }
 
-    .squad-action,
-    .edit-footer {
+    .squad-action {
         display: flex;
         justify-content: flex-end;
         padding-block-start: var(--mantine-spacing-sm);
         border-block-start: 1px solid var(--gw-divider);
-    }
-
-    .edit-footer {
-        position: sticky;
-        bottom: calc(-1 * var(--mantine-spacing-sm));
-        margin: 0 calc(-1 * var(--mantine-spacing-sm)) calc(-1 * var(--mantine-spacing-sm));
-        padding: var(--mantine-spacing-sm);
-        background: rgba(var(--gw-surface-rgb), 0.95);
     }
 
     .error {
@@ -1013,7 +1004,7 @@
             order: 1;
         }
 
-        .edit-footer :global(button) {
+        .overlay-footer :global(button) {
             width: 100%;
         }
     }

@@ -15,6 +15,8 @@
     import { MediaQuery, SvelteSet } from 'svelte/reactivity'
     import Button from '../ui/Button.svelte'
     import { useConfirmation } from '../ui/confirmation'
+    import QueryError from '../ui/QueryError.svelte'
+    import Tabs from '../ui/Tabs.svelte'
 
     const confirmAction = useConfirmation()
 
@@ -242,25 +244,29 @@
             subtitle={t('stats.widget.lifetime-spending')}
         />
     </div>
-    <nav class="button-row mobile" aria-label={t('constants.infra-billing')}>
-        <button type="button" aria-pressed={mobile === 'nodes'} onclick={() => (mobile = 'nodes')}>
-            <Icon name="TbServer" size={16} /> {t('constants.nodes')}
-        </button>
-        <button
-            type="button"
-            aria-pressed={mobile === 'history'}
-            onclick={() => (mobile = 'history')}
-        >
-            <Icon name="TbCreditCard" size={16} /> {t('mobile-infra-billing.widget.history')}
-        </button>
-        <button
-            type="button"
-            aria-pressed={mobile === 'providers'}
-            onclick={() => (mobile = 'providers')}
-        >
-            <Icon name="TbCloud" size={16} /> {t('mobile-infra-billing.widget.providers')}
-        </button>
-    </nav>
+    {#if narrow.current}
+        <div class="mobile">
+            <Tabs
+                id="billing"
+                label={t('constants.infra-billing')}
+                items={[
+                    { id: 'nodes', icon: 'TbServer', label: t('constants.nodes') },
+                    {
+                        id: 'history',
+                        icon: 'TbCreditCard',
+                        label: t('mobile-infra-billing.widget.history')
+                    },
+                    {
+                        id: 'providers',
+                        icon: 'TbCloud',
+                        label: t('mobile-infra-billing.widget.providers')
+                    }
+                ] as const}
+                selected={mobile}
+                onselect={(next) => (mobile = next)}
+            />
+        </div>
+    {/if}
     <div class="mobile-actions">
         <ActionIcon
             icon="TbRefresh"
@@ -284,7 +290,12 @@
         />
     </div>
     <div class="columns">
-        <section class={{ expanded: mobile === 'nodes' }} aria-labelledby="billing-nodes">
+        <section
+            id="billing-panel-nodes"
+            role={narrow.current ? 'tabpanel' : undefined}
+            aria-labelledby={narrow.current ? 'billing-tab-nodes' : 'billing-nodes'}
+            hidden={narrow.current && mobile !== 'nodes'}
+        >
             <header class="column-header">
                 <h2 id="billing-nodes">
                     <Icon name="TbServer" size={18} />{t('constants.nodes')}
@@ -357,7 +368,11 @@
                 <RouteLoading compact />
             {/if}
             {#if nodes.error}
-                <p role="alert">{nodes.error.message}</p>
+                <QueryError
+                    message={nodes.error.message}
+                    pending={nodes.isFetching}
+                    retry={() => void nodes.refetch()}
+                />
             {/if}
             {#if nodes.isSuccess && list.length === 0}
                 <EmptyState
@@ -485,7 +500,12 @@
                 </div>
             {/if}
         </section>
-        <section class={{ expanded: mobile === 'history' }} aria-labelledby="billing-history">
+        <section
+            id="billing-panel-history"
+            role={narrow.current ? 'tabpanel' : undefined}
+            aria-labelledby={narrow.current ? 'billing-tab-history' : 'billing-history'}
+            hidden={narrow.current && mobile !== 'history'}
+        >
             <header class="column-header">
                 <h2 id="billing-history">
                     <Icon name="TbCreditCard" size={18} />{t('mobile-infra-billing.widget.history')}
@@ -514,7 +534,11 @@
                 <RouteLoading compact />
             {/if}
             {#if history.error}
-                <p role="alert">{history.error.message}</p>
+                <QueryError
+                    message={history.error.message}
+                    pending={history.isFetching}
+                    retry={() => void history.refetch()}
+                />
             {/if}
             {#if history.isSuccess && groups.length === 0}
                 <EmptyState
@@ -580,7 +604,12 @@
                 </div>
             {/if}
         </section>
-        <section class={{ expanded: mobile === 'providers' }} aria-labelledby="billing-providers">
+        <section
+            id="billing-panel-providers"
+            role={narrow.current ? 'tabpanel' : undefined}
+            aria-labelledby={narrow.current ? 'billing-tab-providers' : 'billing-providers'}
+            hidden={narrow.current && mobile !== 'providers'}
+        >
             <header class="column-header">
                 <h2 id="billing-providers">
                     <Icon name="TbCloud" size={18} />
@@ -610,7 +639,11 @@
                 <RouteLoading compact />
             {/if}
             {#if providers.error}
-                <p role="alert">{providers.error.message}</p>
+                <QueryError
+                    message={providers.error.message}
+                    pending={providers.isFetching}
+                    retry={() => void providers.refetch()}
+                />
             {/if}
             {#if providers.isSuccess && !providers.data.total}
                 <EmptyState
@@ -1003,7 +1036,6 @@
         font-size: var(--mantine-font-size-md);
         line-height: var(--mantine-line-height-md);
     }
-    .mobile,
     .mobile-actions {
         display: none;
     }
@@ -1031,35 +1063,24 @@
             max-height: calc(100dvh - 280px);
             overflow: auto;
         }
-        .mobile {
+        .mobile :global(.tabs) {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 8px;
-            margin-block-start: var(--mantine-spacing-xs);
+            margin-block: var(--mantine-spacing-xs) 0;
         }
-        .mobile button {
+        .mobile :global([role="tab"]) {
             display: grid;
             grid-template-columns: 16px 1fr;
-            align-items: center;
-            gap: var(--mantine-spacing-xs);
-            height: 38px;
-            padding-inline: var(--mantine-spacing-md);
-            border: 1px solid var(--gw-panel-border);
-            border-radius: var(--mantine-radius-md);
-            background: var(--gw-raised-bg);
-            color: var(--mantine-color-text);
-            font-size: var(--mantine-font-size-sm);
+            min-height: 38px;
+            padding: 4px var(--mantine-spacing-md);
             font-weight: 500;
+            text-align: center;
         }
-        .mobile button:last-child {
+        .mobile :global([role="tab"]:last-child) {
             grid-column: 1 / -1;
         }
-        .mobile button[aria-pressed="true"] {
-            border-color: var(--gw-cyan-border);
-            background: var(--mantine-color-cyan-light);
-            color: var(--mantine-color-cyan-4);
-        }
-        section:not(.expanded) {
+        section[hidden] {
             display: none;
         }
         .column-header {

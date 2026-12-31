@@ -1,27 +1,39 @@
 <script lang="ts">
     import type { Snippet } from 'svelte'
-    import Icon from './Icon.svelte'
     import type { IconName } from './icons'
+    import ThemeIcon from './ThemeIcon.svelte'
 
     let {
         icon,
-        iconSize = 32,
+        iconSize,
         label,
+        variant = 'panel',
         description,
         actions
     }: {
         icon: IconName
         iconSize?: number
         label: string
+        variant?: 'panel' | 'embedded' | 'compact'
         description?: string | undefined
         actions?: Snippet
     } = $props()
 </script>
 
-<div class="empty">
-    <span class="empty-icon"><Icon name={icon} size={iconSize} /></span>
+<div class={['empty', variant]}>
+    <ThemeIcon
+        {icon}
+        tone="gray"
+        rounded
+        size={variant === 'compact' ? 44 : 64}
+        iconSize={iconSize ?? (variant === 'compact' ? 24 : 32)}
+    />
     <div>
-        <h2>{label}</h2>
+        {#if variant === 'compact'}
+            <span>{label}</span>
+        {:else}
+            <h2>{label}</h2>
+        {/if}
         {#if description}
             <p>{description}</p>
         {/if}
@@ -34,27 +46,29 @@
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-content: center;
         gap: var(--mantine-spacing-lg);
         padding: 64px var(--mantine-spacing-xl);
         border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-raised-bg);
         text-align: center;
+        overflow-wrap: anywhere;
     }
 
-    .empty-icon {
-        display: grid;
-        width: 64px;
-        height: 64px;
-        place-items: center;
-        border: 1px solid color-mix(in srgb, var(--mantine-color-gray-6) 30%, transparent);
-        border-radius: 50%;
-        color: var(--mantine-color-gray-4);
-        background: linear-gradient(
-            135deg,
-            color-mix(in srgb, var(--mantine-color-gray-6) 15%, transparent),
-            color-mix(in srgb, var(--mantine-color-gray-7) 10%, transparent)
-        );
+    .empty.embedded,
+    .empty.compact {
+        padding: var(--mantine-spacing-xl) 0;
+        border: 0;
+        background: transparent;
+    }
+
+    .empty.compact {
+        flex: 1;
+        gap: var(--mantine-spacing-xs);
+        padding: var(--mantine-spacing-md);
+        color: var(--mantine-color-dimmed);
+        font-size: var(--mantine-font-size-sm);
     }
 
     p {
@@ -75,16 +89,6 @@
         .empty {
             gap: 8px;
             padding: 24px 12px;
-        }
-
-        .empty-icon {
-            width: 32px;
-            height: 32px;
-        }
-
-        .empty-icon :global(svg) {
-            width: var(--gw-compact-icon);
-            height: var(--gw-compact-icon);
         }
 
         h2 {

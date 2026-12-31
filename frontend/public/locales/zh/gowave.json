@@ -1,5 +1,17 @@
 {
+  "xray-checker": {
+    "loading": "正在加载 Gowave Checker… {{progress}}%",
+    "unavailable": "Gowave Checker 未运行，无法验证。",
+    "validating": "正在验证 Xray 配置…",
+    "valid": "Xray 配置有效。"
+  },
   "profile-template": {
+    "profile-actions": "配置操作",
+    "active-nodes": "启用的节点",
+    "checked": "已检查 {{completed}} / {{total}}",
+    "errors": "错误 {{errors}}",
+    "show-error": "查看 {{name}} 中的错误",
+    "not-checked": "未检查",
     "template": "Go 模板",
     "templates": "模板",
     "variables": "变量",
@@ -16,7 +28,6 @@
     "same": "无更改",
     "nodes": "节点",
     "disabled": "已禁用",
-    "valid": "通过 Xray 验证",
     "removed": "将删除的入站",
     "hosts": "主机",
     "unlinked": "没有关联的配置，仅检查了语法。",
@@ -147,6 +158,10 @@
   },
   "common": {
     "action": {
+      "squad-actions": "小组操作",
+      "entity-actions": "{{name}} 的操作",
+      "reorder": "调整 {{name}} 的顺序",
+      "drag-to-reorder": "拖动以调整顺序",
       "actions": "操作",
       "add": "添加",
       "add-all-users": "添加所有用户",
@@ -1178,6 +1193,9 @@
   "snippets": {
     "drawer": {
       "widget": {
+        "title": "Xray 片段",
+        "json": "片段 JSON",
+        "sync": "同步",
         "snippet-cannot-be-empty": "片段不能为空",
         "snippet-cannot-contain-empty-objects": "片段不能包含空对象",
         "more-items": "更多项目...",

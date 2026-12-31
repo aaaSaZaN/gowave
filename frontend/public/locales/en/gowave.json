@@ -1,5 +1,17 @@
 {
+  "xray-checker": {
+    "loading": "Loading Gowave Checker… {{progress}}%",
+    "unavailable": "Gowave Checker is not running. Validation is unavailable.",
+    "validating": "Validating Xray config…",
+    "valid": "Xray config is valid."
+  },
   "profile-template": {
+    "profile-actions": "Profile actions",
+    "active-nodes": "Active nodes",
+    "checked": "Checked {{completed}} of {{total}}",
+    "errors": "Errors {{errors}}",
+    "show-error": "Show error in {{name}}",
+    "not-checked": "Not checked",
     "template": "Go template",
     "templates": "Templates",
     "variables": "Variables",
@@ -16,7 +28,6 @@
     "same": "Unchanged",
     "nodes": "Nodes",
     "disabled": "Disabled",
-    "valid": "Passed Xray validation",
     "removed": "Inbounds to remove",
     "hosts": "Hosts",
     "unlinked": "No linked profiles. Only the source syntax was checked.",
@@ -157,6 +168,10 @@
   },
   "common": {
     "action": {
+      "squad-actions": "Squad actions",
+      "entity-actions": "Actions for {{name}}",
+      "reorder": "Reorder {{name}}",
+      "drag-to-reorder": "Drag to reorder",
       "actions": "Actions",
       "add": "Add",
       "add-all-users": "Add all users",
@@ -1215,6 +1230,9 @@
   "snippets": {
     "drawer": {
       "widget": {
+        "title": "Xray snippets",
+        "json": "Snippet JSON",
+        "sync": "Sync",
         "snippet-cannot-be-empty": "Snippet cannot be empty",
         "snippet-cannot-contain-empty-objects": "Snippet cannot contain empty objects",
         "more-items": "more items...",

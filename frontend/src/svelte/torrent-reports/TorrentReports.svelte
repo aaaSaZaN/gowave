@@ -19,6 +19,7 @@
     import MetricCard from '../ui/MetricCard.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { reportRows, reportStats, type TorrentReport } from './queries'
 
     const confirmAction = useConfirmation()
@@ -120,10 +121,17 @@
     {#if stats.isPending}
         <RouteLoading compact />
     {/if}
-    {#if stats.error || nodes.error || truncate.error}
-        <p role="alert">
-            {stats.error?.message || nodes.error?.message || truncate.error?.message}
-        </p>
+    {#if stats.error || nodes.error}
+        <QueryError
+            message={stats.error?.message ?? nodes.error?.message ?? t('common.message.error')}
+            pending={stats.isFetching || nodes.isFetching}
+            retry={() => {
+                if (stats.error) void stats.refetch()
+                if (nodes.error) void nodes.refetch()
+            }}
+        />
+    {:else if truncate.error}
+        <p role="alert">{truncate.error.message}</p>
     {/if}
     <div class="metrics">
         <MetricCard

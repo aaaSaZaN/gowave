@@ -8,9 +8,11 @@
     import RouteLoading from '../RouteLoading.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import { useConfirmation } from '../ui/confirmation'
-    import Icon from '../ui/Icon.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import { notifications } from '../ui/notification-state.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { type ApiToken, apiTokens } from './queries'
     import SettingsCard from './SettingsCard.svelte'
@@ -81,8 +83,14 @@
 
     {#if tokens.isPending}
         <RouteLoading height="300px" label={t('common.message.loading')} />
-    {:else if tokens.error || remove.error}
-        <p role="alert">{tokens.error?.message || remove.error?.message}</p>
+    {:else if tokens.error}
+        <QueryError
+            message={tokens.error.message}
+            pending={tokens.isFetching}
+            retry={() => void tokens.refetch()}
+        />
+    {:else if remove.error}
+        <p role="alert">{remove.error.message}</p>
     {:else if tokens.data?.tokens.length}
         <div class="token-table">
             <div class="token-header-row">
@@ -125,21 +133,17 @@
                             alignEnd
                             label={t('common.action.actions')}
                         >
-                            <button
-                                type="button"
-                                role="menuitem"
-                                tabindex="-1"
+                            <ActionMenuItem
+                                icon="TbEye"
+                                iconSize={15}
                                 onclick={() => (selected = token)}
-                            >
-                                <Icon name="TbEye" size={15} />
-                                {t('common.action.view')}
-                            </button>
-                            <hr>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                tabindex="-1"
-                                class="danger"
+                                >{t('common.action.view')}
+                            </ActionMenuItem>
+                            <hr class="menu-divider">
+                            <ActionMenuItem
+                                icon="TbTrash"
+                                iconSize={15}
+                                data-tone="red"
                                 disabled={remove.isPending}
                                 onclick={async () => {
                                     if (
@@ -149,20 +153,19 @@
                                     )
                                         remove.mutate(token.uuid)
                                 }}
-                            >
-                                <Icon name="TbTrash" size={15} />
-                                {t('common.action.delete')}
-                            </button>
+                                >{t('common.action.delete')}
+                            </ActionMenuItem>
                         </ActionMenu>
                     </div>
                 {/each}
             </div>
         </div>
     {:else if tokens.data}
-        <div class="no-tokens">
-            <Icon name="PiEmpty" size={48} />
-            <p>{t('api-tokens-card.widget.no-api-tokens-found')}</p>
-        </div>
+        <EmptyState
+            variant="embedded"
+            icon="PiEmpty"
+            label={t('api-tokens-card.widget.no-api-tokens-found')}
+        />
     {/if}
 </SettingsCard>
 {#if selected !== undefined}
@@ -277,33 +280,5 @@
     .expires-cell.expired {
         color: var(--mantine-color-red-5);
         font-weight: 600;
-    }
-
-    .no-tokens {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: var(--mantine-spacing-xs);
-        height: 300px;
-        color: var(--mantine-color-dimmed);
-    }
-
-    .no-tokens p {
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
-        margin: 0;
-    }
-
-    hr {
-        width: 100%;
-        height: 1px;
-        margin: 4px 0;
-        border: 0;
-        background: rgba(var(--gw-fg-rgb), 0.08);
-    }
-
-    button.danger {
-        color: var(--mantine-color-red-4);
     }
 </style>

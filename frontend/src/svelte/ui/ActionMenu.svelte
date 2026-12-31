@@ -51,6 +51,12 @@
         open = false
     }
 
+    function select(): void {
+        // A dialog opened by a menu item needs a focus target that survives the popup.
+        anchor?.focus({ preventScroll: true })
+        close()
+    }
+
     function toggle(): void {
         if (hover && open) {
             clearTimeout(timer)
@@ -127,7 +133,7 @@
         class="action-menu"
         focusOnOpen={clickOpened}
         {close}
-        onselect={close}
+        onselect={select}
         onpointerenter={() => clearTimeout(timer)}
         onpointerleave={leave}
     >
@@ -158,13 +164,21 @@
     :global(.action-menu [role="menuitem"]:is(:hover, :focus-visible):not(:disabled)) {
         background: var(--mantine-color-default-hover);
     }
-    :global(.action-menu [role="menuitem"][data-tone="teal"]) {
+    :global(.action-menu [role="menuitem"][aria-current="true"]) {
+        font-weight: 700;
+    }
+    :global(.action-menu [role="menuitem"]:disabled) {
+        color: var(--mantine-color-dimmed);
+        cursor: not-allowed;
+        opacity: 0.6;
+    }
+    :global(.action-menu [role="menuitem"][data-tone="teal"]:not(:disabled)) {
         color: var(--mantine-color-teal-4);
     }
-    :global(.action-menu [role="menuitem"][data-tone="yellow"]) {
+    :global(.action-menu [role="menuitem"][data-tone="yellow"]:not(:disabled)) {
         color: var(--mantine-color-yellow-5);
     }
-    :global(.action-menu [role="menuitem"][data-tone="red"]) {
+    :global(.action-menu [role="menuitem"][data-tone="red"]:not(:disabled)) {
         color: var(--mantine-color-red-4);
     }
     :global(.action-menu .menu-label) {

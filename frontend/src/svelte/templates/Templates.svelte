@@ -8,7 +8,6 @@
     } from '@remnawave/backend-contract'
     import { NO_TAG } from '@shared/constants/tag-filter'
     import { createMutation, createQuery } from '@tanstack/svelte-query'
-    import { ZodError } from 'zod'
     import { executeCommand, submitCommand } from '../commands'
     import { locale } from '../i18n.svelte'
     import { queryClient } from '../query-client'
@@ -16,17 +15,19 @@
     import { navigate, p, route } from '../router'
     import { subscriptionTemplatesQuery, templateQuery } from '../subscriptions/queries'
     import ActionIcon from '../ui/ActionIcon.svelte'
-    import Button from '../ui/Button.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
+    import CopyUuidMenuItem from '../ui/CopyUuidMenuItem.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import EmptyState from '../ui/EmptyState.svelte'
     import EntityCard from '../ui/EntityCard.svelte'
+    import EntityFormDialog from '../ui/EntityFormDialog.svelte'
     import EntitySpotlight from '../ui/EntitySpotlight.svelte'
     import EntityTagBar from '../ui/EntityTagBar.svelte'
     import { applyEntityOrder, entityOrder } from '../ui/entity-order'
-    import Icon from '../ui/Icon.svelte'
-    import { notifications } from '../ui/notification-state.svelte'
-    import Overlay from '../ui/Overlay.svelte'
+    import { fieldError } from '../ui/field-error'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
+    import TextInput from '../ui/TextInput.svelte'
     import { readSectionTag, writeSectionTag } from '../view-preferences'
     import {
         type Template,
@@ -135,23 +136,6 @@
         selectedTags[type] = tag
         writeSectionTag(`templates:${type}`, tag)
     }
-
-    function copyUuid(uuid: string): void {
-        void navigator.clipboard.writeText(uuid).then(
-            () =>
-                notifications.show({
-                    title: t('common.message.copied'),
-                    message: uuid,
-                    color: 'teal'
-                }),
-            (error: unknown) =>
-                notifications.show({
-                    title: t('common.message.error'),
-                    message: error instanceof Error ? error.message : String(error),
-                    color: 'red'
-                })
-        )
-    }
 </script>
 
 <svelte:head>
@@ -162,7 +146,7 @@
 {#if route.params['type']}
     <main class="entity-page">
         {#if list.isPending}
-            <RouteLoading text="Loading templates..." />
+            <RouteLoading label={t('common.message.loading')} />
         {:else}
             <PageHeader title={templateTypes[type].title} icon={templateLogos[type]}>
                 <EntitySpotlight
@@ -188,7 +172,11 @@
                 />
             </PageHeader>
             {#if list.isError}
-                <p role="alert">{list.error.message}</p>
+                <QueryError
+                    message={list.error.message}
+                    pending={list.isFetching}
+                    retry={() => void list.refetch()}
+                />
             {:else}
                 <EntityTagBar items={templates} active={activeTag} select={selectTag} />
                 {#if !visible.length}
@@ -214,37 +202,20 @@
                                 reorder={reorderable ? drag(template.uuid) : undefined}
                             >
                                 {#snippet actions()}
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabindex="-1"
-                                        onclick={() => copyUuid(template.uuid)}
-                                    >
-                                        <Icon name="PiCopy" size={18} />
-                                        {t('common.action.copy-uuid')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabindex="-1"
+                                    <CopyUuidMenuItem uuid={template.uuid} />
+                                    <ActionMenuItem
+                                        icon="PiPencil"
                                         disabled={active}
                                         onclick={() => open(template, false)}
-                                    >
-                                        <Icon name="PiPencil" size={18} />
-                                        {t('common.action.rename')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabindex="-1"
+                                        >{t('common.action.rename')}
+                                    </ActionMenuItem>
+                                    <ActionMenuItem
+                                        icon="TbTags"
                                         onclick={() => open(template, true)}
-                                    >
-                                        <Icon name="TbTags" size={18} />{t('common.field.tags')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabindex="-1"
+                                        >{t('common.field.tags')}
+                                    </ActionMenuItem>
+                                    <ActionMenuItem
+                                        icon="PiTrashDuotone"
                                         data-tone="red"
                                         disabled={mutate.isPending || active}
                                         onclick={async () => {
@@ -255,10 +226,8 @@
                                             )
                                                 mutate.mutate(template.uuid)
                                         }}
-                                    >
-                                        <Icon name="PiTrashDuotone" size={18} />
-                                        {t('common.action.delete')}
-                                    </button>
+                                        >{t('common.action.delete')}
+                                    </ActionMenuItem>
                                 {/snippet}
                             </EntityCard>
                         {/each}
@@ -270,105 +239,33 @@
             {/if}
         {/if}
         {#if dialogOpen}
-            <Overlay
-                title={editing
-                    ? editingTags
-                        ? t('common.field.tags')
-                        : t('common.action.rename')
-                    : t('common.field.creation')}
-                icon={editing ? (editingTags ? 'PiTag' : 'PiPencil') : 'TbNewSection'}
-                tone="teal"
-                width={440}
-                fullscreenOnMobile={false}
-                preventClose={edit.isPending}
+            <EntityFormDialog
+                mode={editing ? (editingTags ? 'tags' : 'name') : 'create'}
+                pending={edit.isPending}
+                submit={() =>
+                    edit.mutate({
+                        template: editing,
+                        tags: editingTags,
+                        type,
+                        value: value.trim()
+                    })}
                 close={() => (dialogOpen = false)}
             >
-                <form
-                    onsubmit={(event) => {
-                        event.preventDefault()
-                        if (!edit.isPending)
-                            edit.mutate({
-                                template: editing,
-                                tags: editingTags,
-                                type,
-                                value: value.trim()
-                            })
-                    }}
-                >
-                    <label class="edit-label">
-                        <span
-                            >{editingTags
-                                ? t('common.field.tags')
-                                : editing
-                                  ? t('common.field.name')
-                                  : t('header-action-buttons.feature.template-name')}
-                            {#if !editingTags}
-                                <span class="required"> *</span>
-                            {/if}</span
-                        >
-                        <input
-                            class="gw-input"
-                            name={editingTags ? 'tags' : 'name'}
-                            required={!editingTags}
-                            data-autofocus
-                            placeholder={!editing ? 'My Mihomo template' : undefined}
-                            bind:value
-                        >
-                    </label>
-                    {#if edit.error}
-                        <p role="alert">
-                            {edit.error instanceof ZodError
-                                ? (edit.error.issues[0]?.message ?? edit.error.message)
-                                : edit.error.message}
-                        </p>
-                    {/if}
-                    <div class="button-row">
-                        <Button
-                            color="gray"
-                            variant="light"
-                            onclick={() => (dialogOpen = false)}
-                            disabled={edit.isPending}
-                        >
-                            {t('common.action.cancel')}
-                        </Button>
-                        <Button type="submit" color="teal" variant="light" pending={edit.isPending}>
-                            {editing ? t('common.action.save') : t('common.action.create')}
-                        </Button>
-                    </div>
-                </form>
-            </Overlay>
+                <TextInput
+                    label={editingTags
+                        ? t('common.field.tags')
+                        : editing
+                          ? t('common.field.name')
+                          : t('header-action-buttons.feature.template-name')}
+                    name={editingTags ? 'tags' : 'name'}
+                    required={!editingTags}
+                    data-autofocus
+                    disabled={edit.isPending}
+                    placeholder={!editing ? 'My Mihomo template' : undefined}
+                    bind:value
+                    error={fieldError(edit.error)}
+                />
+            </EntityFormDialog>
         {/if}
     </main>
 {/if}
-
-<style>
-    .entity-page,
-    form {
-        display: grid;
-        gap: var(--mantine-spacing-md);
-    }
-    .edit-label {
-        display: grid;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 500;
-        line-height: var(--mantine-line-height-md);
-    }
-    .edit-label input {
-        width: 100%;
-        height: 36px;
-        min-height: 36px;
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 400;
-    }
-    .edit-label input:focus-visible {
-        outline: none;
-        border-color: var(--mantine-primary-color-filled);
-    }
-    .required {
-        color: var(--mantine-color-error);
-    }
-    .button-row {
-        justify-content: flex-end;
-        gap: var(--mantine-spacing-md);
-    }
-</style>

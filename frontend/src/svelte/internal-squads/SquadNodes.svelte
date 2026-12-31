@@ -4,8 +4,8 @@
     import { flag } from '../nodes/analytics'
     import RouteLoading from '../RouteLoading.svelte'
     import Accordion from '../ui/Accordion.svelte'
-    import Button from '../ui/Button.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import { squadNodesQuery } from './queries'
 
     let { uuid, name, close }: { uuid: string; name: string; close: () => void } = $props()
@@ -24,10 +24,11 @@
     {#if nodes.isPending}
         <RouteLoading compact />
     {:else if nodes.error}
-        <p role="alert">{nodes.error.message}</p>
-        <Button disabled={nodes.isFetching} onclick={() => void nodes.refetch()}>
-            {t('common.action.try-again')}
-        </Button>
+        <QueryError
+            message={nodes.error.message}
+            pending={nodes.isFetching}
+            retry={() => void nodes.refetch()}
+        />
     {:else if !nodes.data.accessibleNodes.length}
         <p>{t('common.message.no-data-available')}</p>
     {:else}

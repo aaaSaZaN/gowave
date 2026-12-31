@@ -1,5 +1,17 @@
 {
+  "xray-checker": {
+    "loading": "در حال بارگیری Gowave Checker… {{progress}}٪",
+    "unavailable": "Gowave Checker اجرا نمی‌شود. بررسی در دسترس نیست.",
+    "validating": "در حال بررسی پیکربندی Xray…",
+    "valid": "پیکربندی Xray معتبر است."
+  },
   "profile-template": {
+    "profile-actions": "اقدامات پروفایل",
+    "active-nodes": "گره‌های فعال",
+    "checked": "{{completed}} از {{total}} بررسی شد",
+    "errors": "خطاها {{errors}}",
+    "show-error": "نمایش خطا در {{name}}",
+    "not-checked": "بررسی نشده",
     "template": "قالب Go",
     "templates": "قالب‌ها",
     "variables": "متغیرها",
@@ -16,7 +28,6 @@
     "same": "بدون تغییر",
     "nodes": "گره‌ها",
     "disabled": "غیرفعال",
-    "valid": "تأییدشده توسط Xray",
     "removed": "ورودی‌های حذفی",
     "hosts": "میزبان‌ها",
     "unlinked": "پروفایل مرتبطی وجود ندارد. فقط نگارش بررسی شد.",
@@ -148,6 +159,10 @@
   },
   "common": {
     "action": {
+      "squad-actions": "عملیات گروه",
+      "entity-actions": "اقدامات برای {{name}}",
+      "reorder": "تغییر ترتیب {{name}}",
+      "drag-to-reorder": "برای تغییر ترتیب بکشید",
       "actions": "Actions",
       "add": "افزودن",
       "add-all-users": "افزودن همه کاربران",
@@ -1179,6 +1194,9 @@
   "snippets": {
     "drawer": {
       "widget": {
+        "title": "قطعه کدهای Xray",
+        "json": "JSON قطعه کد",
+        "sync": "همگام‌سازی",
         "snippet-cannot-be-empty": "قطعه کد نمی‌تواند خالی باشد",
         "snippet-cannot-contain-empty-objects": "قطعه کد نمی‌تواند حاوی مقادیر خالی باشد",
         "more-items": "موارد بیشتر",

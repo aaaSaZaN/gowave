@@ -340,8 +340,7 @@
                 {#if pending}
                     <RouteLoading compact />
                 {:else}
-                    <span class="empty-icon"><Icon name={emptyIcon} size={24} /></span>
-                    {emptyText}
+                    <EmptyState variant="compact" icon={emptyIcon} label={emptyText} />
                 {/if}
             </div>
         {/if}
@@ -620,21 +619,8 @@
         width: 100%;
         height: 260px;
         display: grid;
-        place-content: center;
-        justify-items: center;
-        gap: 6px;
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
+        align-items: center;
         pointer-events: none;
-    }
-    .empty-icon {
-        display: grid;
-        width: 44px;
-        height: 44px;
-        place-items: center;
-        border-radius: 50%;
-        background: var(--mantine-color-gray-light);
-        color: var(--mantine-color-dimmed);
     }
     .filter {
         width: 100%;

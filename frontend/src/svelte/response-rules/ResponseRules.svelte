@@ -4,8 +4,8 @@
     import { locale } from '../i18n.svelte'
     import RouteLoading from '../RouteLoading.svelte'
     import { subscriptionSettingsQuery, subscriptionTemplatesQuery } from '../subscriptions/queries'
-    import Button from '../ui/Button.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import RulesEditor from './RulesEditor.svelte'
 
     const settings = createQuery(() => subscriptionSettingsQuery)
@@ -38,8 +38,13 @@
             <RulesEditor settings={data.settings} {groupedTemplates} />
         {/key}
     {:else if settings.error || templates.error}
-        <p role="alert">{(settings.error ?? templates.error)?.message}</p>
-        <Button onclick={retry}>{t('common.action.try-again')}</Button>
+        <QueryError
+            message={settings.error?.message ??
+                templates.error?.message ??
+                t('common.message.error')}
+            pending={settings.isFetching || templates.isFetching}
+            {retry}
+        />
     {:else}
         <RouteLoading label={t('common.message.loading')} />
     {/if}

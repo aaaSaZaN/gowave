@@ -8,10 +8,12 @@
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ChartPlaceholder from '../ui/ChartPlaceholder.svelte'
     import DataTable from '../ui/DataTable.svelte'
+    import EmptyState from '../ui/EmptyState.svelte'
     import Icon from '../ui/Icon.svelte'
     import Leaderboard from '../ui/Leaderboard.svelte'
     import MetricCard from '../ui/MetricCard.svelte'
     import Overlay from '../ui/Overlay.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import SelectField from '../ui/SelectField.svelte'
     import MobileTableNotice from '../users/MobileTableNotice.svelte'
     import type { Column } from './columns'
@@ -83,7 +85,11 @@
         <RouteLoading compact />
     {/if}
     {#if stats.error}
-        <p role="alert">{stats.error.message}</p>
+        <QueryError
+            message={stats.error.message}
+            pending={stats.isFetching}
+            retry={() => void stats.refetch()}
+        />
     {/if}
     <div class="metrics">
         <MetricCard
@@ -165,7 +171,11 @@
             <RouteLoading compact />
         {/if}
         {#if leaders.error}
-            <p role="alert">{leaders.error.message}</p>
+            <QueryError
+                message={leaders.error.message}
+                pending={leaders.isFetching}
+                retry={() => void leaders.refetch()}
+            />
         {/if}
         {#if leaders.data}
             <div class="leaders-scroll">
@@ -204,10 +214,11 @@
                     </tbody>
                 </DataTable>
                 {#if !leaders.data.users.length}
-                    <div class="no-records">
-                        <span><Icon name="TbDatabaseOff" size={24} /></span>
-                        No records
-                    </div>
+                    <EmptyState
+                        variant="compact"
+                        icon="TbDatabaseOff"
+                        label={t('common.message.no-records-to-display')}
+                    />
                 {/if}
             </div>
             {#if leaders.data.total > 0}
@@ -474,24 +485,6 @@
         flex-direction: column;
         min-height: 0;
         overflow: auto;
-    }
-    .no-records {
-        display: flex;
-        flex: 1;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: var(--mantine-spacing-xs);
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-sm);
-    }
-    .no-records span {
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
-        background: var(--mantine-color-gray-light);
     }
     :global(.hwid-inspector-table) {
         width: 100%;

@@ -43,7 +43,8 @@
 <div class="diff" bind:this={container} dir="ltr"></div>
 <style>
     .diff {
-        height: 100%;
+        flex: 1;
+        min-height: 0;
         width: 100%;
         min-width: 0;
     }

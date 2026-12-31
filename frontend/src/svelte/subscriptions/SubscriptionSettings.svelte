@@ -16,6 +16,7 @@
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import Switch from '../ui/Switch.svelte'
     import Tabs from '../ui/Tabs.svelte'
     import HwidFields from './HwidFields.svelte'
@@ -140,8 +141,11 @@
     {:else}
         <PageHeader title={t('constants.subscription-settings')} icon="TbHexagon" />
         {#if settings.isError}
-            <p role="alert">{settings.error.message}</p>
-            <Button onclick={() => void settings.refetch()}>{t('common.action.try-again')}</Button>
+            <QueryError
+                message={settings.error.message}
+                pending={settings.isFetching}
+                retry={() => void settings.refetch()}
+            />
         {:else}
             {const current = $derived(settings.data)}
             <Tabs

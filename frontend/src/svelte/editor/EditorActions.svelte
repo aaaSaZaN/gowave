@@ -3,8 +3,8 @@
     import type { Snippet } from 'svelte'
     import { locale } from '../i18n.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Button from '../ui/Button.svelte'
-    import Icon from '../ui/Icon.svelte'
 
     let {
         current,
@@ -107,70 +107,56 @@
             width={230}
         >
             {@render extra?.()}
-            <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
+            <ActionMenuItem
+                icon="TbClipboardCopy"
+                iconSize={14}
                 disabled={!current}
                 onclick={() => {
                     copyAll()
                 }}
-            >
-                <Icon name="TbClipboardCopy" size={14} />
-                {t('config-editor-actions.feature.copy-all-content')}
-            </button>
-            <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
+                >{t('config-editor-actions.feature.copy-all-content')}
+            </ActionMenuItem>
+            <ActionMenuItem
+                icon="TbSelectAll"
+                iconSize={14}
                 disabled={!current}
                 onclick={() => {
                     selectAll()
                 }}
-            >
-                <Icon name="TbSelectAll" size={14} />{t('common.action.select-all')}
-            </button>
-            <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
+                >{t('common.action.select-all')}
+            </ActionMenuItem>
+            <ActionMenuItem
+                icon="TbCut"
+                iconSize={14}
                 disabled={!current || saving}
                 onclick={() => {
                     void cut().catch(onerror)
                 }}
-            >
-                <Icon name="TbCut" size={14} />
-                {t('config-editor-actions.feature.cut-selection')}
-            </button>
-            <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
+                >{t('config-editor-actions.feature.cut-selection')}
+            </ActionMenuItem>
+            <ActionMenuItem
+                icon="TbClipboardText"
+                iconSize={14}
                 disabled={!current || saving}
                 onclick={() => {
                     void paste().catch(onerror)
                 }}
-            >
-                <Icon name="TbClipboardText" size={14} />
-                {t('config-editor-actions.feature.paste-from-clipboard')}
-            </button>
-            <hr>
+                >{t('config-editor-actions.feature.paste-from-clipboard')}
+            </ActionMenuItem>
+            <hr class="menu-divider">
             {#if ongenerate}
-                <button type="button" role="menuitem" tabindex="-1" onclick={ongenerate}>
-                    <Icon name="TbTools" size={14} />
-                    {t('config-editor-actions.feature.generate-keypair')}
-                </button>
+                <ActionMenuItem icon="TbTools" iconSize={14} onclick={ongenerate}
+                    >{t('config-editor-actions.feature.generate-keypair')}
+                </ActionMenuItem>
             {/if}
-            <button
-                type="button"
-                role="menuitem"
-                tabindex="-1"
+            <ActionMenuItem
+                icon="TbDownload"
+                iconSize={14}
                 onclick={() => {
                     onload()
                 }}
-            >
-                <Icon name="TbDownload" size={14} />{t('common.action.load-from-github')}
-            </button>
+                >{t('common.action.load-from-github')}
+            </ActionMenuItem>
         </ActionMenu>
         <Button
             color="gray"
@@ -204,11 +190,6 @@
         border-start-start-radius: 0;
         border-end-start-radius: 0;
         margin-inline-start: -1px;
-    }
-    hr {
-        border: 0;
-        border-top: 1px solid var(--mantine-color-default-border);
-        margin: 4px 0;
     }
     @media (max-width: 48em) {
         .editor-actions {

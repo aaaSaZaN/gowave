@@ -1,4 +1,5 @@
 <script lang="ts" generics="Id extends string">
+    import BrandIcon from './BrandIcon.svelte'
     import Icon from './Icon.svelte'
     import type { IconName } from './icons'
     import SelectField from './SelectField.svelte'
@@ -8,14 +9,16 @@
         label,
         items,
         selected,
+        variant = 'default',
         compact = false,
         disabled = false,
         onselect
     }: {
         id: string
         label: string
-        items: readonly { id: Id; label: string; icon: IconName }[]
+        items: readonly { id: Id; label: string; icon: IconName | 'Logo' }[]
         selected: Id
+        variant?: 'default' | 'underline'
         compact?: boolean
         disabled?: boolean
         onselect: (id: Id) => void
@@ -57,7 +60,11 @@
         />
     </div>
 {/if}
-<div class={['tabs', { compact }]} role="tablist" aria-label={label}>
+<div
+    class={['tabs', { compact, underline: variant === 'underline' }]}
+    role="tablist"
+    aria-label={label}
+>
     {#each items as item, index (item.id)}
         <button
             type="button"
@@ -71,7 +78,11 @@
             onclick={() => onselect(item.id)}
             onkeydown={(event) => keydown(event, index)}
         >
-            <Icon name={item.icon} size={19} />
+            {#if item.icon === 'Logo'}
+                <BrandIcon size={16} />
+            {:else}
+                <Icon name={item.icon} size={variant === 'underline' ? 16 : 19} />
+            {/if}
             {item.label}
         </button>
     {/each}
@@ -98,6 +109,30 @@
         font-weight: 600;
     }
 
+    .tabs.underline {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 0;
+        margin-block-end: 0;
+    }
+
+    .underline button {
+        justify-content: center;
+        gap: 6px;
+        min-width: 0;
+        padding: var(--mantine-spacing-xs) 3px;
+        border: 0;
+        border-bottom: 2px solid var(--mantine-color-default-border);
+        border-radius: 0;
+        background: transparent;
+        color: var(--mantine-color-dimmed);
+        font-size: var(--mantine-font-size-xs);
+        font-weight: 500;
+        text-align: center;
+        overflow-wrap: anywhere;
+    }
+
     button:disabled {
         opacity: 0.6;
         cursor: not-allowed;
@@ -111,6 +146,12 @@
         color: var(--mantine-primary-color-light-color);
         background: var(--mantine-primary-color-light);
         border-color: color-mix(in srgb, var(--mantine-primary-color-6) 30%, transparent);
+    }
+
+    .underline button[aria-selected="true"] {
+        border-color: var(--mantine-primary-color-filled);
+        color: var(--mantine-color-bright);
+        font-weight: 600;
     }
 
     .section-picker {

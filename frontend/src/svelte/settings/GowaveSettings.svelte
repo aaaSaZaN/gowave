@@ -7,9 +7,9 @@
     import { layout } from '../layout.svelte'
     import { queryClient } from '../query-client'
     import RouteLoading from '../RouteLoading.svelte'
-    import Button from '../ui/Button.svelte'
     import CheckboxCard from '../ui/CheckboxCard.svelte'
     import PageHeader from '../ui/PageHeader.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import ApiTokens from './ApiTokens.svelte'
     import AuthenticationSettings from './AuthenticationSettings.svelte'
     import BrandingSettings from './BrandingSettings.svelte'
@@ -42,10 +42,11 @@
         <PageHeader title={t('constants.gowave-settings')} icon="Logo" />
 
         {#if settings.error}
-            <p role="alert">{settings.error.message}</p>
-            <Button onclick={() => void settings.refetch()}>
-                {t('common.action.try-again')}
-            </Button>
+            <QueryError
+                message={settings.error.message}
+                pending={settings.isFetching}
+                retry={() => void settings.refetch()}
+            />
         {/if}
         <div class="settings">
             <div class="settings-left">

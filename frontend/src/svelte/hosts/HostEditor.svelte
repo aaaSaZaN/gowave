@@ -116,7 +116,7 @@
     <fieldset class="form-fields" disabled={save.isPending}>
         <HostFields {bulk} {host} onfieldchange={fieldChanged} />
     </fieldset>
-    <div class={['editor-footer', { 'with-actions': !!footer && !!host }]}>
+    <div class="overlay-footer editor-footer">
         <Button
             type="submit"
             icon="PiFloppyDiskDuotone"
@@ -170,27 +170,14 @@
         gap: var(--mantine-spacing-md);
     }
     .editor-footer {
-        position: sticky;
-        bottom: -1px;
-        z-index: 1;
-        display: flex;
         align-items: center;
         justify-content: space-between;
-        margin: 4px calc(-1 * var(--mantine-spacing-sm)) calc(-1 * var(--mantine-spacing-sm));
-        padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg);
-        border-top: 1px solid var(--gw-divider);
-        background: var(--mantine-color-body);
-    }
-    .with-actions {
-        bottom: -6px;
+        margin-block-start: 4px;
     }
 
-    @media (max-width: 48em) {
+    @media (width > 48em) {
         .editor-footer {
-            gap: var(--mantine-spacing-xs);
-            flex-wrap: wrap;
-            padding-inline: var(--mantine-spacing-sm);
-            padding-block-end: max(var(--mantine-spacing-sm), env(safe-area-inset-bottom, 0px));
+            padding-inline: var(--mantine-spacing-lg);
         }
     }
 </style>

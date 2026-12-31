@@ -15,15 +15,16 @@
     import RouteLoading from '../RouteLoading.svelte'
     import ActiveSessions from '../sessions/ActiveSessions.svelte'
     import UserTorrentReports from '../torrent-reports/UserTorrentReports.svelte'
+    import ActionChoice from '../ui/ActionChoice.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
-    import Button from '../ui/Button.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import CopyableField from '../ui/CopyableField.svelte'
     import { useConfirmation } from '../ui/confirmation'
     import Icon from '../ui/Icon.svelte'
     import { notifications } from '../ui/notification-state.svelte'
     import Overlay from '../ui/Overlay.svelte'
-    import ThemeIcon from '../ui/ThemeIcon.svelte'
+    import QueryError from '../ui/QueryError.svelte'
     import Tooltip from '../ui/Tooltip.svelte'
     import { changeUserStatus, deleteUser, resetUserTraffic, revokeSubscription } from './actions'
     import ConnectionKeys from './ConnectionKeys.svelte'
@@ -415,10 +416,9 @@
                 width={240}
             >
                 <div class="menu-label">{t('view-user-modal.widget.danger-zone')}</div>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                <ActionMenuItem
+                    icon="TbTrash"
+                    iconSize={16}
                     data-tone="red"
                     disabled={mutation.isPending}
                     onclick={() =>
@@ -426,41 +426,32 @@
                             label: t('common.action.delete'),
                             tone: 'red'
                         })}
-                >
-                    <Icon name="TbTrash" size={16} />
-                    {t('common.action.delete')}
-                </button>
+                    >{t('common.action.delete')}
+                </ActionMenuItem>
                 <hr class="menu-divider">
                 <div class="menu-label">{t('view-user-modal.widget.management')}</div>
                 {#if user.status === 'DISABLED'}
-                    <button
-                        type="button"
-                        role="menuitem"
-                        tabindex="-1"
+                    <ActionMenuItem
+                        icon="PiCellSignalFullDuotone"
+                        iconSize={16}
                         data-tone="teal"
                         disabled={mutation.isPending}
                         onclick={() => run('enable', '')}
-                    >
-                        <Icon name="PiCellSignalFullDuotone" size={16} />
-                        {t('common.action.enable')}
-                    </button>
+                        >{t('common.action.enable')}
+                    </ActionMenuItem>
                 {:else}
-                    <button
-                        type="button"
-                        role="menuitem"
-                        tabindex="-1"
+                    <ActionMenuItem
+                        icon="PiCellSignalSlashDuotone"
+                        iconSize={16}
                         data-tone="yellow"
                         disabled={mutation.isPending}
                         onclick={() => run('disable', '')}
-                    >
-                        <Icon name="PiCellSignalSlashDuotone" size={16} />
-                        {t('common.action.disable')}
-                    </button>
+                        >{t('common.action.disable')}
+                    </ActionMenuItem>
                 {/if}
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                <ActionMenuItem
+                    icon="PiClockCounterClockwiseDuotone"
+                    iconSize={16}
                     disabled={mutation.isPending}
                     onclick={() =>
                         run(
@@ -471,22 +462,17 @@
                                 tone: 'red'
                             }
                         )}
-                >
-                    <Icon name="PiClockCounterClockwiseDuotone" size={16} />
-                    {t('reset-usage-user.feature.reset-usage')}
-                </button>
-                <button
-                    type="button"
-                    role="menuitem"
-                    tabindex="-1"
+                    >{t('reset-usage-user.feature.reset-usage')}
+                </ActionMenuItem>
+                <ActionMenuItem
+                    icon="PiKeyDuotone"
+                    iconSize={16}
                     disabled={mutation.isPending}
                     onclick={() => {
                         revokeOpen = true
                     }}
-                >
-                    <Icon name="PiKeyDuotone" size={16} />
-                    {t('revoke-subscription-user.feature.revoke')}
-                </button>
+                    >{t('revoke-subscription-user.feature.revoke')}
+                </ActionMenuItem>
             </ActionMenu>
         {/snippet}
         {#snippet overlays()}
@@ -567,52 +553,32 @@
                     close={() => (revokeOpen = false)}
                 >
                     <div class="revoke-options">
-                        <button
-                            type="button"
-                            class="revoke-card mantine-UnstyledButton-root"
+                        <ActionChoice
+                            icon="TbAlertTriangle"
+                            tone="red"
+                            label={t('revoke-subscription-user.feature.full-revoke')}
+                            description={t(
+                                'revoke-subscription-user.feature.full-revoke-description'
+                            )}
                             disabled={mutation.isPending}
                             onclick={() => {
                                 revokeOpen = false
                                 mutation.mutate({ id: user.id, action: 'revoke' })
                             }}
-                        >
-                            <ThemeIcon icon="TbAlertTriangle" tone="red" size={42} iconSize={22} />
-                            <span class="revoke-copy">
-                                <strong>{t('revoke-subscription-user.feature.full-revoke')}</strong>
-                                <small
-                                    >{t(
-                                        'revoke-subscription-user.feature.full-revoke-description'
-                                    )}</small
-                                >
-                            </span>
-                            <span class="revoke-arrow" aria-hidden="true"
-                                ><Icon name="TbChevronRight" size={20} /></span
-                            >
-                        </button>
-                        <button
-                            type="button"
-                            class="revoke-card mantine-UnstyledButton-root"
+                        />
+                        <ActionChoice
+                            icon="TbKey"
+                            tone="yellow"
+                            label={t('revoke-subscription-user.feature.passwords-only')}
+                            description={t(
+                                'revoke-subscription-user.feature.passwords-only-description'
+                            )}
                             disabled={mutation.isPending}
                             onclick={() => {
                                 revokeOpen = false
                                 mutation.mutate({ id: user.id, action: 'passwords' })
                             }}
-                        >
-                            <ThemeIcon icon="TbKey" tone="yellow" size={42} iconSize={22} />
-                            <span class="revoke-copy">
-                                <strong
-                                    >{t('revoke-subscription-user.feature.passwords-only')}</strong
-                                >
-                                <small
-                                    >{t(
-                                        'revoke-subscription-user.feature.passwords-only-description'
-                                    )}</small
-                                >
-                            </span>
-                            <span class="revoke-arrow" aria-hidden="true"
-                                ><Icon name="TbChevronRight" size={20} /></span
-                            >
-                        </button>
+                        />
                     </div>
                 </Overlay>
             {/if}
@@ -626,8 +592,11 @@
         {close}
     >
         {#if record.error}
-            <p role="alert">{record.error.message}</p>
-            <Button onclick={() => void record.refetch()}>{t('common.action.try-again')}</Button>
+            <QueryError
+                message={record.error.message}
+                pending={record.isFetching}
+                retry={() => void record.refetch()}
+            />
         {:else}
             <RouteLoading compact />
         {/if}
@@ -821,41 +790,5 @@
     .revoke-options {
         display: grid;
         gap: var(--mantine-spacing-xs);
-    }
-    .revoke-card {
-        display: flex;
-        align-items: center;
-        gap: var(--mantine-spacing-md);
-        width: 100%;
-        padding: var(--mantine-spacing-md);
-        border: 1px solid var(--gw-panel-border);
-        border-radius: var(--mantine-radius-md);
-        background: var(--gw-raised-bg);
-        text-align: start;
-    }
-    .revoke-card:hover:not(:disabled) {
-        background: var(--mantine-color-dark-6);
-    }
-    .revoke-copy {
-        display: grid;
-        gap: 2px;
-        flex: 1;
-        min-width: 0;
-    }
-    .revoke-copy strong {
-        font-size: var(--mantine-font-size-sm);
-        font-weight: 600;
-        line-height: var(--mantine-line-height-sm);
-        color: var(--mantine-color-bright);
-    }
-    .revoke-copy small {
-        color: var(--mantine-color-dimmed);
-        font-size: var(--mantine-font-size-xs);
-        line-height: var(--mantine-line-height-xs);
-    }
-    .revoke-arrow {
-        display: inline-flex;
-        flex: none;
-        color: var(--mantine-color-dimmed);
     }
 </style>

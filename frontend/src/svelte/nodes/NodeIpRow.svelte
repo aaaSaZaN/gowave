@@ -4,6 +4,7 @@
     import { locale } from '../i18n.svelte'
     import ActionIcon from '../ui/ActionIcon.svelte'
     import ActionMenu from '../ui/ActionMenu.svelte'
+    import ActionMenuItem from '../ui/ActionMenuItem.svelte'
     import Icon from '../ui/Icon.svelte'
     import type { IconName } from '../ui/icons'
 
@@ -92,24 +93,17 @@
     >
         {#each statusOrder as value (value)}
             {const { tone, icon, label } = $derived(statuses[value])}
-            <button
-                role="menuitem"
-                type="button"
-                tabindex="-1"
-                class={{ active: value === status }}
-                onclick={() => onstatus(value)}
-            >
+            <ActionMenuItem aria-current={value === status} onclick={() => onstatus(value)}>
                 <span style:color={`var(--mantine-color-${tone}-5)`}
                     ><Icon name={icon} size={16} /></span
                 >
                 {t(label)}
-            </button>
+            </ActionMenuItem>
         {/each}
-        <hr>
-        <button role="menuitem" type="button" tabindex="-1" data-tone="red" onclick={onremove}>
-            <Icon name="TbTrash" size={16} />
-            {t('node-ips.remove-ip')}
-        </button>
+        <hr class="menu-divider">
+        <ActionMenuItem icon="TbTrash" iconSize={16} data-tone="red" onclick={onremove}
+            >{t('node-ips.remove-ip')}
+        </ActionMenuItem>
     </ActionMenu>
     <div class="address">
         <input
@@ -178,7 +172,7 @@
     }
     input {
         width: 100%;
-        height: 36px;
+        height: var(--gw-input-height);
         padding-inline: 33px;
         font-family: var(--mantine-font-family-monospace);
         font-size: var(--mantine-font-size-sm);
@@ -223,13 +217,6 @@
         color: var(--mantine-color-cyan-4);
     }
     .ip-row :global(.grip) {
-        height: 36px;
-    }
-    button.active {
-        font-weight: 700;
-    }
-    hr {
-        border: 0;
-        border-block-start: 1px solid var(--mantine-color-default-border);
+        height: var(--gw-input-height);
     }
 </style>

@@ -68,7 +68,7 @@
         gap: var(--mantine-spacing-xs);
         padding: var(--mantine-spacing-xs);
         overflow-x: auto;
-        border: 1px solid rgb(255 255 255 / 8%);
+        border: 1px solid var(--gw-panel-border);
         border-radius: var(--mantine-radius-md);
         background: var(--gw-card-bg);
     }
@@ -77,7 +77,7 @@
         display: inline-flex;
         align-items: center;
         gap: var(--mantine-spacing-xs);
-        height: 36px;
+        height: var(--gw-input-height);
         padding-inline: 12px;
         flex: 0 0 auto;
         border: 1px solid transparent;
