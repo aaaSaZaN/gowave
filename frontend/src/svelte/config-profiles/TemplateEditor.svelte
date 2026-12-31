@@ -269,7 +269,7 @@
                 {#if !linking}
                     <div class="editor">
                         <CodeEditor
-                            language={draft.kind === 'template' ? 'plaintext' : 'json'}
+                            language={draft.kind === 'template' ? 'gowave-template' : 'json'}
                             label={title}
                             modelUri={`gowave-template://source/${id}`}
                             value={draft.source}

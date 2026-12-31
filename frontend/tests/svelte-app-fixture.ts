@@ -1693,6 +1693,17 @@ async function verify({
             const button = findButton('Check and preview', select('dialog[open]'))
             return button && !button.disabled ? button : null
         }, 'Template check is unavailable')
+        await until(() => {
+            const spans = document.querySelectorAll(
+                'dialog[open] .monaco-editor .view-line > span > span'
+            )
+            const colors = new Set(
+                Array.from(spans)
+                    .filter((span) => /[a-z]/.test(span.textContent))
+                    .map((span) => getComputedStyle(span).color)
+            )
+            return colors.size >= 3
+        }, 'Template keys, strings and Go variables lack distinct highlighting')
         checkTemplate.click()
         const review = await until(
             () => select<HTMLDialogElement>('dialog[open]:has(.monaco-diff-editor)'),
@@ -5515,7 +5526,12 @@ export function startSvelteFixture(output: string) {
                     })
                 }
                 if (pathname === '/api/profile-templates/base')
-                    return result({ uuid: 'base', name: 'Base', revision: 'a', source: '{}' })
+                    return result({
+                        uuid: 'base',
+                        name: 'Base',
+                        revision: 'a',
+                        source: '{"port": {{ .Vars.port }}, "tag": "demo"}'
+                    })
                 if (
                     pathname === '/api/profile-templates/preview' ||
                     pathname === '/api/profile-templates/apply'

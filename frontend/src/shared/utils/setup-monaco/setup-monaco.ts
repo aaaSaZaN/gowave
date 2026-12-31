@@ -75,6 +75,47 @@ monaco.languages.setMonarchTokensProvider('yaml', {
     }
 })
 
+monaco.languages.register({ id: 'gowave-template' })
+monaco.languages.setMonarchTokensProvider('gowave-template', {
+    defaultToken: '',
+    tokenizer: {
+        root: [
+            { include: '@actionStart' },
+            [/"(?:[^"\\{]|\\.)*"(?=\s*:)/, 'entity'],
+            [/"/, 'string', '@quoted'],
+            [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'constant'],
+            [/true|false|null/, 'keyword'],
+            [/[{}[\],:]/, 'delimiter']
+        ],
+        quoted: [
+            { include: '@actionStart' },
+            [/\\./, 'constant'],
+            [/"/, 'string', '@pop'],
+            [/[^"\\{]+|\{/, 'string']
+        ],
+        actionStart: [
+            [/\{\{-?\s*\/\*/, 'comment', '@comment'],
+            [/\{\{-?/, 'keyword', '@action']
+        ],
+        comment: [
+            [/\*\/\s*-?\}\}/, 'comment', '@pop'],
+            [/[^*]+|\*/, 'comment']
+        ],
+        action: [
+            [/-?\}\}/, 'keyword', '@pop'],
+            [/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/, 'string'],
+            [/`/, 'string', '@raw'],
+            [/[.$][\w.]*/, 'constant'],
+            [/\w+/, 'keyword'],
+            [/[|:=(),]/, 'keyword']
+        ],
+        raw: [
+            [/`/, 'string', '@pop'],
+            [/[^`]+/, 'string']
+        ]
+    }
+})
+
 monaco.editor.defineTheme(MONACO_THEME_NAME, {
     ...monacoTheme,
     base: 'vs-dark'
