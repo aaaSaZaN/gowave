@@ -51,3 +51,43 @@ func TestExternalSquadRemovalPreservesOtherMemberships(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalSquadOverridesAndOrdering(t *testing.T) {
+	db := testdb.Open(t)
+	h := NewHandler(db)
+	for _, id := range []string{"first", "second"} {
+		if err := db.Create(&database.ExternalSquad{UUID: id, Name: id}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{"{", 400}, {`{"uuid":"missing"}`, 404}, {`{"uuid":"first","responseHeadersRemove":42}`, 400},
+		{`{"uuid":"first","name":" Renamed ","templates":[],"responseHeadersRemove":["header"],"hostOverrides":{"name":"custom"},"customRemarks":{"tag":"hello"}}`, 200},
+		{`{"uuid":"first","subpageConfigUuid":null,"hostOverrides":null}`, 200},
+	} {
+		w := httptest.NewRecorder()
+		h.UpdateExternalSquad(w, httptest.NewRequest("PATCH", "/", bytes.NewBufferString(tc.body)))
+		if w.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.body, w.Code, w.Body)
+		}
+	}
+	var result database.ExternalSquad
+	if err := db.First(&result, "uuid=?", "first").Error; err != nil {
+		t.Fatal(err)
+	}
+	var remarks map[string]string
+	if err := json.Unmarshal([]byte(result.CustomRemarks), &remarks); err != nil || remarks["tag"] != "hello" || result.Name != "Renamed" || result.HostOverrides != "" || len(result.ResponseHeadersRemove) != 1 {
+		t.Fatalf("stored overrides: %+v %v", result, err)
+	}
+	w := httptest.NewRecorder()
+	h.ReorderExternalSquads(w, httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"items":[{"uuid":"first","viewPosition":3},{"uuid":"second","viewPosition":1}]}`)))
+	var ordered struct {
+		Response struct{ ExternalSquads []struct{ UUID string } }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &ordered); err != nil || len(ordered.Response.ExternalSquads) != 2 || ordered.Response.ExternalSquads[0].UUID != "second" {
+		t.Fatalf("order: %s", w.Body)
+	}
+}

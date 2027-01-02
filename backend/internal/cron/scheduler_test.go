@@ -419,3 +419,49 @@ func TestThresholdNotificationsRunBeforeScheduledReset(t *testing.T) {
 		t.Fatalf("threshold events = %d, want 1 before daily reset", events)
 	}
 }
+
+func TestNodeTrafficThresholdRearmsAndBillingWindows(t *testing.T) {
+	db := testDB(t)
+	notifier, err := notify.New(&config.Config{Notifications: config.NotificationsConfig{WebhookEnabled: true, WebhookURLs: []string{"https://example.org"}, WebhookSecretHeader: strings.Repeat("s", 32)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notify.SetDefault(notifier)
+	t.Cleanup(func() { notify.SetDefault(nil) })
+	s := New(db)
+	n := database.Node{UUID: "edge", Name: "edge", Address: "edge.test", IsTrafficTrackingActive: true, TrafficLimitBytes: 100, NotifyPercent: 80}
+	if err := db.Create(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, used := range []int{79, 80, 81, 1, 80} {
+		if err := db.Model(&n).Update("traffic_used_bytes", used).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := s.reviewNodes(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+	if err := db.Create(&database.InfraProvider{UUID: "provider", Name: "provider"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, due := range []time.Time{day.Add(-time.Second), day, day.AddDate(0, 0, 7), day.AddDate(0, 0, 8)} {
+		if err := db.Create(&database.InfraBillingNode{UUID: due.Format("20060102"), ProviderUUID: "provider", Name: fmt.Sprint(i), NextBillingAt: due}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.billingNotifications(db, day.Add(12*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var events []database.Job
+	if err := db.Where("kind = ?", "webhook").Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, event := range events {
+		counts[event.EntityID]++
+	}
+	if len(events) != 5 || counts["node.traffic_notify"] != 2 || counts["crm.infra_billing_node_payment_overdue_24hrs"] != 1 || counts["crm.infra_billing_node_payment_due_today"] != 1 || counts["crm.infra_billing_node_payment_in_7_days"] != 1 {
+		t.Fatalf("events: %v", counts)
+	}
+}

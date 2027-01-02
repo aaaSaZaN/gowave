@@ -190,3 +190,51 @@ func TestGetTrafficSummary(t *testing.T) {
 		t.Fatalf("summary = %+v, want node a with 42 bytes", res.Response.Nodes)
 	}
 }
+
+func TestNodeBulkActionsAndUpdateValidation(t *testing.T) {
+	db := testdb.Open(t)
+	n := database.Node{UUID: "target", Address: "edge.test", Name: "edge", TrafficUsedBytes: 123}
+	if err := db.Create(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(db, nil)
+	h := NewHandler(service)
+	call := func(handler http.HandlerFunc, path, body string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest("PATCH", path, strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatalf("%s %s: %d want %d: %s", path, body, w.Code, want, w.Body)
+		}
+	}
+	for _, path := range []string{"/bulk-actions", "/bulk-actions/update", "/bulk-actions/profile-modification"} {
+		call(h.BulkActions, path, "{", 400)
+	}
+	for _, action := range []string{"disable", "reset_traffic"} {
+		call(h.BulkActions, "/bulk-actions", `{"uuids":["target"],"action":"`+action+`"}`, 204)
+	}
+	for _, bad := range []string{`"isDisabled":false`, `"unknown":0`, `"name":null`, `"port":"bad"`, `"tags":42`, `"consumptionMultiplier":101`} {
+		call(h.BulkActions, "/bulk-actions/update", `{"uuids":["target"],"fields":{`+bad+`}}`, 400)
+	}
+	call(h.BulkActions, "/bulk-actions/update", `{"uuids":["target"],"fields":{"countryCode":"NL","tags":["test"],"note":null,"nodeConsumptionMultiplier":1.5}}`, 204)
+	call(h.BulkActions, "/bulk-actions/update", `{"uuids":["target","missing"],"fields":{"countryCode":"US"}}`, 400)
+	call(h.BulkActions, "/bulk-actions/profile-modification", `{"uuids":["target"],"configProfile":{"activeConfigProfileUuid":"missing"}}`, 400)
+	call(h.BulkActions, "/bulk-actions/profile-modification", `{"uuids":["target"],"configProfile":{}}`, 204)
+	got, err := service.GetByUUID(n.UUID)
+	if err != nil || !got.IsDisabled || got.TrafficUsedBytes != 0 || got.CountryCode != "NL" || got.NodeConsumptionMultiplier != 1500000000 {
+		t.Fatalf("bulk update: %+v %v", got, err)
+	}
+	for _, body := range []string{"{", "{}", `{"uuid":"target","trafficTrackingStart":"invalid"}`} {
+		call(h.UpdateNode, "/", body, 400)
+	}
+	call(h.UpdateNode, "/", `{"uuid":"missing"}`, 404)
+	call(h.UpdateNode, "/", `{"uuid":"target","name":" Renamed ","address":" updated.test ","port":444,"countryCode":"FR","consumptionMultiplier":2,"nodeConsumptionMultiplier":1,"tags":["one"],"note":"test","trafficLimitBytes":800,"trafficResetDay":3,"notifyPercent":75,"ips":[],"integrationUuids":[],"configProfile":{}}`, 200)
+	got, err = service.GetByUUID(n.UUID)
+	if err != nil || got.Name != "Renamed" || got.Address != "updated.test" || got.TrafficLimitBytes != 800 || got.NotifyPercent != 75 || got.ConsumptionMultiplier != 2000000000 || strings.Join(got.Tags, ",") != "one" {
+		t.Fatalf("node update: %+v %v", got, err)
+	}
+	call(h.BulkActions, "/bulk-actions", `{"uuids":["target"],"action":"enable"}`, 204)
+	if got, err := service.GetByUUID(n.UUID); err != nil || got.IsDisabled {
+		t.Fatalf("enable: %+v %v", got, err)
+	}
+}

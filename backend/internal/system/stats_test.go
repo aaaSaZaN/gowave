@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gowave/internal/database"
+	"gowave/internal/metrics"
 	"gowave/internal/testdb"
 )
 
@@ -182,6 +183,48 @@ func TestGetStatsConcurrentRequestsShareResult(t *testing.T) {
 	for i := 0; i < cap(results); i++ {
 		if resp := <-results; resp.Response.Users.TotalUsers != 3 || resp.Response.Users.StatusCounts["ACTIVE"] != 3 {
 			t.Errorf("concurrent response users = %+v", resp.Response.Users)
+		}
+	}
+}
+
+func TestNodeMetricsGroupedByNodeAndSortedByTag(t *testing.T) {
+	db := testdb.Open(t)
+	for i, id := range []string{"one", "two"} {
+		if err := db.Create(&database.Node{UUID: id, Name: id, Address: id + ".test", ViewPosition: 2 - i}).Error; err != nil {
+			t.Fatal(err)
+		}
+		labels := metrics.L("node_uuid", id)
+		metrics.NodeOnlineUsers.Set(3, labels)
+		t.Cleanup(func() { metrics.NodeOnlineUsers.Remove(labels) })
+		for _, tag := range []string{"z", "a"} {
+			labels := metrics.L("node_uuid", id, "tag", tag)
+			for _, metric := range []*metrics.Metric{metrics.NodeInboundUploadBytes, metrics.NodeInboundDownloadBytes, metrics.NodeOutboundDownloadBytes} {
+				metric.Inc(1024, labels)
+				t.Cleanup(func() { metric.Remove(labels) })
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	NewHandler(db).GetNodesMetrics(w, httptest.NewRequest("GET", "/", nil))
+	var result struct {
+		Response struct {
+			Nodes []struct {
+				NodeUUID                      string
+				UsersOnline                   int
+				InboundsStats, OutboundsStats []struct{ Tag, Upload, Download string }
+			}
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	rows := result.Response.Nodes
+	if len(rows) != 2 || rows[0].NodeUUID != "two" || rows[1].NodeUUID != "one" {
+		t.Fatal(w.Body.String())
+	}
+	for _, row := range rows {
+		if row.UsersOnline != 3 || len(row.InboundsStats) != 2 || len(row.OutboundsStats) != 2 || row.InboundsStats[0].Tag != "a" || row.OutboundsStats[1].Tag != "z" || row.InboundsStats[0].Upload != row.InboundsStats[0].Download {
+			t.Fatal(w.Body.String())
 		}
 	}
 }

@@ -21,6 +21,11 @@
       "count": 5,
       "sha256": "bf441e1bac2916ac45904de0bcfb9b9a87dfc8bd91bf4c89a66404fa51869248"
     },
+    "backend/internal/cli/migrate_pg_to_sqlite_test.go": {
+      "reason": "Check legacy installation path precedence and database container address rewriting during migration.",
+      "count": 2,
+      "sha256": "6fbe1a58f48ce7568b7b4ee96798a00f84605a4dc1b020bee83472ae1b897055"
+    },
     "backend/internal/cli/testdata/upstream_postgres_schema.sql": {
       "reason": "Legacy settings table name reproduced in the upstream PostgreSQL schema fixture.",
       "count": 1,

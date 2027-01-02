@@ -1,0 +1,60 @@
+name: Backend coverage
+
+on:
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: gowave
+          POSTGRES_PASSWORD: gowave
+          POSTGRES_DB: gowave_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gowave -d gowave_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: SQLite coverage
+        run: go test -count=1 -coverpkg=./... -coverprofile=sqlite.out ./...
+
+      - name: PostgreSQL coverage
+        env:
+          GOWAVE_TEST_POSTGRES: postgres://gowave:gowave@localhost:5432/gowave_test?sslmode=disable
+        run: go test -count=1 -coverpkg=./... -coverprofile=postgres.out ./...
+
+      - name: Report statement coverage
+        run: |
+          # Go merges repeated blocks in set mode. Keep one profile header.
+          cat sqlite.out > coverage.out
+          tail -n +2 postgres.out >> coverage.out
+          go tool cover -func=coverage.out > coverage.txt
+          go tool cover -html=coverage.out -o coverage.html
+          echo "### Backend statement coverage $(tail -n 1 coverage.txt | awk '{print $NF}')" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: backend-coverage
+          path: backend/coverage.*
+          if-no-files-found: error

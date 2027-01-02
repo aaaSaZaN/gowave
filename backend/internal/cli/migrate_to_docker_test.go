@@ -1,10 +1,16 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/joho/godotenv"
@@ -172,5 +178,84 @@ func TestRenderDockerComposePinsImage(t *testing.T) {
 		if _, err := renderDockerCompose(image); err == nil {
 			t.Errorf("image %q must be rejected", image)
 		}
+	}
+}
+
+func TestDockerMigrationCancellationAndRollback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX shell")
+	}
+	from, bin := t.TempDir(), t.TempDir()
+	dest := filepath.Join(t.TempDir(), "project")
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Keep both external commands inside the fixture. Fail the data copy after
+	// Compose has started PostgreSQL and the original service has stopped.
+	write(filepath.Join(bin, "docker"), `#!/bin/sh
+echo "$*" >> "$CALLS"
+case "$*" in
+  "compose version") exit 0 ;;
+  "compose run "*) exit 1 ;;
+  "compose "*) test -f .env && test -f docker-compose.yml ;;
+  *) exit 1 ;;
+esac
+`)
+	write(filepath.Join(bin, "systemctl"), `#!/bin/sh
+echo "$*" >> "$CALLS"
+`)
+	calls := filepath.Join(bin, "calls")
+	t.Setenv("CALLS", calls)
+	t.Setenv("PATH", bin)
+	write(filepath.Join(from, ".env"), "APP_SECRET="+strings.Repeat("a", 32)+"\nAPP_PORT=0\n")
+	write(filepath.Join(from, "gowave.db"), "")
+	args := []string{"--from", from, "--dir", dest}
+	for _, tc := range []struct{ input, reason string }{{"no", "cancelled"}, {"yes", "copy data"}} {
+		write(calls, "")
+		err := RunMigrateToDocker(args, bufio.NewReader(strings.NewReader(tc.input+"\n")))
+		if err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Fatalf("expected %q, got %v", tc.reason, err)
+		}
+		log, err := os.ReadFile(calls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.input == "no" && strings.Contains(string(log), "compose pull") {
+			t.Fatal("cancelled migration started")
+		}
+		if tc.input == "yes" && !strings.Contains(string(log), "compose down --volumes --remove-orphans\nstart "+systemdUnit+"\n") {
+			t.Fatalf("missing rollback: %s", log)
+		}
+		if entries, err := os.ReadDir(dest); len(entries) != 0 || (err != nil && !os.IsNotExist(err)) {
+			t.Fatalf("project left behind: %v, %v", entries, err)
+		}
+	}
+}
+
+func TestDockerMigrationHealthAndPortChecks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/system/health" {
+			t.Errorf("health request: %s %s", r.Method, r.URL)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	addr := server.Listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waitPortFree(addr, 0) {
+		t.Fatal("port reported free while serving")
+	}
+	if err := checkPanelHealth(port); err != nil {
+		t.Fatal(err)
+	}
+	server.Close()
+	if !waitPortFree(addr, 0) {
+		t.Fatal("port still occupied after shutdown")
 	}
 }

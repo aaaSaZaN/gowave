@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bufio"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"gowave/config"
+	"gowave/internal/auth"
 	"gowave/internal/database"
 	"gowave/internal/testdb"
 
@@ -216,5 +219,88 @@ func TestRunRescueTruncateFlags(t *testing.T) {
 				t.Fatalf("%s altered users count = %d, want 1", tc.flag, got)
 			}
 		})
+	}
+}
+
+func TestRescueAdminLifecycle(t *testing.T) {
+	db := testdb.Open(t)
+	cfg := &config.Config{AppSecret: strings.Repeat("x", 32)}
+	input := func(s string) *bufio.Reader { return bufio.NewReader(strings.NewReader(s)) }
+	checkCount := func(want int64) {
+		t.Helper()
+		var n int64
+		if err := db.Model(&database.Admin{}).Count(&n).Error; err != nil || n != want {
+			t.Fatalf("admins = %d, want %d: %v", n, want, err)
+		}
+	}
+	resetAdminPasswordInteractive(db, cfg, input(""))
+	createAdminInteractive(db, cfg, input("  \n"))
+	createAdminInteractive(db, cfg, input("operator\nshort\n"))
+	checkCount(0)
+	createAdminInteractive(db, cfg, input(" operator \noriginal\n"))
+	checkCount(1)
+	verify := func(password string) {
+		t.Helper()
+		var admin database.Admin
+		if err := db.First(&admin, "username = ?", "operator").Error; err != nil {
+			t.Fatal(err)
+		}
+		if admin.Role != "ADMIN" || !auth.VerifyPassword(password, admin.PasswordHash, cfg.AppSecret) {
+			t.Fatal("admin role or password does not match")
+		}
+	}
+	resetAdminPasswordInteractive(db, cfg, input("unknown\nunused\n"))
+	resetAdminPasswordInteractive(db, cfg, input("operator\nshort\n"))
+	verify("original")
+	resetAdminPasswordInteractive(db, cfg, input("operator\nchanged-password\n"))
+	verify("changed-password")
+	if err := db.Model(&database.PanelSetting{}).Where("id = 1").Update("password_auth_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	EnablePasswordAuth(db)
+	var settings database.PanelSetting
+	if err := db.First(&settings, 1).Error; err != nil || !settings.PasswordAuthEnabled {
+		t.Fatalf("password login was not restored: %v", err)
+	}
+	ResetSuperadmin(db)
+	checkCount(0)
+}
+
+func TestInteractiveRecoveryAndHelp(t *testing.T) {
+	db := testdb.Open(t)
+	cfg := &config.Config{KeepRootDB: true, AppSecret: strings.Repeat("x", 32)}
+	in, err := os.CreateTemp(t.TempDir(), "input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	// List an empty panel, create and list an admin, then decline cleanup.
+	if _, err := io.WriteString(in, "4\n3\noperator\nprivate-test-value\n4\n5\n12\nno\n13\nno\n14\nno\ninvalid\n0\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdin, stdout := os.Stdin, os.Stdout
+	defer func() { os.Stdin, os.Stdout = stdin, stdout }()
+	os.Stdin, os.Stdout = in, out
+	RunRescue(nil, cfg, []string{"--help"})
+	interactiveMenu(db, cfg)
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--enable-password-auth", "--reset-admin", "No admins found", "Username: operator", "Invalid option", "Exiting Rescue CLI"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(string(data), "private-test-value") {
+		t.Fatal("password printed in rescue output")
 	}
 }

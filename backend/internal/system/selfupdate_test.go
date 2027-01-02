@@ -463,3 +463,86 @@ func TestExtractTarGzRejectsExistingSymlinkEscape(t *testing.T) {
 		t.Fatalf("outside file: %v", err)
 	}
 }
+
+func TestReleaseDownloadAndBinaryReplacement(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/release" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("release"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	file, exe := filepath.Join(dir, "asset"), filepath.Join(dir, "server")
+	if _, err := download(srv.Client(), srv.URL, file, nil); err == nil {
+		t.Fatal("accepted HTTP error")
+	}
+	var received, total int64
+	n, err := download(srv.Client(), srv.URL+"/release", file, func(done, size int64) { received, total = done, size })
+	if err != nil || n != 7 || received != n || total != n {
+		t.Fatalf("downloaded %d, progress %d/%d: %v", n, received, total, err)
+	}
+	if _, err := download(srv.Client(), srv.URL+"/release", file, nil); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("existing download: %v", err)
+	}
+	if err := os.WriteFile(exe, []byte("previous"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := installBinary(file, exe); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{exe: "release", exe + ".bak": "previous"} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != want {
+			t.Errorf("read %s: %q, %v", path, data, err)
+		}
+	}
+}
+
+func TestUpdateRejectsUnexpectedExecutable(t *testing.T) {
+	dir := t.TempDir()
+	err := applyRelease(dir, "stable", newUpdateReporter(dir, "stable"))
+	if err == nil || !strings.Contains(err.Error(), "refusing to update") {
+		t.Fatalf("unexpected installation path: %v", err)
+	}
+}
+
+func TestUpdateCommandDiagnostics(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "candidate")
+	if got := releaseBinaryVersion(binary); got != "" {
+		t.Fatalf("missing candidate: %q", got)
+	}
+	if err := os.WriteFile(binary, []byte(`#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "  v1.2.3  "
+  exit 0
+fi
+echo "invalid command" >&2
+exit 2
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := releaseBinaryVersion(binary); got != "v1.2.3" {
+		t.Fatalf("candidate version: %q", got)
+	}
+	out, err := runCommand(binary, "invalid")
+	if err == nil || out != "invalid command" {
+		t.Fatalf("command result %q: %v", out, err)
+	}
+	for _, msg := range []string{out, ""} {
+		wrapped := commandError("install", msg, err)
+		if !errors.Is(wrapped, err) || !strings.HasSuffix(wrapped.Error(), msg) || strings.HasSuffix(wrapped.Error(), ": ") {
+			t.Errorf("command error: %v", wrapped)
+		}
+	}
+	var b strings.Builder
+	writer := &limitedBuilder{b: &b, max: 5}
+	for _, chunk := range []string{"abc", "def", "ghi"} {
+		if n, err := writer.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatalf("short write: %d %v", n, err)
+		}
+	}
+	if b.String() != "abcde" {
+		t.Errorf("truncated output: %q", b.String())
+	}
+}
